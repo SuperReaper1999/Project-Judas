@@ -140,15 +140,23 @@ const char* RuntimeWorld::CheckMotorReturn(EntityId id, const PhysicalAnimationP
                                           PhysicsQueryFilter filter, std::string& error, bool checkSupport) {
     filter.includeSensors=false;if(auto r=m_ragdolls.find(id);r!=m_ragdolls.end())for(const auto& b:r->second.bodies)filter.ignoredBodies.push_back(b.body);
     auto p=placement;p.rotation=glm::normalize(p.rotation);
-    const auto hit=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,p.position+p.rotation*settings.offset,p.rotation,glm::vec3(0),true,0,0,&filter,settings.collisionLayer,settings.collisionMask);
-    if(hit.hit&&hit.penetration>1e-5f){error="physical return refused: requested motor placement penetrates collision geometry";return "blocked";}
+    const auto center = p.position+p.rotation*settings.offset;
+    auto penetrates = [&](glm::vec3 at) {
+        const auto hit = m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,
+            at,p.rotation,glm::vec3(0),true,0,0,&filter,settings.collisionLayer,settings.collisionMask);
+        return hit.hit && hit.penetration>1e-5f;
+    };
+    if (penetrates(center)) {
+        error="physical return refused: requested motor placement penetrates collision geometry";
+        return "blocked";
+    }
     // Validate the same bounded recovery + capsule sweep used by the motor.
     // These are read-only hypothetical queries; no root or body is moved.
     auto start=origin+p.rotation*settings.offset;
     for(int recovery=0;recovery<8;++recovery){auto overlap=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,start,p.rotation,glm::vec3(0),true,0,0,&filter,settings.collisionLayer,settings.collisionMask);
         if(!overlap.hit||overlap.penetration<=1e-5f)break;
         start+=overlap.normal*(overlap.penetration+settings.skin);}
-    const auto displacement=p.position+p.rotation*settings.offset-start;
+    const auto displacement=center-start;
     auto path=m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,start,p.rotation,displacement,false,0,1,&filter,settings.collisionLayer,settings.collisionMask);
     if(path.hit&&path.distance+settings.skin<glm::length(displacement)){error="physical return refused: requested motor placement path is blocked";return "blocked";}
     if (checkSupport) {
@@ -159,11 +167,18 @@ const char* RuntimeWorld::CheckMotorReturn(EntityId id, const PhysicalAnimationP
         filter.requiredTags = settings.requiredTags;
         filter.excludedTags = settings.excludedTags;
         const auto ground = m_physics.SweepCapsuleMotion(settings.radius,settings.halfHeight,
-            p.position+p.rotation*settings.offset,p.rotation,-up*settings.supportDistance,
+            center,p.rotation,-up*settings.supportDistance,
             false,0,1,&filter,settings.collisionLayer,settings.collisionMask);
         if (!ground.hit) return "unsupported";
         if (!(glm::dot(ground.normal,up)>std::cos(glm::radians(settings.maxSlopeDegrees)))) {
             return "steep";
+        }
+        // CharacterMotor lifts a close contact to skin distance before moving.
+        // A clear requested pose can still wedge under a low ceiling on that lift.
+        const float lift = settings.skin - ground.distance;
+        if (lift>0 && penetrates(center+up*lift)) {
+            error="physical return refused: insufficient support clearance above the motor capsule";
+            return "blocked";
         }
     }
     return "ready";

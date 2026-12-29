@@ -7,6 +7,8 @@ import {SourceMap} from 'node:module';
 import {optionalPrivate} from './native_classes.mjs';
 
 const sources=new WeakMap();
+const asyncFunctions=new WeakSet();
+export const loweredAsyncFunction=node=>asyncFunctions.has(node);
 const resumes=new WeakSet(),loweredGenerators=new WeakSet(),asyncGenerators=new WeakSet();
 export const asyncGeneratorFunction=node=>asyncGenerators.has(node);
 export const generatorFunction=node=>!!node.asteriskToken||loweredGenerators.has(node);
@@ -221,11 +223,15 @@ export function suspendable(ts,node,check,instance=false,reserved=[]) {
             while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
             if (owner) loweredGenerators.add(owner);
         }
-        if (ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&
-            helpers.get(n.expression.text)==='generator.asyncGenerator') {
-            let owner=n.parent;
-            while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
-            if (owner) asyncGenerators.add(owner);
+        // Nested async functions have lost their async modifier at this
+        // point. Recover the callable kind without lowering the body twice.
+        if (ts.isCallExpression(n)&&ts.isIdentifier(n.expression)) {
+            const helper=helpers.get(n.expression.text);
+            if (helper==='generator.asyncGenerator'||helper==='generator.awaiter') {
+                let owner=n.parent;
+                while (owner&&!ts.isFunctionLike(owner)) owner=owner.parent;
+                if (owner) (helper==='generator.awaiter'?asyncFunctions:asyncGenerators).add(owner);
+            }
         }
         ts.forEachChild(n,visit);
     }

@@ -104,9 +104,17 @@ if needed. Top-level `navigation.path` additionally constructs link wrappers.
 Navigation updates before scripts' `fixedUpdate`, reading actual prior motor/body
 poses. Motor foot sampling includes the rotated shape offset; other movers use
 their observed root point, projected onto nearby navigation space for progress.
-Destination/configuration changes request the next update; cache revisions are
-observed at the configured repath cadence;
-no path search happens for an idle agent. Destination arrival uses resolved route
+Destination and configuration changes request the next update. Complete routes
+normally follow the configured repath cadence. A failed or partial route can
+retry early when the world navigation revision changes, including after a
+temporary obstacle moves or disappears. This retry waits for pending tile
+updates to settle and at least 0.25 simulation seconds since the last search.
+Revisions during that wait coalesce. Unrelated navigation changes can also
+trigger this retry. Shorter configured intervals and explicit refreshes still
+apply. Submit a destination once, since repeatedly setting it forces a search.
+Stopped agents keep their destination and accrue time without searching.
+The next active update checks the same conditions. An agent on a link still
+waits for traversal acknowledgement. An idle agent does no path search. Destination arrival uses resolved route
 and tolerance; no movement is enforced. Local avoidance uses Detour's adaptive
 velocity sampler with observed nearby agents. It is advisory, not guaranteed crowd
 separation, motor-to-motor collision or a second positional simulation.

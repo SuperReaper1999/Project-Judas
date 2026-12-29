@@ -131,9 +131,36 @@ PhysicsCastHit FindSupport(PhysicsWorld& world, BodyHandle chassis, const WheelS
             const auto contactOffset=axle*lateralPoint-settings.radius*radial/radialLength;
             const float travel=glm::dot(hit.normal,hit.point-anchor-contactOffset)/glm::dot(hit.normal,down);
             if(travel>settings.maxLength || std::abs(travel-hit.distance)>probeRadius)continue;
+            // The tangent plane ends at a finite box edge. If its analytic
+            // contact lies outside, solve the circular tread against the
+            // closest edge. A probe lobe by itself would add false axle torque.
+            const auto point = anchor + down * std::max(0.f, travel) + contactOffset;
+            if (hit.shape == ShapeType::Box && !world.IsDynamicBody(hit.body)) {
+                Shape shape;
+                BodyTransform pose;
+                if (world.GetBodyShape(hit.body, shape, pose, false) && shape.type == ShapeType::Box) {
+                    const auto local = glm::conjugate(pose.rotation) * (point - pose.position);
+                    if (glm::any(glm::greaterThan(glm::abs(local), shape.halfExtents + glm::vec3(1e-4f)))) {
+                        const auto edge = pose.position + pose.rotation *
+                            glm::clamp(local, -shape.halfExtents, shape.halfExtents);
+                        const float x = glm::dot(edge - anchor, forward);
+                        const float height2 = settings.radius * settings.radius - x * x;
+                        if (height2 <= 0) continue;
+                        const float height = std::sqrt(height2);
+                        const float edgeTravel = glm::dot(edge - anchor, down) - height;
+                        if (edgeTravel > settings.maxLength) continue;
+                        hit.point = edge;
+                        hit.normal = -(forward * x + down * height) / settings.radius;
+                        hit.initialOverlap = edgeTravel < 0;
+                        hit.distance = std::max(0.f, edgeTravel);
+                        rim.Add(hit);
+                        continue;
+                    }
+                }
+            }
             hit.initialOverlap=travel<0;
             hit.distance=std::max(0.f,travel);
-            hit.point=anchor+down*hit.distance+contactOffset;
+            hit.point=point;
         }
         rim.Add(hit);
     }

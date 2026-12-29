@@ -140,6 +140,8 @@ try {
     diagnostic('export async function invalid(){for await (const n of []) n=2;}',/assignment to constant n/);
     diagnostic('export async function invalid(){await using a=null;a=null;}',/assignment to constant a/);
     diagnostic('export default class {async fixedUpdate(){await 1;}}',/asynchronous gameplay callbacks/);
+    for (const phase of ['start','restore'])
+        diagnostic('export default class {async '+phase+'(){await 1;}}',/asynchronous gameplay callbacks/);
     diagnostic('export async function bad(){const x=1;await x;x=2;}',/assignment to constant x/);
     diagnostic('export async function bad(){return await missingName;}',/unknown binding missingName/);
     diagnostic('export function leak(p){return __promiseState(p);}',/unknown binding __promiseState/);

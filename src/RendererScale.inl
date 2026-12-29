@@ -1,4 +1,24 @@
 // Included by Renderer.cpp: context-owned resources, no gameplay or scene policy.
+
+bool Renderer::SetRectAreaLight(const RectAreaLight* light) {
+    JudasRender::RectFrame frame{};
+    const bool valid = !light || JudasRender::PrepareRectAreaLight(*light, frame);
+    SetMeshGlobals([&](auto loc) {
+        // Zero width is also the default on a freshly linked program.
+        if (!light || !valid) {
+            glUniform4f(loc("uRectRightWidth"), 0, 0, 0, 0);
+            return;
+        }
+        const auto& r = frame.right;
+        const auto& n = frame.normal;
+        glUniform4f(loc("uRectRightWidth"), r.x, r.y, r.z, light->size.x);
+        glUniform4f(loc("uRectNormalHeight"), n.x, n.y, n.z, light->size.y);
+        glUniform3fv(loc("uRectCentre"), 1, glm::value_ptr(light->centre));
+        glUniform3fv(loc("uRectRadiance"), 1, glm::value_ptr(light->radiance));
+    });
+    return valid;
+}
+
 void Renderer::SetDynamicLights(const std::vector<DynamicLight>& lights){
  JUDAS_PROFILE_SCOPE("Light tile selection/upload");
  GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);

@@ -41,9 +41,9 @@ std::string CheckProgress(const Header& saved,unsigned version,const std::string
  if(saved.contentVersion<version&&!migrate)return "older progress schema; load with migrate:true and upgrade the returned values";
  return {};
 }
+}
 std::string ModSaveContext(const Project& p){if(!p.ModSession())return {};const auto& r=p.ModSession()->snapshot.resolution;auto active=nlohmann::json::array();for(auto& selected:r.ordered){auto& m=selected.package->manifest;active.push_back({{"id",m.id},{"version",m.version},{"sha256",selected.package->hash}});}return nlohmann::json({{"format",1},{"signature",r.signature},{"contractSha256",SceneFingerprintSha256(p.Settings().modContract)},{"active",active}}).dump();}
 
-}
 bool ComputeSaveContentFingerprint(const Project& project,const AssetDatabase& assets,
  const std::vector<std::string>& scenes,std::string& result,std::string& error,const JobContext* cancel){
  try{

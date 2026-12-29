@@ -1,3 +1,4 @@
+#include "../../../third_party/nlohmann/json.hpp"
 #include "../../AssetDatabase.h"
 #include "../../AndroidPlatform.h"
 #include "../../ResourceManager.h"
@@ -314,7 +315,62 @@ JSValue HandleWorld(BindingContext &context, const std::string &op, int argc, JS
         return JS_NewBool(c, scene && scene->OperationInProgress());
     }
 
+    if (op == "documentCreateText" || op == "documentOpenText" || op == "documentTake") {
+        std::string result;
+#ifdef __ANDROID__
+        if (op == "documentCreateText") {
+            if (!JS_IsString(arg(1)) || !JS_IsString(arg(2)))
+                result = R"({"state":"invalidArgument"})";
+            else
+                result = AndroidCreateText(arg(1).text(), arg(2).text());
+        } else {
+            result = AndroidAccess(op, "");
+        }
+#endif
+        if (result.empty())
+            result = R"({"state":"unavailable"})";
+        return ParseBindingJson(c, result.data(), result.size(), "Document import");
+    }
+    if (op == "notificationEnable" || op == "notificationStatus" || op == "notificationDisable" ||
+        op == "notificationShow" || op == "notificationCancel") {
+        std::string key;
+        if (op == "notificationShow" || op == "notificationCancel") {
+            const auto id = arg(1);
+            if (!JS_IsNumber(id) || !(id.number >= 1 && id.number <= 4) || id.number != std::floor(id.number))
+                return JS_ThrowTypeError(c, "notification id must be an integer from 1 to 4");
+            key = std::to_string(static_cast<int>(id.number));
+            if (op == "notificationShow") {
+                const auto title = arg(2), body = arg(3);
+                auto valid = [](const JSValue &v, size_t limit) {
+                    return JS_IsString(v) && v.text().size() <= limit &&
+                        v.text().find_first_not_of(' ') != std::string::npos &&
+                        std::none_of(v.text().begin(), v.text().end(),
+                                     [](unsigned char ch) { return ch < 32 || ch == 127; });
+                };
+                if (!valid(title, 80) || !valid(body, 320))
+                    return JS_ThrowTypeError(c, "expected notification title/body of 1-80/1-320 UTF-8 bytes");
+                // JNI NewStringUTF expects modified UTF-8. Keep the wire format ASCII,
+                // including for supplementary Unicode characters.
+                try {
+                    key = nlohmann::json::array({static_cast<int>(id.number), title.text(), body.text()})
+                              .dump(-1, ' ', true);
+                } catch (const nlohmann::json::type_error &) {
+                    return JS_ThrowTypeError(c, "invalid notification Unicode");
+                }
+            }
+        }
+#ifdef __ANDROID__
+        auto result = AndroidAccess(op, key);
+        if (result.empty()) result = R"({"state":"unavailable"})";
+#else
+        const std::string result = R"({"state":"unsupported"})";
+#endif
+        return ParseBindingJson(c, result.data(), result.size(), "local notification");
+    }
+
     if (op == "permissionStatus" || op == "permissionRequest" ||
+        op == "photoCapture" || op == "photoRead" ||
+        op == "micOffer" || op == "micRead" || op == "micStop" ||
         op == "gpsStart" || op == "gpsRead" || op == "gpsStop") {
         std::string key;
         if (op == "permissionStatus" || op == "permissionRequest") {
@@ -944,8 +1000,21 @@ void RegisterWorldBindings(BindingRegistry &registry) {
                   "worldLocal",
                   "worldOriginRequest",
                   "lifecycleBusy",
+                  "documentCreateText",
+                  "documentOpenText",
+                  "documentTake",
+                  "notificationEnable",
+                  "notificationStatus",
+                  "notificationDisable",
+                  "notificationShow",
+                  "notificationCancel",
                   "permissionStatus",
                   "permissionRequest",
+                  "photoCapture",
+                  "photoRead",
+                  "micOffer",
+                  "micRead",
+                  "micStop",
                   "gpsStart",
                   "gpsRead",
                   "gpsStop",

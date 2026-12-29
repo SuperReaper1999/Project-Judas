@@ -31,6 +31,18 @@
 #include "render/PresentedObjects.h"
 #include "render/StaticVisibility.h"
 
+void BindRoomProbes(Renderer& renderer, ResourceManager* resources, const SceneSettings& settings) {
+    if (!resources) return;
+    auto bind = [&](unsigned slot, const SceneRoomProbe& probe) {
+        if (probe.roomProbeAsset.empty()) return;
+        resources->RequestEnvironment(probe.roomProbeAsset);
+        renderer.SetRoomProbe(resources->TryGetEnvironment(probe.roomProbeAsset), probe.roomCentre,
+                              probe.roomHalfSize, probe.roomBlend, probe.roomIntensity, slot);
+    };
+    bind(0, settings);
+    bind(1, settings.secondRoom);
+}
+
 namespace {
 VisualBounds StaticBounds(const RuntimeWorld& world, Renderer& renderer,
                           const RuntimeWorld::StaticRenderable& object,
@@ -660,14 +672,9 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     const SceneSettings settings = world.Settings();
     if(world.Resources())world.Resources()->RequestEnvironment(settings.environmentAsset);
     renderer.SetSceneAppearance(settings.linearRendering,settings.exposure,world.Resources()?world.Resources()->TryGetEnvironment(settings.environmentAsset):EnvironmentHandle{},settings.environmentIntensity,settings.environmentRotation,settings.environmentBackground,settings.backgroundColor);
-    if(!settings.roomProbeAsset.empty()){
-        auto* resources=world.Resources();
-        if(resources){
-            resources->RequestEnvironment(settings.roomProbeAsset);
-            renderer.SetRoomProbe(resources->TryGetEnvironment(settings.roomProbeAsset),settings.roomCentre,
-                settings.roomHalfSize,settings.roomBlend,settings.roomIntensity);
-        }
-    }
+    renderer.SetDiffuseProbe(settings.diffuseProbe);
+    BindRoomProbes(renderer, world.Resources(), settings);
+    renderer.SetRectAreaLight(settings.rectAreaLight ? &*settings.rectAreaLight : nullptr);
     renderer.SetLighting(settings.sunDirection, settings.sunEnabled?settings.sunColor*settings.sunIntensity:glm::vec3(0), settings.ambientColor);
     const std::vector<DynamicLight> lights = BuildWorldLights(world, alpha);
     const auto waterVolumes=world.BasicWaters(alpha);
@@ -847,20 +854,15 @@ namespace {
 void SetAuthoredSceneAppearance(Renderer& r, const Scene& scene, ResourceManager& assets) {
     const auto& settings = scene.Settings();
     assets.RequestEnvironment(settings.environmentAsset);
+    r.SetRectAreaLight(settings.rectAreaLight ? &*settings.rectAreaLight : nullptr);
     r.SetLighting(settings.sunDirection,
         settings.sunEnabled ? settings.sunColor * settings.sunIntensity : glm::vec3(0),
         settings.ambientColor);
     r.SetSceneAppearance(settings.linearRendering, settings.exposure,
         assets.TryGetEnvironment(settings.environmentAsset), settings.environmentIntensity,
         settings.environmentRotation, settings.environmentBackground, settings.backgroundColor);
-    if(!settings.roomProbeAsset.empty()){
-        auto* resources=&assets;
-        if(resources){
-            resources->RequestEnvironment(settings.roomProbeAsset);
-            r.SetRoomProbe(resources->TryGetEnvironment(settings.roomProbeAsset),settings.roomCentre,
-                settings.roomHalfSize,settings.roomBlend,settings.roomIntensity);
-        }
-    }
+    r.SetDiffuseProbe(settings.diffuseProbe);
+    BindRoomProbes(r, &assets, settings);
     r.SetRenderMask(settings.mainCameraRenderMask);
 }
 }

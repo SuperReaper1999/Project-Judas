@@ -24,6 +24,12 @@
 namespace JudasMods {
 namespace {
 using AuthoringJSON::require;using AuthoringJSON::keys;using AuthoringJSON::typed;
+enum class TerrainPolicy { Appearance, InteriorHeights };
+TerrainPolicy ParseTerrainPolicy(const JSON& policy) {
+ if(policy==JSON{{"terrain","appearance-only"}})return TerrainPolicy::Appearance;
+ if(policy==JSON{{"terrain","interior-heights"}})return TerrainPolicy::InteriorHeights;
+ throw std::runtime_error("terrain asset replacement requires exactly appearance-only or interior-heights");
+}
 JSON Parse(const std::string& text){
  require(text.size()<=Limits::Metadata,"mod metadata exceeds 1 MiB");size_t events=0;
  std::vector<std::set<std::string>> stack;
@@ -80,7 +86,7 @@ bool ParseContract(const std::string& text,Contract& out,std::string& error){try
   keys(i.value(),{"target","revision","interface"},"replacement policy");
   Replacement r{Ref(i.value().at("target")),String(i.value(),"revision"),i.value().at("interface")};
   if(r.target.kind=="terrain")
-   require(r.interface==JSON{{"terrain","appearance-only"}},"terrain asset replacement requires the appearance-only interface");
+   ParseTerrainPolicy(r.interface);
   Hash(r.revision);
   require(r.interface.is_object()&&r.interface.size()<=32,"replacement interface bound");
   require(targets.insert(RefKey(r.target)).second,"two contract groups grant the same target");
@@ -138,9 +144,20 @@ bool Resolve(const Contract& c,const std::vector<Selection>& selected,Resolution
 }
 namespace JudasMods {
 namespace {
-// Header fields and native raster pages together determine the source on which
-// landscape edits are replayed. Exempt only the public appearance fields.
-void CheckTerrainAppearance(const AssetRecord* target, const std::string& providerPath) {
+// Open enforces canonical page placement. Compare in source coordinates so
+// interior page seams remain editable and partial edge pages stay protected.
+void CheckInteriorHeights(const TerrainV2::Source& source, const TerrainV2::SamplePage& base,
+                          const TerrainV2::SamplePage& provider) {
+ require(base.weights==provider.weights,"terrain replacement changes paint weights");
+ for(unsigned z=0;z<base.height;++z)for(unsigned x=0;x<base.width;++x){
+  const unsigned sx=base.x+x, sz=base.z+z;
+  if(sx>=2 && sz>=2 && sx+2<source.samplesX && sz+2<source.samplesZ)continue;
+  const auto i=z*base.width+x;
+  require(base.heights[i]==provider.heights[i],"terrain replacement changes protected boundary heights");
+ }
+}
+
+void CheckTerrainReplacement(const AssetRecord* target, const std::string& providerPath, TerrainPolicy mode) {
  using AuthoringJSON::require;
  require(target && !target->missing && target->type==AssetType::Terrain && target->owner.empty(),
          "terrain replacement requires a base-owned native landscape");
@@ -151,18 +168,27 @@ void CheckTerrainAppearance(const AssetRecord* target, const std::string& provid
  const auto& offered=provider.Index();
  require(!original.metadata.chart && !offered.metadata.chart,"projected terrain replacement is unsupported");
  auto expected=original.metadata;
- expected.layerColours=offered.metadata.layerColours;
- expected.layerTextures=offered.metadata.layerTextures;
- expected.materialDetail=offered.metadata.materialDetail;
+ if(mode==TerrainPolicy::Appearance){
+  expected.layerColours=offered.metadata.layerColours;
+  expected.layerTextures=offered.metadata.layerTextures;
+  expected.materialDetail=offered.metadata.materialDetail;
+ }else{
+  require(expected.edits.empty() && offered.metadata.edits.empty(),
+          "interior-heights requires terrain without authored volume edits");
+ }
  require(TerrainV2::SerializeMetadata(expected)==TerrainV2::SerializeMetadata(offered.metadata),
-         "terrain replacement changes geometry, surface labels or authored edits");
+         "terrain replacement changes protected geometry, materials, surface labels or authored edits");
  require(original.pages.size()==offered.pages.size(),"terrain replacement page layout mismatch");
- // Open validates canonical page placement. Provider payloads were fully
- // decoded during inventory validation. Verify the original page bytes too.
+ // Inventory validation already decoded the provider. Verify every base page
+ // and re-read only changed provider pages for sample-level checks.
  for(size_t i=0;i<original.pages.size();++i){
-  require(original.pages[i].digest==offered.pages[i].digest,"terrain replacement changes authored heights or weights");
   TerrainV2::SamplePage page;
   if(!base.ReadPage(i,page,error))throw std::runtime_error(error);
+  if(original.pages[i].digest==offered.pages[i].digest)continue;
+  require(mode==TerrainPolicy::InteriorHeights,"terrain replacement changes authored heights or weights");
+  TerrainV2::SamplePage changed;
+  if(!provider.ReadPage(i,changed,error))throw std::runtime_error(error);
+  CheckInteriorHeights(expected,page,changed);
  }
 }
 }
@@ -198,10 +224,10 @@ bool ValidateReferences(const Contract& c,const Resolution& resolved,const Asset
   for(auto& replacement:m.replacements){
    const auto& policy=c.replacements.at(replacement.target);
    if(policy.target.kind=="terrain"){
-    require(policy.interface==JSON{{"terrain","appearance-only"}},"terrain asset replacement requires the appearance-only interface");
+    const auto mode=ParseTerrainPolicy(policy.interface);
     auto provider=std::find_if(m.assets.begin(),m.assets.end(),[&](const Asset& a){return a.id==replacement.provider.value && a.type=="terrain";});
     require(provider!=m.assets.end(),"missing owned native terrain provider");
-    CheckTerrainAppearance(base.Find(policy.target.value),physicalPath(m.id,provider->path));
+    CheckTerrainReplacement(base.Find(policy.target.value),physicalPath(m.id,provider->path),mode);
     continue;
    }
    const auto& shape=policy.interface;keys(shape,{"requiredComponents","scriptProperties"},"replacement structural interface");if(shape.empty())continue;

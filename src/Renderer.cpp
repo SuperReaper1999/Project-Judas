@@ -209,11 +209,17 @@ bool Renderer::CompileShader(GLenum type, const char* source, GLuint& result, bo
         if (legacySwiftShader && source == kVertexShaderSource)
             std::fprintf(stderr, "[Graphics] SwiftShader 4 mesh view uses RGBA32F texels.\n");
 #endif
-        auto transformed=JudasRender::MakeViewBlockSource(source,error,legacySwiftShader);
+        const bool diffuse = source == kFragmentShaderSource && profile != JudasRender::Shaders::Profile::ES300;
+        const char* mesh = source == kFragmentShaderSource
+            ? JudasRender::Shaders::MeshFragmentSource(diffuse) : source;
+        auto transformed=JudasRender::MakeViewBlockSource(mesh,error,legacySwiftShader);
         if(transformed.empty()){std::fprintf(stderr,"View shader: %s\n",error.c_str());return false;}
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        if(diffuse)
+            transformed.insert(transformed.find('\n')+1,"#define JUDAS_DIFFUSE_PROBE 1\n");
         if(source==kFragmentShaderSource&&m_capabilities.limits.fragmentTextureUnits>=19)
-            transformed.insert(transformed.find('\n')+1,"#define JUDAS_ROOM_PROBE 1\n");
+            transformed.insert(transformed.find('\n')+1,m_capabilities.limits.fragmentTextureUnits>=20
+                ? "#define JUDAS_ROOM_PROBE 2\n" : "#define JUDAS_ROOM_PROBE 1\n");
         if(source==kFragmentShaderSource&&m_capabilities.modernTier&&m_capabilities.textureViews&&m_capabilities.limits.fragmentTextureUnits>16)
             transformed.insert(transformed.find('\n')+1,"#define JUDAS_CUBE_ARRAY 1\n");
 #endif
@@ -1405,6 +1411,16 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if(!gpuMesh->structuralSections.empty()&&std::none_of(gpuMesh->structuralSections.begin(),gpuMesh->structuralSections.begin()+gpuMesh->restSkin.size(),[](int section){return section>=0;}))return;
     if(!m_submittingBatch&&!m_shadowPassActive&&!AllowsLayer(m_renderLayer)){++m_stats.layerRejectedDraws;return;}
 
+    // Use the same pose for perspective detail and culling. Joint motion can
+    // move the visible mesh far from its bind pose without moving its owner.
+    const auto* palette=skin&&!skin->empty()?skin:&gpuMesh->restSkin;
+    if(palette->size()>kModelPaletteLimit||palette->size()!=gpuMesh->restSkin.size())return;
+    VisualBounds bounds=gpuMesh->bounds;
+    if(!palette->empty()){
+        JUDAS_PROFILE_SCOPE("Skinned mesh bounds");
+        bounds=m_render->skinnedBounds.Resolve(gpuMesh->bounds,*palette);
+    }
+
     unsigned lod=0;
     const MeshLod* cameraDetail=nullptr;
     if(!m_shadowPassActive && gpuMesh->skinVbo && gpuMesh->structuralSections.empty() &&
@@ -1419,8 +1435,8 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             float maxScale=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
             float projected=maxScale*float(viewport[3])*std::abs(m_projection[1][1])*.5f;
             if(std::abs(m_projection[3][3])<.5f){
-                const auto centre=position+rotation*((gpuMesh->bounds.min+gpuMesh->bounds.max)*.5f*scale);
-                const float distance=std::max(.001f,glm::length(centre-glm::vec3(glm::inverse(m_view)[3]))-glm::length(gpuMesh->bounds.max-gpuMesh->bounds.min)*.5f*maxScale);
+                const auto centre=position+rotation*((bounds.min+bounds.max)*.5f*scale);
+                const float distance=std::max(.001f,glm::length(centre-glm::vec3(glm::inverse(m_view)[3]))-glm::length(bounds.max-bounds.min)*.5f*maxScale);
                 projected/=distance;
             }
             const float bias = m_shadowPassActive ? 1.f : m_graphicsQuality.meshLodBias;
@@ -1453,7 +1469,6 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     auto bindingAt=[&](size_t slot)->const MaterialBinding&{return slot<bindings.size()?bindings[slot]:defaultBinding;};
     auto alphaAt=[&](size_t slot,const GpuMaterial* material){return bindingAt(slot).overrides.alpha.value_or(material?material->definition.alpha:MaterialAlpha::Opaque);};
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
-    const auto* palette=skin&&!skin->empty()?skin:&gpuMesh->restSkin;
     auto orientationAt=[&](size_t i){
         glm::mat4 orientation(1);
         if(i<gpuMesh->partOrientation.size()&&!palette->empty()){
@@ -1592,12 +1607,6 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
         }
         glFrontFace(GL_CCW);
     };
-    if(palette->size()>kModelPaletteLimit||palette->size()!=gpuMesh->restSkin.size())return;
-    VisualBounds bounds=gpuMesh->bounds;
-    if(!palette->empty()){
-        JUDAS_PROFILE_SCOPE("Skinned mesh bounds");
-        bounds=m_render->skinnedBounds.Resolve(gpuMesh->bounds,*palette);
-    }
     if(!m_submittingBatch)++m_stats.renderablesConsidered;
     if(!m_submittingBatch&&!IsVisible(TransformBounds(bounds,model))){++m_stats.renderablesCulled;return;}
     if(!m_submittingBatch)++m_stats.renderablesVisible;

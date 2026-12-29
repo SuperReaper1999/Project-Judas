@@ -39,8 +39,10 @@ There is no blocking DNS: addresses must be numeric IPv4.
 `join(options={})` accepts only `address` (default `127.0.0.1`), nonzero `port`
 (default 27999), and `name` (default `Player`). Unknown options are rejected.
 Host and client must have matching computed content identities and protocol.
-Current sessions require a modern, single-scene, unmodded project with the normal
-resource/job service. Composed streaming projects are not a supported session root.
+Ordinary sessions require a modern, single-scene, unmodded project with the normal
+resource/job service. [Dedicated streamed worlds](../NETWORKING.md#dedicated-streamed-worlds-on-linux-loopback)
+require explicit loopback addresses, matching resolved content and persistent
+authored replicas. Gate authoritative region demands on `network.launch.dedicated`.
 
 `network.close()` closes sockets, removes session-created remote local players,
 clears replication/input and invalidates handles. A client returns its replicated

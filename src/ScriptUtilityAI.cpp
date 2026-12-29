@@ -53,10 +53,19 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
             const auto name = String(c, arg(2));
             if (name.empty() || name.size() > 128 || m->entries.size() >= 4096)
                 throw std::invalid_argument("AI name or session agent limit exceeded");
+            // A larger allowance belongs to this creation only. Never leave a
+            // raised quota behind on a slot after disposal, reload or restore.
+            double limit = 16;
+            if (!JS_IsUndefined(arg(4)) &&
+                (!JS_IsNumber(arg(4)) || JS_ToFloat64(c, &limit, arg(4)) < 0 ||
+                 (limit != 16 && limit != 32)))
+                throw std::invalid_argument("AI slot limit must be 16 or 32");
             unsigned owned = 0;
             for (const auto& entry : m->entries)
                 owned += entry.second.owner == owner && entry.second.slot == slot;
-            if (owned >= 16) throw std::invalid_argument("at most 16 AI agents per script slot");
+            if (owned >= limit)
+                throw std::invalid_argument(limit == 16 ? "at most 16 AI agents per script slot"
+                                                        : "at most 32 AI agents per script slot");
             auto agent = std::make_unique<UtilityAgent>(String(c, arg(1)));
             const auto handle = std::to_string(m->next++);
             const auto callback = JS_DupValue(c, arg(3));
@@ -123,7 +132,7 @@ std::vector<ScriptAIInspection> ScriptUtilityAI::Inspect() const {
     std::vector<ScriptAIInspection> result;
     for (const auto& entry : m->entries) {
         const auto& e = entry.second;
-        result.push_back({e.owner, e.slot, e.name, e.agent->Inspect()});
+        result.push_back({e.owner, e.slot, e.name, e.agent->Inspect(), e.agent->DecisionStamp()});
     }
     return result;
 }

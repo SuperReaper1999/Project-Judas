@@ -208,6 +208,10 @@ public:
     bool GraphicsRestorationReady(bool& ready, std::string& error);
     void Shutdown();
 
+    // Owner thread. Limit cooked base colour/emissive maps on subsequent
+    // material loads. Zero keeps the full chain. Cached and pending loads
+    // retain their policy until released and requested again.
+    void SetCookedColourMaxEdge(unsigned edge) { m_cookedColourMaxEdge = edge; }
     void SetBudgetBytes(std::uint64_t bytes) { m_budgetBytes = bytes; }
     void ConfigureVisualStreaming(std::uint64_t bytes){m_visualStreaming=bytes!=0;m_budgetBytes=bytes?bytes:256ull*1024*1024;}
     bool VisualStreaming()const{return m_visualStreaming;}
@@ -251,6 +255,7 @@ private:
         bool cancelled = false;
         std::string error;
         MeshData mesh;
+        unsigned cookedColourMaxEdge = 0;
         TextureData texture;
         AudioData audio;
         std::shared_ptr<AudioEnvironmentSettings> audioEnvironment;
@@ -321,6 +326,7 @@ private:
     std::vector<decltype(m_entries)::value_type*> m_meshLookups;
     std::vector<std::shared_ptr<LoadTask>> m_inFlight;  // tasks with a job outstanding
     mutable ResourceStats m_stats;
+    unsigned m_cookedColourMaxEdge = 0;
     std::uint64_t m_budgetBytes = 256ull * 1024ull * 1024ull;
     unsigned long long m_useClock = 0;
     bool m_visualStreaming=false;unsigned long long m_visualFrame=1;

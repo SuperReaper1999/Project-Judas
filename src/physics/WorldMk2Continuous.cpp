@@ -228,6 +228,19 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 ++eligibleCount;
             }
         }
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        // A parking approach can travel less than a quarter feature per
+        // interval. Admit the one opted-in chassis when its swept bound
+        // reaches the stop. The ordinary query still decides contact time.
+        // Use the same schedule for the matched rigid and rollback controls.
+        if (clock && clock->plastic.slowArrival && !eligible[clockSlot] &&
+            aliveSlots.size()<=256 && movable(clockSlot) && !bodies[clockSlot].sleeping &&
+            Get(clock->barrier) && RemainingImpactBound(clockSlot,0,dt).Overlaps(
+                RemainingImpactBound(clock->barrier.id&kSlotMask,0,dt))) {
+            eligible[clockSlot]=1;
+            ++eligibleCount;
+        }
+#endif
         if (!eligibleCount) {
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
             advanceClockEndpoint(dt);

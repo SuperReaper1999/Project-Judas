@@ -7,6 +7,7 @@
 #include "EnginePaths.h"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -88,6 +89,15 @@ bool EngineHost::Init(const char* title, int width, int height, bool visible, st
     m_audio.SetJobSystem(m_jobs.get());
     m_resources = std::make_unique<ResourceManager>(m_renderer.get(), &m_assetDatabase, m_jobs.get(), &m_audio);
     m_resources->SetTrace(m_resourceTrace);
+    if (const char* value = std::getenv("JUDAS_COOKED_COLOUR_MAX_EDGE")) {
+        unsigned edge = 0;
+        const auto end = value + std::strlen(value);
+        const auto parsed = std::from_chars(value, end, edge);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && edge <= 4096)
+            m_resources->SetCookedColourMaxEdge(edge);
+        else
+            std::fprintf(stderr, "Ignoring invalid JUDAS_COOKED_COLOUR_MAX_EDGE (expected 0..4096)\n");
+    }
     return true;
 }
 bool EngineHost::InitGraphics(const char* title, int width, int height, bool visible, std::string& outError,

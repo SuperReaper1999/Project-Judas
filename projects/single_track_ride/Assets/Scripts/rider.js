@@ -21,8 +21,8 @@ export default class {
     constructor({entity, properties}) {
         this.entity = entity;
         this.properties = properties;
-        /** @type {{headingDeg:number|null, braking:boolean}} */
-        this.state = {headingDeg: null, braking: false};
+        /** @type {{headingDeg:number|null, braking:boolean, brakeLimitNm:number}} */
+        this.state = {headingDeg: null, braking: false, brakeLimitNm: 0};
     }
 
     start() { this.subscribe(); }
@@ -47,6 +47,9 @@ export default class {
         let steer = 0;
         let torque = 0;
         let brake = 0;
+        // Keep the last limit while held across contact rebuild (including load).
+        // Actual commands still drop to zero whenever either wheel is unsupported.
+        if (!this.state.braking) this.state.brakeLimitNm = 0;
         if (front && rear && front.id !== rear.id &&
             frontState && frontState.contact && frontState.normalForce > 0 &&
             rearState && rearState.contact && rearState.normalForce > 0) {
@@ -57,13 +60,25 @@ export default class {
             const fz = 2 * (q.x * q.x + q.y * q.y) - 1;
             const v = this.entity.velocity;
             const speed = v.x * fx + v.y * fy + v.z * fz;
+            const assistSpeed = 1.2;
             if (this.state.braking) {
                 brake = Math.max(0, Math.min(32, this.properties.rearBrakeNm));
+                // Leave some of the rear tyre's friction circle for cornering.
+                // Release quickly on a skid, then squeeze back toward the request.
+                const previous = this.state.brakeLimitNm;
+                if (this.properties.assist && speed > assistSpeed && previous > 0) {
+                    const grip = rearState.gripUtilization;
+                    let limit = previous;
+                    if (rearState.slipRatio < -.06) limit *= .5;
+                    else if (grip > .95) limit *= .85;
+                    else if (grip < .85) limit += 1; // N·m per 60 Hz tick
+                    brake = Math.min(brake, limit);
+                }
+                this.state.brakeLimitNm = brake;
             } else {
                 const cruise = Math.max(2.5, Math.min(9, this.properties.cruiseMps));
                 torque = Math.max(-20, Math.min(28, 18 * (cruise - speed)));
             }
-            const assistSpeed = 1.2;
             if (this.properties.assist && speed > assistSpeed) {
                 // A right lean lowers local +X. Steer into it to move the tyre support under the frame.
                 const lean = Math.atan2(-2 * (q.x * q.y + q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z));

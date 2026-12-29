@@ -1,5 +1,7 @@
 #pragma once
 #include "EditorToolSession.h"
+#include "AndroidExport.h"
+#include "ToolJob.h"
 
 #include <string>
 #include <cstdint>
@@ -55,6 +57,8 @@ struct EditorRequests {
     bool saveProject = false;
     bool browseImport = false, browseExport = false;
     bool exportProject = false;
+    bool exportAndroid = false;
+    AndroidExport android;
     bool browsePatchBase = false, browsePatchParent = false;
     // Snapshot the chosen paths through the ordinary unsaved-document prompt.
     bool preparePatch = false;
@@ -152,6 +156,11 @@ struct EditorPanelState {
     std::shared_ptr<EditorAssetBrowserState> assetBrowser;
     std::shared_ptr<EditorConsoleState> console;
     std::shared_ptr<EditorUIAssetState> uiAuthoring;
+    struct DiffuseStatus {
+        uint64_t generation=0, context=0;
+        double nextCheck=0;
+        std::string signature, error, actionError;
+    } diffuseStatus;
     bool showSceneSettings = false;
     bool view2D = false;
     bool showEditorPreferences = false;
@@ -285,6 +294,9 @@ struct EditorPanelState {
     bool showAssetBrowser = false;
     ProfilerData profiler;
     std::string exportDestination;
+    AndroidExport android;
+    std::string androidProject, androidJobOutput;
+    std::shared_ptr<ToolJob> androidJob;
     bool patchMode = false;
     std::string patchBase, patchOutput;
     std::string runProjectInfo; // last Run Project outcome

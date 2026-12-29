@@ -34,6 +34,7 @@ namespace {
 constexpr std::size_t kMaxHistory = 200;
 bool ValidEdit(const Scene& scene,std::string& error){
     std::string text;
+    if (scene.Settings().rectAreaLight && !ValidateAppearance(scene.Settings(), error)) return false;
     // Geographic pages have already passed admission, and are immutable.
     // Check live bindings and the base descriptor, without reconstructing
     // every other region to validate a one-feature edit.

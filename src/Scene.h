@@ -1,4 +1,5 @@
 #pragma once
+#include "DiffuseProbe.h"
 #include "Deformable.h"
 #include "PlanetTerrain.h"
 #include "terrain/TerrainComponent.h"
@@ -7,6 +8,7 @@
 #include "hair/Groom.h"
 #include "Classification.h"
 #include "Material.h"
+#include "lighting/RectAreaLight.h"
 #include "Sprite.h"
 #include "SpriteAnimation.h"
 #include "PlanarGeometry.h"
@@ -360,7 +362,33 @@ struct SceneObject {
 enum class SceneFidelityPolicy { None, Distance };
 
 // Scene-wide authored settings.
-struct SceneSettings {
+// Editable inputs are separate from the last applied diffuse coefficients.
+struct DiffuseBakeSetup {
+    glm::vec3 centre{0,1.5f,0}, halfSize{3,1.5f,3};
+    float fade=.5f;
+    SceneObjectId lamp=0;
+    std::vector<SceneObjectId> boxes;
+    std::string lastBake;
+    bool operator==(const DiffuseBakeSetup& b) const {
+        return centre==b.centre && halfSize==b.halfSize && fade==b.fade &&
+               lamp==b.lamp && boxes==b.boxes && lastBake==b.lastBake;
+    }
+};
+
+struct SceneRoomProbe {
+    std::string roomProbeAsset;
+    glm::vec3 roomCentre{0,1.5f,0}, roomHalfSize{3,1.5f,3};
+    float roomBlend=.5f, roomIntensity=1;
+
+    bool DiffersFromProbe(const SceneRoomProbe& other) const {
+        return roomProbeAsset != other.roomProbeAsset || roomCentre != other.roomCentre ||
+               roomHalfSize != other.roomHalfSize || roomBlend != other.roomBlend ||
+               roomIntensity != other.roomIntensity;
+    }
+};
+
+// Keep existing scene.room* access and serialized keys for the first slot.
+struct SceneSettings : SceneRoomProbe {
     std::map<std::string,std::string> authoringRecipes; // scene-owned recipes, excluded from runtime fingerprint
 
     bool linearRendering=false,environmentBackground=false;
@@ -368,9 +396,9 @@ struct SceneSettings {
     float exposure=1,environmentIntensity=1;
     glm::quat environmentRotation{1,0,0,0};
     std::string environmentAsset;
-    std::string roomProbeAsset;
-    glm::vec3 roomCentre{0,1.5f,0}, roomHalfSize{3,1.5f,3};
-    float roomBlend=.5f, roomIntensity=1;
+    std::optional<DiffuseBakeSetup> diffuseSetup;
+    std::optional<DiffuseProbe> diffuseProbe;
+    SceneRoomProbe secondRoom;
     CategoryMask mainCameraRenderMask = kAllCategories;
     std::string name;
     // M23 absolute world origin of this local scene, metres.
@@ -391,6 +419,8 @@ struct SceneSettings {
     SceneFidelityPolicy fidelityPolicy = SceneFidelityPolicy::None;
     float fidelityFullRadius = 50.0f;
     float fidelityCoarseRadius = 150.0f;
+    // Optional scene-local direct emitter, authored in the same chart as roomCentre.
+    std::optional<RectAreaLight> rectAreaLight;
 };
 
 class Scene {

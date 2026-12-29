@@ -156,6 +156,7 @@
   "jobs.brands": "[\"[object Promise]\",true,true,false,false,[],[\"promise\",\"resolve\",\"reject\"],true,true,true,5]",
   "jobs.cleanup": "[\"clean\",true,8,3,7,15]",
   "jobs.collections": "[[\"empty\",[]],[\"errors\",[]],[true,[\"no\",19]],[\"race\",7],[\"all\",[1,2,3]],[\"settled\",[{\"status\":\"rejected\",\"reason\":\"no\"},{\"status\":\"fulfilled\",\"value\":1}]],[\"any\",1]]",
+  "jobs.dispatch": "[true,true,true,true,true,true,\"sync\",true,\"peer\",\"nested\",7]",
   "jobs.ordering": "[\"start\",\"executor\",\"end\",3,\"job\",\"second\",6,\"nested\"]",
   "json.boxedStringify": "[\"{\\n    \\\"a\\\": 7\\n}\",\"\\\"abcdefghijk\\\"\",\"[\\nabcdefghij1\\n]\",\"false\",\"bad space\",[\"key\",\"indent\",\"number\",\"string\",\"string\",\"key\",\"throw\"]]",
   "json.jsonContext": "[[[\"id\",\"90071992547409931234\",[\"source\"],3],[\"0\",\"1.500\",[\"source\"],3],[\"1\",\"-0\",[\"source\"],3],[\"2\",\"true\",[\"source\"],3],[\"3\",\"null\",[\"source\"],3],[\"4\",\"\\\"\\\\u0042\\\"\",[\"source\"],3],[\"part\",null,[],3],[\"z\",null,[],3],[\"\",null,[],3]],{\"id\":\"90071992547409931234\",\"part\":[1.5,0,true,null,\"B\"],\"z\":22500},\"-123.000E+1\"]",

@@ -173,7 +173,10 @@ std::unique_ptr<Image> Begin(const AssetDatabase &assets, std::string &error, bo
         request.job = {{"compiler", PlayConfig::compiler}, {"flags", PlayConfig::flags},
                        {"toolchain", PlayConfig::toolchain}, {"inputs", PlayConfig::inputs},
                        {"stamp", PlayConfig::stamp}, {"assets", std::move(input)}};
-        if (standaloneMod) request.job["standaloneMod"] = true;
+        if (standaloneMod) {
+            request.job["standaloneMod"] = true;
+            request.job["flags"].push_back(std::string("-DJUDAS_MOD_ENTRY=judasMod_") + PlayConfig::modAbi);
+        }
         request.job["installed"] = true;
         std::ofstream out(stage / "request.json", std::ios::binary);
         out << request.job.dump();

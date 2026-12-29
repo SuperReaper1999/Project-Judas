@@ -722,16 +722,78 @@ bool ParseSettings(Reader& reader, const Block& block, Scene& scene) {
         return reader.Fail("sun requires a finite nonzero world direction and intensity 0..10000");
     for(int k=0;k<3;++k)if(s.sunColor[k]<0||s.sunColor[k]>10000||s.ambientColor[k]<0||s.ambientColor[k]>10000)
         return reader.Fail("sun and ambient colours must be finite scene-linear values 0..10000");
-    if((p.Has("room-probe")&&!p.String("room-probe",s.roomProbeAsset))||
-       (p.Has("room-centre")&&!p.Vec3("room-centre",s.roomCentre))||
-       (p.Has("room-half-size")&&!p.Vec3("room-half-size",s.roomHalfSize))||
-       (p.Has("room-blend")&&!p.Float("room-blend",s.roomBlend))||
-       (p.Has("room-intensity")&&!p.Float("room-intensity",s.roomIntensity)))return false;
-    if((!s.roomProbeAsset.empty()&&!IsValidAssetId(s.roomProbeAsset))||
-       glm::any(glm::lessThan(s.roomHalfSize,glm::vec3(.01f)))||
-       glm::any(glm::greaterThan(s.roomHalfSize,glm::vec3(10000)))||
-       s.roomBlend<0||s.roomBlend>10000||s.roomIntensity<0||s.roomIntensity>10000)
-        return reader.Fail("invalid room probe asset, half size, blend or intensity");
+    if(p.Has("diffuse-setup-v1")){
+        const auto* fields=p.Header("diffuse-setup-v1",9,41);
+        if(!fields)return false;
+        DiffuseBakeSetup setup;
+        DiffuseProbe bounds;
+        for(int i=0;i<3;++i)
+            if(!ParseFloat((*fields)[i],bounds.centre[i]) ||
+               !ParseFloat((*fields)[3+i],bounds.halfSize[i]))
+                return reader.Fail("invalid diffuse setup coordinates");
+        if(!ParseFloat((*fields)[6],bounds.fade) || !bounds.Valid())
+            return reader.Fail("invalid diffuse setup bounds");
+        setup.centre=bounds.centre; setup.halfSize=bounds.halfSize; setup.fade=bounds.fade;
+        auto parseId=[](const Token& field,SceneObjectId& id){
+            if(field.quoted || field.text.empty())return false;
+            auto end=field.text.data()+field.text.size();
+            long long value=0;
+            auto parsed=std::from_chars(field.text.data(),end,value);
+            if(parsed.ec!=std::errc{} || parsed.ptr!=end || value<0)return false;
+            id=SceneObjectId(value);
+            return true;
+        };
+        if(!parseId((*fields)[7],setup.lamp))return reader.Fail("invalid diffuse light ID");
+        const auto& key=(*fields)[8];
+        if(!key.quoted || (!key.text.empty() && (key.text.size()!=64 ||
+            key.text.find_first_not_of("0123456789abcdef")!=std::string::npos)))
+            return reader.Fail("invalid diffuse bake signature");
+        setup.lastBake=key.text;
+        for(size_t i=9;i<fields->size();++i){
+            SceneObjectId id=0;
+            if(!parseId((*fields)[i],id) || !id ||
+               std::find(setup.boxes.begin(),setup.boxes.end(),id)!=setup.boxes.end())
+                return reader.Fail("invalid or duplicate diffuse box ID");
+            setup.boxes.push_back(id);
+        }
+        s.diffuseSetup=std::move(setup);
+    }
+    if(p.Has("diffuse-probe-v1")){
+        const auto* values=p.Header("diffuse-probe-v1",25,25);
+        if(!values)return false;
+        DiffuseProbe d;
+        size_t index=0;
+        auto number=[&](float& f){return ParseFloat((*values)[index++],f);};
+        auto vector=[&](glm::vec3& v){return number(v.x)&&number(v.y)&&number(v.z);};
+        if(!vector(d.centre)||!vector(d.halfSize)||!number(d.fade))
+            return reader.Fail("invalid diffuse probe volume");
+        for(auto& rgb:d.faces)
+            if(!vector(rgb))return reader.Fail("invalid diffuse probe irradiance");
+        if(!d.Valid())return reader.Fail("diffuse probe outside supported range");
+        s.diffuseProbe=d;
+    }
+    if (p.Has("rect-centre") || p.Has("rect-direction") || p.Has("rect-width-axis") ||
+        p.Has("rect-width") || p.Has("rect-height") || p.Has("rect-radiance")) {
+        auto& light = s.rectAreaLight.emplace();
+        if (!p.Vec3("rect-centre", light.centre) || !p.Vec3("rect-direction", light.direction) ||
+            !p.Vec3("rect-width-axis", light.widthAxis) || !p.Float("rect-width", light.size.x) ||
+            !p.Float("rect-height", light.size.y) || !p.Vec3("rect-radiance", light.radiance))
+            return false;
+    }
+    auto readRoom = [&](const std::string& key, SceneRoomProbe& room) {
+        if ((p.Has(key+"probe") && !p.String(key+"probe",room.roomProbeAsset)) ||
+            (p.Has(key+"centre") && !p.Vec3(key+"centre",room.roomCentre)) ||
+            (p.Has(key+"half-size") && !p.Vec3(key+"half-size",room.roomHalfSize)) ||
+            (p.Has(key+"blend") && !p.Float(key+"blend",room.roomBlend)) ||
+            (p.Has(key+"intensity") && !p.Float(key+"intensity",room.roomIntensity))) return false;
+        if ((!room.roomProbeAsset.empty() && !IsValidAssetId(room.roomProbeAsset)) ||
+            glm::any(glm::lessThan(room.roomHalfSize,glm::vec3(.01f))) ||
+            glm::any(glm::greaterThan(room.roomHalfSize,glm::vec3(10000))) ||
+            room.roomBlend<0 || room.roomBlend>10000 || room.roomIntensity<0 || room.roomIntensity>10000)
+            return reader.Fail("invalid room probe asset, half size, blend or intensity");
+        return true;
+    };
+    if (!readRoom("room-", s) || !readRoom("room2-", s.secondRoom)) return false;
     if(p.Has("background-color")&&(!p.Vec3("background-color",s.backgroundColor)||glm::any(glm::lessThan(s.backgroundColor,glm::vec3(0)))||glm::any(glm::greaterThan(s.backgroundColor,glm::vec3(10000)))))return reader.Fail("background colour must be finite 0..10000");
     if((p.Has("linear-rendering")&&!p.Bool("linear-rendering",s.linearRendering))||(p.Has("exposure")&&!p.Float("exposure",s.exposure))||(p.Has("environment")&&!p.String("environment",s.environmentAsset))||(p.Has("environment-intensity")&&!p.Float("environment-intensity",s.environmentIntensity))||(p.Has("environment-rotation")&&!p.Quat("environment-rotation",s.environmentRotation))||(p.Has("environment-background")&&!p.Bool("environment-background",s.environmentBackground)))return false;
     if(!(s.exposure>0)||s.exposure>10000||s.environmentIntensity<0||s.environmentIntensity>10000||(!s.environmentAsset.empty()&&!IsValidAssetId(s.environmentAsset)))return reader.Fail("invalid display/environment settings");
@@ -1336,17 +1398,44 @@ bool SaveSceneToString(const Scene& scene, std::string& outText) {
     w.Line("sun-direction", V(s.sunDirection));
     w.Line("sun-color", V(s.sunColor));
     w.Line("ambient", V(s.ambientColor));
+    if (s.rectAreaLight) {
+        const auto& light = *s.rectAreaLight;
+        JudasRender::RectFrame frame;
+        if (!JudasRender::PrepareRectAreaLight(light, frame)) return false;
+        w.Line("rect-centre", V(light.centre));
+        w.Line("rect-direction", V(light.direction));
+        w.Line("rect-width-axis", V(light.widthAxis));
+        w.Line("rect-width", F(light.size.x));
+        w.Line("rect-height", F(light.size.y));
+        w.Line("rect-radiance", V(light.radiance));
+    }
     if(!s.sunEnabled)w.Line("sun-enabled","false");
     if(s.sunIntensity!=1)w.Line("sun-intensity",F(s.sunIntensity));
     if(!s.appearanceResetState.empty())w.Line("appearance-reset-v1",Quote(s.appearanceResetState));
-    if(!s.roomProbeAsset.empty()||s.roomCentre!=glm::vec3(0,1.5f,0)||s.roomHalfSize!=glm::vec3(3,1.5f,3)||
-       s.roomBlend!=.5f||s.roomIntensity!=1){
-        w.Line("room-probe",Quote(s.roomProbeAsset));
-        w.Line("room-centre",V(s.roomCentre));
-        w.Line("room-half-size",V(s.roomHalfSize));
-        w.Line("room-blend",F(s.roomBlend));
-        w.Line("room-intensity",F(s.roomIntensity));
+    if(s.diffuseSetup){
+        const auto& setup=*s.diffuseSetup;
+        std::string data=V(setup.centre)+" "+V(setup.halfSize)+" "+F(setup.fade)+" "+
+            std::to_string(setup.lamp)+" "+Quote(setup.lastBake);
+        for(auto id:setup.boxes)data+=" "+std::to_string(id);
+        w.Line("diffuse-setup-v1",data);
     }
+    if(s.diffuseProbe){
+        const auto& d=*s.diffuseProbe;
+        std::string data=V(d.centre)+" "+V(d.halfSize)+" "+F(d.fade);
+        for(const auto& rgb:d.faces)data+=" "+V(rgb);
+        w.Line("diffuse-probe-v1",data);
+    }
+    auto writeRoom = [&](const std::string& key, const SceneRoomProbe& room) {
+        if (room.DiffersFromProbe(SceneRoomProbe{})) {
+            w.Line(key+"probe",Quote(room.roomProbeAsset));
+            w.Line(key+"centre",V(room.roomCentre));
+            w.Line(key+"half-size",V(room.roomHalfSize));
+            w.Line(key+"blend",F(room.roomBlend));
+            w.Line(key+"intensity",F(room.roomIntensity));
+        }
+    };
+    writeRoom("room-", s);
+    writeRoom("room2-", s.secondRoom);
     if(s.backgroundColor!=glm::vec3(.08f,.09f,.11f))w.Line("background-color",V(s.backgroundColor));
     if(s.linearRendering||!s.environmentAsset.empty()||s.exposure!=1||s.environmentIntensity!=1||s.environmentRotation!=glm::quat(1,0,0,0)||s.environmentBackground){w.Line("linear-rendering",B(s.linearRendering));w.Line("exposure",F(s.exposure));w.Line("environment",Quote(s.environmentAsset));w.Line("environment-intensity",F(s.environmentIntensity));w.Line("environment-rotation",Q(s.environmentRotation));w.Line("environment-background",B(s.environmentBackground));}
     w.Line("fidelity-policy", s.fidelityPolicy == SceneFidelityPolicy::None
@@ -1365,7 +1454,10 @@ bool SaveSceneToString(const Scene& scene, std::string& outText) {
 
 bool SaveSceneToFile(const Scene& scene, const std::string& path, std::string& outError) {
     std::string text;
-    SaveSceneToString(scene, text);
+    if (!SaveSceneToString(scene, text)) {
+        outError = "Cannot save invalid rectangular light settings";
+        return false;
+    }
     return WriteAuthoredDocument(path,text,std::filesystem::path(path).extension()==".judasprefab"?"prefab":"scene",outError);
 }
 

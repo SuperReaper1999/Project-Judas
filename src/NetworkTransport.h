@@ -6,9 +6,10 @@
 #include <string>
 #include <vector>
 
-// Optional, owner-thread-only framed TCP transport. It has no world, entity,
+// Optional owner-thread transport (native framed TCP or opt-in browser
+// loopback WebSocket client). It has no world, entity,
 // authentication or serialization policy. Numeric IPv4 addresses avoid blocking
-// name resolution. Poll is the only operation which performs socket I/O.
+// name resolution. Poll publishes events and flushes queued messages.
 class NetworkTransport {
 public:
     struct Settings {

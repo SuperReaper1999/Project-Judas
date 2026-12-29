@@ -1,13 +1,19 @@
-// One fixed slot per settlement. Change owner only when its local clock is current.
+// The generator selects three towns (one per tick) or eight (two per tick).
 export const count=3, spacing=72, speed=.5;
+const period=count===3?3:4;
 export function schedule(i,t,x,detailed,full,last) {
-    const slot=(t-1)%count===i;
+    if (!Number.isSafeInteger(t) || t<1 || !Number.isInteger(i) || i<0 || i>=count)
+        throw Error('Invalid population slot');
+    const phase=i%period;
+    // A parked town's clock must coincide with its last slot, even on restore.
+    const previous=t-1;
+    const lag=(previous%period+period-1-phase)%period;
+    const expected=detailed ? previous : Math.max(0,previous-lag);
+    if (last!==expected) throw Error('Invalid population clock');
+    const slot=previous%period===phase;
     const distance=Math.abs(i*spacing-x);
     const near=slot ? full || distance<=(detailed?34:30) : detailed;
-    const steps=near || slot ? t-last : 0;
-    if (!Number.isSafeInteger(last) || last<0 || t<=last || t-last>count ||
-        (detailed && last!==t-1)) throw Error('Invalid population clock');
-    return {near,steps};
+    return {near,steps:near || slot ? t-last : 0};
 }
 // Same 6 m/s as the kinematic walkers, only on surveyed unobstructed legs.
 export function travel(pos,dest) {

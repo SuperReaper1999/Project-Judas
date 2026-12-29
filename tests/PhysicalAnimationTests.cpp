@@ -127,6 +127,24 @@ void RecoveryChecks(const std::shared_ptr<const SkeletalAsset>& asset, float pit
                                                        frame,{.05f,.8f,2},.6f,0);
     reject("path is blocked");
     world.Physics().DestroyBody(barrier);
+    // The requested capsule spans .03 to 1.39 m. A 25 mm step leaves
+    // 5 mm below it, so the motor's 20 mm skin lifts it into the lintel.
+    const auto lintel=world.Physics().CreateStaticBox(frame*glm::vec3(1.5f,1.50f,0),
+                                                      frame,{.25f,.10f,1},.6f,0);
+    auto landing=[&] {return std::string(world.RecoveryStatus(10,*resume.placement));};
+    Check(landing()=="ready","low lintel permits a downward support snap");
+    queue();
+    const auto step=world.Physics().CreateStaticBox(frame*glm::vec3(1.5f,-.075f,0),
+                                                   frame,{.25f,.10f,1},.6f,0);
+    reject("support clearance");
+    if (!world.RagdollActive(10)) return; // A failed refusal retired the test rig.
+    Check(landing()=="blocked" && !world.RequestPhysicalAnimation(10,resume,error) &&
+          error.find("support clearance")!=std::string::npos,
+          "support lift into a lintel refuses both query and request");
+    world.Physics().ResetBody(lintel,frame*glm::vec3(1.5f,1.51f,0),frame);
+    Check(landing()=="ready","support lift with 5 mm spare clearance is allowed");
+    world.Physics().DestroyBody(step);
+    world.Physics().DestroyBody(lintel);
     resume.placement=p;
     resume.maxRecoveryDistance=.8f;
     queue();

@@ -9,7 +9,9 @@
 #include <map>
 #include <utility>
 
-#ifdef _WIN32
+#if defined(__EMSCRIPTEN__)
+#include "BrowserLoopback.h"
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -29,6 +31,11 @@
 #endif
 
 namespace {
+#ifdef __EMSCRIPTEN__
+using Socket = void*;
+constexpr Socket InvalidSocket = nullptr;
+void Close(Socket socket) { if (socket) JudasLoopbackClose(socket); }
+#else
 #ifdef _WIN32
 using Socket = SOCKET;
 constexpr Socket InvalidSocket = INVALID_SOCKET;
@@ -81,6 +88,7 @@ bool Address(const std::string& text, uint16_t port, sockaddr_in& address, std::
     }
     return true;
 }
+#endif
 bool ValidSettings(const NetworkTransport::Settings& settings, std::string& error) {
     // Hard ceilings bound aggregate retention even when project configuration is
     // untrusted. A transport is deliberately a small-session primitive.
@@ -95,6 +103,7 @@ bool ValidSettings(const NetworkTransport::Settings& settings, std::string& erro
     }
     return true;
 }
+#ifndef __EMSCRIPTEN__
 void ConfigurePeer(Socket socket) {
     const int yes = 1;
     setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&yes), sizeof(yes));
@@ -103,10 +112,14 @@ void ConfigurePeer(Socket socket) {
 #endif
 }
 constexpr size_t MaxIoBytesPerPeer = 65536;
+constexpr size_t MaxAcceptsPerPoll = 16;
+#else
+// A WebSocket message is atomic, so allow the prefix on a full-sized frame.
+constexpr size_t MaxIoBytesPerPeer = 65536 + 4;
+#endif
 constexpr size_t MaxFramesPerPeer = 32;
 constexpr size_t MaxQueuedFramesPerPeer = 1024;
 constexpr size_t MaxEventsPerPoll = 256;
-constexpr size_t MaxAcceptsPerPoll = 16;
 }
 
 struct NetworkTransport::Impl {
@@ -199,9 +212,10 @@ NetworkTransport::~NetworkTransport() { m_impl->Stop(); }
 bool NetworkTransport::Listen(const std::string& numericIPv4, uint16_t port,
                               const Settings& settings, std::string& error) {
 #ifdef __EMSCRIPTEN__
-    error="Online networking is not available in this experimental browser runtime; a WebSocket-capable transport is required";
+    (void)numericIPv4; (void)port; (void)settings;
+    error = "Browser networking is client-only; hosting requires a native runtime";
     return false;
-#endif
+#else
 
     error.clear();
     sockaddr_in address{};
@@ -233,14 +247,29 @@ bool NetworkTransport::Listen(const std::string& numericIPv4, uint16_t port,
     m_impl->listener = socket;
     m_impl->port = ntohs(address.sin_port);
     return true;
+#endif
 }
 
 bool NetworkTransport::Connect(const std::string& numericIPv4, uint16_t port,
                                const Settings& settings, std::string& error) {
 #ifdef __EMSCRIPTEN__
-    error="Online networking is not available in this experimental browser runtime; a WebSocket-capable transport is required";
-    return false;
-#endif
+    error.clear();
+    if (!ValidSettings(settings, error)) return false;
+    if (!m_impl->peers.empty()) { error = "network transport is already active"; return false; }
+    if (settings.maxFrameBytes > 65536 || settings.bytesPerSecond < settings.maxFrameBytes + 4) {
+        error = "browser loopback requires <=64 KiB frames and one wire frame per second";
+        return false;
+    }
+    if (numericIPv4 != "127.0.0.1" || !port || !JudasPageAllowsLoopback(port) ||
+        !JudasLoopbackOpen(m_impl.get(), port, settings.maxFrameBytes, settings.maxQueuedBytes)) {
+        error = "Browser join requires http://127.0.0.1, ?judasLoopback=PORT and matching loopback bridge";
+        return false;
+    }
+    m_impl->settings = settings;
+    m_impl->stats = {};
+    m_impl->peers.emplace(1, m_impl->NewPeer(m_impl.get(), true));
+    return true;
+#else
 
     error.clear();
     sockaddr_in address{};
@@ -271,6 +300,7 @@ bool NetworkTransport::Connect(const std::string& numericIPv4, uint16_t port,
         m_impl->pendingEvents.push_back({Event::Connected, 1, {}});
     }
     return true;
+#endif
 }
 
 void NetworkTransport::Poll(double monotonicSeconds) {
@@ -289,6 +319,65 @@ void NetworkTransport::Poll(double monotonicSeconds) {
     impl.hasTime = true;
     impl.now = monotonicSeconds;
 
+#ifdef __EMSCRIPTEN__
+    if (impl.peers.empty()) return;
+    auto& peer = impl.peers.begin()->second;
+    const auto state = JudasLoopbackState(peer.socket);
+    if (state < 0) {
+        ++impl.stats.rejected;
+        impl.Remove(1, "invalid WebSocket frame or receive queue full", true);
+        return;
+    }
+    if (state == 0) {
+        if ((impl.now - peer.created) * 1000 >= impl.settings.connectTimeoutMs)
+            impl.Remove(1, "WebSocket connect timed out", true);
+        return;
+    }
+    if (peer.connecting && state == 1) {
+        peer.connecting = false;
+        peer.received = impl.now;
+        ++impl.stats.connections;
+        impl.EventNow(Event::Connected, 1, {});
+    }
+    if ((impl.now - peer.received) * 1000 >= impl.settings.idleTimeoutMs) {
+        impl.Remove(1, "WebSocket receive idle timeout", true);
+        return;
+    }
+    const double rate = impl.settings.bytesPerSecond;
+    peer.sendTokens = std::min(rate, peer.sendTokens + elapsed * rate);
+    peer.receiveTokens = std::min(rate, peer.receiveTokens + elapsed * rate);
+    size_t budget = MaxIoBytesPerPeer;
+    for (size_t i = 0; state == 1 && i < MaxFramesPerPeer && !peer.outgoing.empty(); ++i) {
+        const auto& bytes = peer.outgoing.front().bytes;
+        if (bytes.size() > budget || bytes.size() > peer.sendTokens) break;
+        if (!JudasLoopbackSend(peer.socket, bytes.data(), static_cast<int>(bytes.size()))) {
+            impl.Remove(1, "WebSocket send failed", true);
+            return;
+        }
+        budget -= bytes.size();
+        peer.sendTokens -= bytes.size();
+        peer.pending -= bytes.size();
+        impl.stats.bytesSent += bytes.size();
+        ++impl.stats.framesSent;
+        peer.outgoing.pop_front();
+    }
+    // Deliver completed frames before a remote close, as with TCP.
+    budget = MaxIoBytesPerPeer;
+    for (size_t i = 0; i < MaxFramesPerPeer && !peer.connecting; ++i) {
+        const size_t size = JudasLoopbackNext(peer.socket);
+        if (!size || size > budget || size > peer.receiveTokens) break;
+        std::string payload(size - 4, '\0');
+        JudasLoopbackRead(peer.socket, payload.data());
+        budget -= size;
+        peer.receiveTokens -= size;
+        peer.received = impl.now;
+        impl.stats.bytesReceived += size;
+        ++impl.stats.framesReceived;
+        impl.EventNow(Event::Message, 1, std::move(payload));
+    }
+    if (state > 1 && (peer.connecting || !JudasLoopbackNext(peer.socket)))
+        impl.Remove(1, "loopback WebSocket closed", true);
+#else
     if (impl.listener != InvalidSocket) {
         for (size_t count = 0; count < MaxAcceptsPerPoll; ++count) {
             Socket socket = accept(impl.listener, nullptr, nullptr);
@@ -447,6 +536,7 @@ void NetworkTransport::Poll(double monotonicSeconds) {
         }
         (void)closed;
     }
+#endif
 }
 
 bool NetworkTransport::Send(uint32_t id, const std::string& data, bool replaceable, std::string& error) {
@@ -462,7 +552,12 @@ bool NetworkTransport::Send(uint32_t id, const std::string& data, bool replaceab
     size_t replaceBytes = 0, replaceFrames = 0;
     if (replaceable) for (const auto& frame : peer.outgoing)
         if (frame.replaceable && frame.offset == 0) { replaceBytes += frame.bytes.size(); ++replaceFrames; }
-    if (peer.pending - replaceBytes + frameBytes > impl.settings.maxQueuedBytes ||
+    size_t queued = peer.pending;
+#ifdef __EMSCRIPTEN__
+    if (data.empty()) { error = "empty browser frame"; ++impl.stats.rejected; return false; }
+    queued += JudasLoopbackBuffered(peer.socket);
+#endif
+    if (queued - replaceBytes + frameBytes > impl.settings.maxQueuedBytes ||
         peer.outgoing.size() - replaceFrames >= MaxQueuedFramesPerPeer) {
         error = "outgoing network queue is full"; ++impl.stats.backpressure; return false;
     }
@@ -491,6 +586,11 @@ const std::vector<NetworkTransport::Event>& NetworkTransport::Events() const { r
 const NetworkTransport::Stats& NetworkTransport::GetStats() const { return m_impl->stats; }
 size_t NetworkTransport::PendingBytes(uint32_t id) const {
     const auto found = m_impl->peers.find(id);
-    return found == m_impl->peers.end() ? 0 : found->second.pending;
+    if (found == m_impl->peers.end()) return 0;
+#ifdef __EMSCRIPTEN__
+    return found->second.pending + JudasLoopbackBuffered(found->second.socket);
+#else
+    return found->second.pending;
+#endif
 }
 uint16_t NetworkTransport::BoundPort() const { return m_impl->port; }

@@ -1573,7 +1573,7 @@
     {
       "symbol": "UtilityAgent.constructor",
       "minimum": 1,
-      "maximum": 3
+      "maximum": 4
     },
     {
       "symbol": "UtilityAgent.dispose",
@@ -1678,6 +1678,21 @@
       "symbol": "console.log",
       "minimum": 0,
       "maximum": null
+    },
+    {
+      "symbol": "documents.createText",
+      "minimum": 1,
+      "maximum": 2
+    },
+    {
+      "symbol": "documents.openText",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "documents.take",
+      "minimum": 0,
+      "maximum": 0
     },
     {
       "symbol": "entity",
@@ -1785,6 +1800,21 @@
       "maximum": 1
     },
     {
+      "symbol": "microphone.offer",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "microphone.read",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "microphone.stop",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
       "symbol": "mods.contributions",
       "minimum": 1,
       "maximum": 1
@@ -1845,6 +1875,31 @@
       "maximum": 2
     },
     {
+      "symbol": "notifications.cancel",
+      "minimum": 1,
+      "maximum": 1
+    },
+    {
+      "symbol": "notifications.disable",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "notifications.enable",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "notifications.show",
+      "minimum": 3,
+      "maximum": 3
+    },
+    {
+      "symbol": "notifications.status",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
       "symbol": "permissions.request",
       "minimum": 1,
       "maximum": 1
@@ -1853,6 +1908,16 @@
       "symbol": "permissions.status",
       "minimum": 1,
       "maximum": 1
+    },
+    {
+      "symbol": "photo.capture",
+      "minimum": 0,
+      "maximum": 0
+    },
+    {
+      "symbol": "photo.read",
+      "minimum": 0,
+      "maximum": 0
     },
     {
       "symbol": "physics.boxCast",
@@ -2068,6 +2133,11 @@
       "symbol": "scripts.faults",
       "minimum": 0,
       "maximum": 0
+    },
+    {
+      "symbol": "scripts.rule",
+      "minimum": 1,
+      "maximum": null
     },
     {
       "symbol": "session.delete",
@@ -6334,6 +6404,48 @@
       "reference": "docs/judasjs/input.md"
     },
     {
+      "symbol": "documents",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:documents",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "documents.createText",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "documentCreateText"
+      ],
+      "type": "docs/judas.d.ts:documents.createText",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "documents.openText",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "documentOpenText"
+      ],
+      "type": "docs/judas.d.ts:documents.openText",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "documents.take",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "documentTake"
+      ],
+      "type": "docs/judas.d.ts:documents.take",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
       "symbol": "engine",
       "kinds": [
         "namespace"
@@ -6711,6 +6823,48 @@
       "reference": "docs/judasjs/localization.md"
     },
     {
+      "symbol": "microphone",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:microphone",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "microphone.offer",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "micOffer"
+      ],
+      "type": "docs/judas.d.ts:microphone.offer",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "microphone.read",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "micRead"
+      ],
+      "type": "docs/judas.d.ts:microphone.read",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "microphone.stop",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "micStop"
+      ],
+      "type": "docs/judas.d.ts:microphone.stop",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
       "symbol": "mods",
       "kinds": [
         "namespace"
@@ -6999,6 +7153,70 @@
       "reference": "docs/judasjs/network.md"
     },
     {
+      "symbol": "notifications",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:notifications",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "notifications.cancel",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "notificationCancel"
+      ],
+      "type": "docs/judas.d.ts:notifications.cancel",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "notifications.disable",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "notificationDisable"
+      ],
+      "type": "docs/judas.d.ts:notifications.disable",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "notifications.enable",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "notificationEnable"
+      ],
+      "type": "docs/judas.d.ts:notifications.enable",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "notifications.show",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "notificationShow"
+      ],
+      "type": "docs/judas.d.ts:notifications.show",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "notifications.status",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "notificationStatus"
+      ],
+      "type": "docs/judas.d.ts:notifications.status",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
       "symbol": "permissions",
       "kinds": [
         "namespace"
@@ -7027,6 +7245,37 @@
         "permissionStatus"
       ],
       "type": "docs/judas.d.ts:permissions.status",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "photo",
+      "kinds": [
+        "namespace"
+      ],
+      "native": [],
+      "type": "docs/judas.d.ts:photo",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "photo.capture",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "photoCapture"
+      ],
+      "type": "docs/judas.d.ts:photo.capture",
+      "reference": "docs/judasjs/input.md"
+    },
+    {
+      "symbol": "photo.read",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "photoRead"
+      ],
+      "type": "docs/judas.d.ts:photo.read",
       "reference": "docs/judasjs/input.md"
     },
     {
@@ -7653,6 +7902,17 @@
         "scriptFaults"
       ],
       "type": "docs/judas.d.ts:scripts.faults",
+      "reference": "docs/judasjs/scripting-diagnostics.md"
+    },
+    {
+      "symbol": "scripts.rule",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "scriptRule"
+      ],
+      "type": "docs/judas.d.ts:scripts.rule",
       "reference": "docs/judasjs/scripting-diagnostics.md"
     },
     {
@@ -8368,6 +8628,9 @@
     "deformableValid",
     "delta",
     "destroy",
+    "documentCreateText",
+    "documentOpenText",
+    "documentTake",
     "elapsed",
     "engineBuildInfo",
     "entityGravityClear",
@@ -8433,6 +8696,9 @@
     "materialClear",
     "materialInfo",
     "materialOverride",
+    "micOffer",
+    "micRead",
+    "micStop",
     "modCatalog",
     "modelPartVisible",
     "modelParts",
@@ -8468,6 +8734,11 @@
     "networkReplicate",
     "networkSendInput",
     "networkState",
+    "notificationCancel",
+    "notificationDisable",
+    "notificationEnable",
+    "notificationShow",
+    "notificationStatus",
     "overlap",
     "overlapShape",
     "parent",
@@ -8479,6 +8750,8 @@
     "pauseAudio",
     "permissionRequest",
     "permissionStatus",
+    "photoCapture",
+    "photoRead",
     "physicalMaterialInfo",
     "physicalMaterialSet",
     "planetClear",
@@ -8572,6 +8845,7 @@
     "sceneLoad",
     "sceneReload",
     "scriptFaults",
+    "scriptRule",
     "scriptState",
     "senseCreate",
     "senseDispose",

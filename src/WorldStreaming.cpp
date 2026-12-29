@@ -6,6 +6,7 @@
 #include "WorldPersistence.h"
 #include "ScriptSystem.h"
 #include "WorldStreaming.h"
+#include "NetworkSession.h"
 #include "OriginTranslation.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
@@ -27,9 +28,42 @@
 #include <cmath>
 namespace {
 using Clock=std::chrono::steady_clock;
+constexpr char ListenerOwnershipError[] = "Audio listeners must remain in the root scene";
 constexpr char GridWaterOwnershipError[] = "Grid Water V2 owners must remain in the root scene";
 bool isRootOnlyGridWater(const SceneObject& object, bool advancedFluids) {
     return advancedFluids && object.fluidVolume;
+}
+
+// Inspect only a rejected, resolved scene. Keep job/status errors bounded even
+// for a region containing thousands of instances. IDs are local before remap.
+std::string gridWaterImportError(const WorldRegion& region, const Scene& flat) {
+    constexpr unsigned detailLimit = 4;
+    unsigned owners = 0, linked = 0, coastal = 0;
+    std::uint64_t cells = 0;
+    std::ostringstream examples;
+    for (const auto& object : flat.Objects()) {
+        if (!object.fluidVolume) continue;
+        const auto& grid = *object.fluidVolume;
+        linked += grid.ConnectedTank();
+        coastal += grid.seaEdge >= 0;
+        cells += std::uint64_t(grid.countX) * grid.countY * grid.countZ;
+        if (++owners <= detailLimit) {
+            examples << " [local " << object.id << " " << grid.countX << "x"
+                     << grid.countY << "x" << grid.countZ;
+            if (grid.ConnectedTank()) examples << " linked";
+            if (grid.seaEdge >= 0) examples << " sea";
+            examples << "]";
+        }
+    }
+    std::ostringstream out;
+    out << "region " << region.id << ": " << GridWaterOwnershipError
+        << " (" << region.policy << " policy, " << region.scene << "). "
+        << owners << " grid(s), " << cells << " authored cells, " << linked
+        << " linked, " << coastal << " sea." << examples.str();
+    if (owners > detailLimit) out << " +" << owners - detailLimit << " more.";
+    out << " Keep grids, connected partners and pump controls in the root scene. "
+           "Stream shore colliders separately.";
+    return out.str();
 }
 
 double ms(Clock::time_point t){return std::chrono::duration<double,std::milli>(Clock::now()-t).count();}
@@ -92,11 +126,14 @@ bool PrepareWorldRegion(const WorldRegion& region,const Project& project,const A
     for(auto& o:flat.Objects()){
         if(cancelled())return false;
         if (isRootOnlyGridWater(o, project.Settings().advancedFluidDynamics)) {
-            error = "region " + region.id + ": " + GridWaterOwnershipError +
-                    "; colliders may stream through a resident water domain, but water-owner suspension is not yet supported";
+            error = gridWaterImportError(region, flat);
             return false;
         }
-        if(o.audioListener||o.ui||o.combustible||o.atmosphere||o.celestial||(o.body&&(o.body->managed))){error="region "+region.id+": session-owned/unsupported component on "+std::to_string(o.id);return false;}
+        if (o.audioListener) {
+            error = "region " + region.id + ": " + ListenerOwnershipError + " (entity " + std::to_string(o.id) + ")";
+            return false;
+        }
+        if(o.ui||o.combustible||o.atmosphere||o.celestial||(o.body&&(o.body->managed))){error="region "+region.id+": session-owned/unsupported component on "+std::to_string(o.id);return false;}
         auto validate=o;validate.gravity.reset();RemoveDormantFluidComponents(validate,project.Settings().advancedFluidDynamics);if(!RuntimeWorld::ValidateEntityDefinition(validate,error))return false;
         for(auto& [name,value]:ObjectProperties(o)){
             if(value.empty()||IsDormantFluidProperty(name,project.Settings().advancedFluidDynamics))continue;
@@ -279,6 +316,10 @@ std::string WorldStreaming::Owner(EntityId id)const{return m->Owner(id);}
 SceneObjectId WorldStreaming::Resolve(const std::string& id,SceneObjectId local)const{if(id=="root")return m->world.RuntimeDefinition(local)?local:0;auto it=m->regions.find(id);if(it==m->regions.end()||it->second.status.state!="active")return 0;auto p=it->second.mapping.find(local);return p==it->second.mapping.end()||!m->world.RuntimeDefinition(p->second)?0:p->second;}
 bool WorldStreaming::Pin(const std::string& id,const std::string& reason,bool value){auto it=m->regions.find(id);if(it==m->regions.end()||reason.empty()||reason.size()>128)return false;if(value){if(it->second.manualPins.size()>=32)return false;it->second.manualPins.insert(reason);}else it->second.manualPins.erase(reason);return true;}
 bool WorldStreaming::Adopt(EntityId root,const std::string& target,std::string& error){if(target!="root"&&(!m->regions.count(target)||m->regions.at(target).status.state!="active")){error="adoption destination is not active";return false;}
+    // Replica IDs must remain persistent through every residency change.
+    if(auto* net=m->world.NetworkIfLoaded();net&&net->Active()){
+        error="Close the network session before transferring region ownership";return false;
+    }
     if(m->world.ArticulatedIdentity(root).first){error="adopt the complete articulation owner, not a transient bone";return false;}
     auto objects=m->world.ScriptObjects();std::set<EntityId> ids{root};bool changed=true;while(changed){changed=false;for(auto& o:objects)if(o.parent&&ids.count(o.parent)&&ids.insert(o.id).second)changed=true;}
     if(!m->world.RuntimeDefinition(root)){error="stale adoption root";return false;}
@@ -292,8 +333,13 @@ bool WorldStreaming::Adopt(EntityId root,const std::string& target,std::string& 
         auto& destination=m->regions.at(target);
         if(destination.mapping.size()+ids.size()>4096){error="regional member limit exceeded";return false;}
         for(auto id:ids)if(m->Owner(id)!=target){const auto* definition=m->world.RuntimeDefinition(id);
+            if (definition->audioListener) {
+                error = ListenerOwnershipError;
+                return false;
+            }
             if (isRootOnlyGridWater(*definition, m->world.AdvancedFluidsEnabled())) {
-                error = GridWaterOwnershipError;
+                error = "cannot adopt entity " + std::to_string(id) + " into region " +
+                        target + ": " + GridWaterOwnershipError;
                 return false;
             }
             // Existing authored members already have a source recipe. New members
@@ -509,12 +555,14 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
  uint32_t count=uint32_t(m->regions.size());a(count);a.Require(count==m->regions.size(),"saved manifest region mismatch");std::set<std::string> seen;
  for(uint32_t i=0;i<count;++i){std::string id;if(!a.reading){auto it=m->regions.begin();std::advance(it,i);id=it->first;}a(id);a.Require(m->regions.count(id)&&seen.insert(id).second,"unknown/duplicate saved region");auto& r=m->regions.at(id);
   bool active=r.status.state=="active";a(active,r.mapping,r.members,r.manualPins);uint64_t bytes=r.status.bytes;a(bytes);a.Require(bytes<=128*1024*1024,"region saved byte bound");
-  // Earlier builds could adopt a live grid into a region. A slot with that
-  // membership cannot safely unload the owner after publication.
-  if (a.reading && active && m->world.AdvancedFluidsEnabled()) {
+  // Older slots could transfer root-only owners. Reject before publication,
+  // even when no suspended snapshot has been captured yet.
+  if (a.reading && active) {
       for (auto member : r.members) {
           const auto* object = m->world.RuntimeDefinition(member);
-          a.Require(!object || !object->fluidVolume, GridWaterOwnershipError);
+          if (!object) continue;
+          a.Require(!object->audioListener, ListenerOwnershipError);
+          a.Require(!isRootOnlyGridWater(*object, m->world.AdvancedFluidsEnabled()), GridWaterOwnershipError);
       }
   }
   uint32_t records=uint32_t(r.saved.size());a(records);a.Require(records<=4096,"region retained record bound");if(a.reading)r.saved.clear();
@@ -527,6 +575,7 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
    uint32_t scripts=uint32_t(snapshot.scripts.size());a(scripts);a.Require(scripts<=16,"region script count bound");if(a.reading)snapshot.scripts.resize(scripts);for(auto& s:snapshot.scripts)a(s.entity,s.slot,s.json);
    if(a.reading&&!snapshot.destroyed){std::vector<std::string> lines;std::istringstream input(text);std::string line;while(std::getline(input,line))lines.push_back(line);size_t cursor=0;std::string error;a.Require(ParseSceneObjectBlock(lines,cursor,snapshot.definition,error)&&cursor==lines.size(),"invalid retained definition");}
    if(!snapshot.destroyed){
+    a.Require(!snapshot.definition.audioListener, ListenerOwnershipError);
     a.Require(!isRootOnlyGridWater(snapshot.definition, m->world.AdvancedFluidsEnabled()), GridWaterOwnershipError);
     const bool reliableParticles=snapshot.definition.particleEmitter&&snapshot.definition.particleEmitter->impacts==ParticleImpactDelivery::Reliable;
     a.Require(reliableParticles==!snapshot.particleImpacts.empty(),"retained particle continuation does not match snapshot components");

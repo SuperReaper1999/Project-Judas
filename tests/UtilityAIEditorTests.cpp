@@ -1,3 +1,4 @@
+#include "UtilityDecisionComparisonTests.h"
 #include "editor/UtilityAIEditor.h"
 #include "editor/EditorPanels.h"
 #include "UtilityAI.h"
@@ -151,6 +152,7 @@ int main() {
         auto& io = ImGui::GetIO(); io.IniFilename = nullptr; io.DisplaySize = {1400, 900}; io.DeltaTime = 1.f / 60;
         unsigned char* pixels = nullptr; int width = 0, height = 0;
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        CheckShopDecisions(check);
         EditorPanelState state; state.project = &project; state.assets = &db;
         state.showUtilityAI = true; state.utilityAIEdit = originalId;
         for (bool light : {false, true}) for (float scale : {.85f, 1.f, 1.5f}) {

@@ -645,6 +645,7 @@ add_library(judas_editor_core STATIC
     src/editor/EditorAutomationGeography.cpp
     src/editor/EditorAutomationPlanet.cpp
     src/editor/EditorAutomationSimulation.cpp
+    src/editor/EditorAutomationDiffuse.cpp
     src/editor/EditorProjectWorkflow.cpp
     src/editor/EditorRequestWorkflow.cpp
     src/editor/EditorDraftPrompt.cpp
@@ -663,6 +664,8 @@ add_library(judas_editor_core STATIC
     src/editor/InspectorPanel.cpp
     src/editor/InspectorComponentPicker.cpp
     src/editor/InspectorTasks.cpp
+    src/DiffuseBake.cpp
+    src/editor/DiffuseBakePanel.cpp
     src/editor/SceneSettingsPanel.cpp
     src/editor/EditorProfilerPanel.cpp
     src/editor/EditorObjectActions.cpp
@@ -1262,6 +1265,8 @@ foreach(JUDAS_LOCAL_TARGET IN LISTS JUDAS_LOCAL_TARGETS)
 endforeach()
 
 # M57 offline preprocessing; exported games only load the derived asset.
+add_executable(judas_diffuse_bake tools/DiffuseBake.cpp src/DiffuseBake.cpp)
+target_link_libraries(judas_diffuse_bake PRIVATE judas_engine)
 add_executable(judas_environment_bake tools/EnvironmentBake.cpp)
 target_link_libraries(judas_environment_bake PRIVATE judas_engine)
 add_executable(judas_material_tests tests/MaterialTests.cpp)
@@ -1493,6 +1498,15 @@ judas_add_engine_test(judas_mod_terrain_tests tests/ModTerrainTests.cpp LIBRARIE
 add_executable(judas_mod tools/ModTool.cpp)
 target_link_libraries(judas_mod PRIVATE judas_world_authoring)
 judas_warnings(judas_mod)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(judas_meadow_copy EXCLUDE_FROM_ALL tools/MeadowCopy.cpp)
+    target_link_libraries(judas_meadow_copy PRIVATE judas_engine)
+    judas_warnings(judas_meadow_copy)
+    judas_add_engine_test(judas_meadow_copy_tests tests/MeadowCopyTests.cpp LIBRARIES judas_world_authoring)
+    set_target_properties(judas_meadow_copy_tests PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    add_dependencies(judas_meadow_copy_tests judas_meadow_copy)
+endif()
 
 # M76 navigation authoring shares kit registries and owner-qualified IDs.
 target_link_libraries(judas_navigation_bake PRIVATE judas_world_authoring)
@@ -1832,6 +1846,7 @@ judas_add_engine_test(judas_graphics_capabilities_tests tests/GraphicsCapabiliti
 judas_add_engine_test(judas_shader_library_tests tests/ShaderLibraryTests.cpp)
 judas_add_engine_test(judas_view_uniforms_tests tests/ViewUniformsTests.cpp)
 judas_add_engine_test(judas_lighting_lists_tests tests/LightingListsTests.cpp)
+judas_add_engine_test(judas_rect_area_light_tests tests/RectAreaLightTests.cpp)
 judas_add_engine_test(judas_lighting_exposure_tests tests/LightingExposureTests.cpp)
 judas_add_engine_test(judas_shadow_pass_cache_tests tests/ShadowPassCacheTests.cpp)
 judas_add_engine_test(judas_render_pass_state_tests tests/RenderPassStateTests.cpp)

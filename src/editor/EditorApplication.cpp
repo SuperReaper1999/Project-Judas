@@ -441,6 +441,7 @@ int EditorApplication::Run(int argc, char **argv) {
         ImGui::NewFrame();
 
         PollBrowserExportWorkflow(m_panels);
+        if (m_panels.androidJob) m_panels.androidJob->Poll();
         m_panels.session.assetSeen = false;
         EditorRequests requests;
         requests.quit = closeRequested;

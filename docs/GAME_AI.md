@@ -370,6 +370,36 @@ scene selection, with the selected candidate, alternatives, rejection reasons,
 consideration contributions and timing state. Inspecting does not change the
 winner. Retained diagnostic data is bounded; it is not an unbounded event recorder.
 
+In Play, open **Runtime Inspector**, choose an object and click **Inspect this
+object's AI decisions**. Select the script-owned agent in **Live decisions** and
+enable **Compare selected action with alternatives**. The comparison shows the
+selected score, the highest eligible alternative, its score minus the selected
+score, and the native decision reason. A positive difference can occur during a
+minimum commitment. Ties among alternatives use the scorer's action/target order.
+The first rejected row is an example. See the table for all rejections.
+
+Agent ticks count successful calls to `tick` since construction or restore. The
+score tick identifies the last evaluation. If the two differ, the agent has
+reused a decision while waiting for its interval. A completed action has only
+historical rows. Reselecting a different agent or restoring clears the comparison.
+
+For a delivery queue, include the unavailable candidate at evaluation time so
+the inspector can show why it was rejected. Use project keys and generic reasons.
+
+```js
+const free = reservations.available("counter");
+return [
+  {action: "deliver", target: "counter", eligible: free,
+   reason: free ? "" : "counter reserved"},
+  {action: "wait", target: "queue"}
+];
+```
+
+This reports what the script supplied at evaluation time. The editor never
+queries or renews a lease, repeats a sensor sample, or infers route state.
+Revalidate and acquire the counter in gameplay before using it. The comparison
+keeps only an observation ID and writes no log or save fields.
+
 Save `agent.snapshot()` inside the script's plain `state`, together with gameplay
 progress. During `restore`, create fresh agents/handlers and call `restore` on the
 matching snapshot. Definition identity/version checks prevent pretending an old

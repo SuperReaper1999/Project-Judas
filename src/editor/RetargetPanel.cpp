@@ -829,6 +829,7 @@ void UpdateRetargetPreview(EditorPanelState& panels, Renderer& renderer, float d
     if (!state.target.IsValid()) state.target = renderer.CreateRenderTarget(960, 480, error);
     if (!state.target.IsValid() || !renderer.BeginRenderTarget(state.target)) return;
     renderer.SetCamera(glm::lookAt(eye, center, glm::vec3(0, 1, 0)), glm::perspective(glm::radians(50.f), 2.f, .01f, std::max(100.f, radius * 10)));
+    renderer.SetRectAreaLight(nullptr);
     renderer.SetLighting(glm::normalize(glm::vec3(1, 2, 3)), {1.8f, 1.8f, 1.8f}, {.35f, .35f, .35f});
     renderer.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false, {.035f, .045f, .065f});
     renderer.SetDynamicLights({}); renderer.SetMaterialBindings({});

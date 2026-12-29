@@ -339,10 +339,36 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
     }
     size_t hiddenCount=0;for(const auto& o:scene.Objects())hiddenCount+=o.render&&!o.render->hiddenParts.empty();if(hiddenCount){w.Text("Judas.ModelParts.1");w.U64(hiddenCount);for(const auto& o:scene.Objects())if(o.render&&!o.render->hiddenParts.empty()){w.U64(o.id);w.U64(o.render->hiddenParts.size());for(auto& key:o.render->hiddenParts)w.Text(key);}}
     size_t materialCount=0;for(const auto& o:scene.Objects())materialCount+=o.render&&!o.render->materials.empty();
-    if(!s.roomProbeAsset.empty()){
-        w.Text("Judas.RoomProbe.1");w.Text(s.roomProbeAsset);w.Vector(s.roomCentre);
-        w.Vector(s.roomHalfSize);w.Number(s.roomBlend);w.Number(s.roomIntensity);
+    if(s.diffuseSetup){
+        const auto& setup=*s.diffuseSetup;
+        w.Text("Judas.DiffuseSetup.1");
+        w.Vector(setup.centre); w.Vector(setup.halfSize); w.Number(setup.fade);
+        w.U64(setup.lamp); w.U64(setup.boxes.size());
+        for(auto id:setup.boxes) w.U64(id);
+        w.Text(setup.lastBake);
     }
+    if(s.diffuseProbe){
+        const auto& d=*s.diffuseProbe;
+        w.Text("Judas.DiffuseProbe.1");
+        w.Vector(d.centre); w.Vector(d.halfSize); w.Number(d.fade);
+        for(const auto& rgb:d.faces) w.Vector(rgb);
+    }
+    if (s.rectAreaLight) {
+        const auto& light = *s.rectAreaLight;
+        JudasRender::RectFrame frame;
+        if (!JudasRender::PrepareRectAreaLight(light, frame)) w.Fail("invalid rectangular light");
+        w.Text("Judas.RectAreaLight.1");
+        w.Vector(light.centre); w.Vector(light.direction); w.Vector(light.widthAxis);
+        w.Number(light.size.x); w.Number(light.size.y); w.Vector(light.radiance);
+    }
+    auto fingerprintRoom = [&](const char* tag, const SceneRoomProbe& room) {
+        if (!room.roomProbeAsset.empty()) {
+            w.Text(tag); w.Text(room.roomProbeAsset); w.Vector(room.roomCentre);
+            w.Vector(room.roomHalfSize); w.Number(room.roomBlend); w.Number(room.roomIntensity);
+        }
+    };
+    fingerprintRoom("Judas.RoomProbe.1",s);
+    fingerprintRoom("Judas.SecondRoomProbe.1",s.secondRoom);
     if(s.backgroundColor!=glm::vec3(.08f,.09f,.11f)){w.Text("Judas.Background.1");w.Vector(s.backgroundColor);}
     if(materialCount||s.linearRendering||!s.environmentAsset.empty()){w.Text("Judas.Materials.1");w.Boolean(s.linearRendering);w.Number(s.exposure);w.Text(s.environmentAsset);w.Number(s.environmentIntensity);w.Quaternion(s.environmentRotation);w.Boolean(s.environmentBackground);w.U64(materialCount);for(const auto& o:scene.Objects())if(o.render&&!o.render->materials.empty()){w.U64(o.id);w.Text(EncodeMaterialSlots(o.render->materials));}}
     size_t extendedLights=0;for(const auto& o:scene.Objects())if(o.light&&(!o.light->enabled||o.light->castsShadow||o.light->intensity!=1||o.light->shadowPriority!=0))++extendedLights;

@@ -87,7 +87,8 @@ int main() {
         // two-distance Atlas probes reject grass through the distant deck
         // (eye before projection). BasicWaterPreviewTests checks that a
         // radial sea leaves exposed ground dry and clips at its inner bed.
-        0x22a30e27e6f8e95full, 0x0655e3cf353c922bull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
+        // Combined rectangular area light and two-room mesh fragment.
+        0x22a30e27e6f8e95full, 0x924306b0b9efcfdeull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);
@@ -112,6 +113,37 @@ int main() {
                 std::strcmp(Identity(builtins[i]), "unknown built-in shader") != 0,
             "ES source has explicit precision, portable palette representation and named identity");
     }
+
+    Check(MeshFragmentSource(false) == Source(Builtin::MeshFragment),
+          "the ordinary path uses the actual canonical mesh fragment");
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    Check(MeshFragmentSource(true) == Source(Builtin::MeshFragment),
+          "ES cannot request desktop bounce lighting");
+#else
+    // Independent integration regression for the exact Astra 28 effect, not
+    // a replacement for any of the eight reviewed source identities above.
+    std::string probe = MeshFragmentSource(true);
+    Check(Fingerprint(probe) == 0xc910e02937a066c4ull,
+          "desktop variant preserves the integrated diffuse fragment bytes");
+    const auto uniforms = probe.find("uniform bool uBounceEnabled;");
+    const auto room = probe.find("uniform sampler2D uRoomMap;");
+    const auto environment = probe.find("ambient=texture(uEnvDiffuse");
+    const auto bounce = probe.find("ambient+=weight*bounce*base*(1.0-metal)*(vec3(1.0)-f0);");
+    const auto reflection = probe.find("vec4 rooms=sampleRoom(");
+    Check(uniforms < room && room < environment && environment < bounce &&
+              bounce < reflection && reflection != std::string::npos,
+          "diffuse bounce follows environment selection and precedes room specular");
+    unsigned blocks = 0;
+    for (auto pos = probe.find("#ifdef JUDAS_DIFFUSE_PROBE\n"); pos != std::string::npos;
+         pos = probe.find("#ifdef JUDAS_DIFFUSE_PROBE\n")) {
+        const auto end = probe.find("#endif\n", pos);
+        if (end == std::string::npos) break;
+        probe.erase(pos, end + 7 - pos);
+        ++blocks;
+    }
+    Check(blocks == 2 && probe == Source(Builtin::MeshFragment),
+          "removing just two opt-in blocks restores the entire portable source");
+#endif
 
     const std::string palette =
         "#version 330 core\nuniform samplerBuffer uBones;\n"

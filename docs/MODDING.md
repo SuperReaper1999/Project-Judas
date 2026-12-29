@@ -38,7 +38,8 @@ Enabling them requires game permission and user consent to the exact payload has
 
 ## Author and package
 
-Use a matching SDK. Mod authors need no C++ compiler. The editor's local-mods
+Use a matching SDK. Packaging needs no C++ compiler. Preparing executable
+mods for Linux requires the native authoring toolchain described below. The editor's local-mods
 panel and `judas_mod` use the same kit, validation and packaging services.
 
 ```sh
@@ -76,11 +77,28 @@ The provider is an ordinary mod-owned native terrain addition. Start from the
 target supplied in the kit and change layer colours, textures or material
 detail. Keep its dimensions, bounds, sample heights, paint weights, surface
 labels and volume edits identical. The packer and installer reject changes
-to these fields. Existing scenes keep their base terrain ID. While the mod is
-enabled that ID resolves to the read-only provider, and disabling the mod for
-a new session restores the base appearance. Each loadout keeps its own save
-compatibility. Projected terrain and merging edits across loadouts remain
-unsupported.
+to these fields.
+
+To allow a mod to reshape a planar heightfield, grant
+`"interface":{"terrain":"interior-heights"}` instead. Use a base source
+without volume edits. Copy the exact kit source into a mod-owned native
+terrain asset, sculpt its height samples and request the named replacement
+with the kit's base revision and your provider ID. For example, on an 81×33
+grid the editable zero-based range is x=2…78, z=2…30. The outer two sample
+rings stay fixed, including on partial pages. Heights must remain within
+the native source bounds. Keep all paint weights and header fields unchanged,
+including spacing, chunk layout, surface labels and materials. Neither source
+may contain volume edits. The two terrain permissions cannot be combined.
+
+The grant applies to every use of the target asset ID. Check spawns, placed
+objects and any navigation data against the new relief. This workflow does
+not reposition objects or rebake navigation. The resolver rejects a second
+provider for the same target or a stale request. Composition verifies the
+base file revision before publishing the view. Existing scenes keep their
+base terrain ID, which resolves to the read-only provider while enabled.
+Disabling the mod restores the original source for a new session. To resume
+saved edits, select the same contract and exact loadout, including package
+hashes. Projected terrain and merging edits across loadouts remain unsupported.
 
 ## Install, select and launch
 
@@ -112,17 +130,40 @@ exact hash. Use the same user account and data directory for setup and play.
 judas_mod install game.judasproj /path/my-mod.judasmod
 judas_mod list game.judasproj
 judas_mod enable game.judasproj my-mod 1.0.0 EXACT_SHA256 --trust-executable
-judas_mod prepare-native game.judasproj
+judas_mod prepare-native game.judasproj --expect-hash EXACT_SHA256
 ./judas
 ```
 
-Preparation compiles the selected scripts locally. The authoring tool needs
+For one self-authored package, use the hash from your own reviewed build.
+The optional `--expect-hash` requires exactly one selected package with that
+hash, explicit executable trust and an active script. It never installs,
+selects or grants trust. Omit the option to prepare an already reviewed
+multi-mod loadout. Preparation compiles the effective script graph locally
+and publishes only the selected mod images. It does not run gameplay. The authoring tool needs
 the [native Linux prerequisites](judasjs/compiled-projects.md). The exported
 game and base scripts stay unchanged. At launch the player checks the
 selection again, loads only prepared modules for the matching build and
 content, and checks their identities and imports. It needs no compiler or
 SDK at play time. Existing binaries from before this feature need a new
 export once. No QuickJS fallback is provided.
+
+The private receipt binds the image digest and cache identity to the
+matching compiler inputs, flags and toolchain identity. Older receipts
+are rejected before loading. The player also requires the matching
+ABI-specific entry point before exchanging C++ objects. Rebuild the player
+and SDK together when updating. The source package remains installed for
+identity, content and trust checks. Do not distribute prepared libraries.
+
+To reproduce the timed pottery UI replacement from a checkout with a staged
+Linux authoring kit, run with a fresh output directory:
+
+```sh
+python3 -B projects/native_delivery/Tests/prove_script_mod.py /path/to/kit/bin /tmp/pottery-proof --backend opengl
+```
+
+This creates a disposable game and mod, exports and relocates the game,
+checks rejection before preparation and reads back both UI text changes.
+Use `--isolate` where Bubblewrap user namespaces are available.
 
 Repeat preparation after a loadout or engine change. If preparation fails,
 disable the affected mod or use `./judas --no-mods`. The private generated
@@ -155,3 +196,61 @@ replacing the live world. Saves retain exact versions, hashes and resolution and
 contract identities. No silent enabling, downloading or migration occurs.
 Inspection and packaging compile scripts where needed but do not evaluate them.
 Fix the named phase/reference and republish instead of disabling validation.
+
+## Offline copy for one landscape colour update (Linux)
+
+For a trusted, unpackaged development project, close the game and editor.
+Keep both versions installed. Select only the newer version of the same
+provider. The original slot must be a desktop world save in the current
+profile. Build the optional tool and inspect the exact package hashes first.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build build --target judas_meadow_copy -j 4
+build/judas_meadow_copy /path/Orchard.judasproj spring --check
+# Substitute the full target package SHA-256 printed by the successful check.
+build/judas_meadow_copy /path/Orchard.judasproj spring --copy autumn TARGET_SHA256
+```
+
+Open the new slot under the selected version. To use the old slot again,
+select the old version. The tool never switches the loadout. It uses slot IDs,
+refuses an existing primary or backup at the destination and never recovers a
+damaged primary from a backup. Both commands run the same preflight, including
+two ordinary cold loads in a temporary profile. Only `--copy` writes a game
+slot. Keep project files and the profile idle during this offline operation.
+
+The supported case is deliberately small.
+
+- The source has a stable project save ID, v4 integrity protection through
+  save evolution, the current compatibility version and the base startup
+  scene. It contains one landscape with the same entity and base asset ID as
+  the authored scene. Streaming, progress, older containers, script assets,
+  prefab assets and script state are outside the supported case.
+- Each package supplies one data-only planar terrain replacement pinned to
+  the same base revision. No imports, dependencies, exports or contributions.
+  Apart from the newer version and terrain inventory digest/size, the manifest
+  and all other payloads, including mod scenes, must match. A standalone
+  native terrain addition has its own owner and cannot be substituted.
+- Changing just the first layer colour in the decoded old asset must reproduce
+  the new asset exactly. Heights, weights, surface labels, material detail,
+  geometry and authored edits stay fixed. Saved metadata must still match the
+  old native header. Runtime raster edits are carried across byte for byte.
+  A changed runtime volume journal, a procedural source or extra owners stop
+  preflight. This workflow does not merge edits or support arbitrary reskins.
+
+### Integration and regression
+
+`Store::Preview` and `ComposeContent` reconstruct both installed views under
+the store lock. `ModSaveContext`, `ComputeSaveContentFingerprint` and exact
+`EvolveSave` admission bind the old slot to its source. The candidate changes
+only the two envelope identities and the native reference digest and metadata
+inside the single v1 `runtime-terrain` record. The normal loader checks both
+views and the tool recaptures each reference for exact comparison before
+calling `SaveStorage::Write` with `onlyNew`. Changes to the terrain reference
+layout, participant schema or mod context need a fresh audit. No changes to
+streaming ownership, terrain capture/restore or automatic migration are required.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build build -j 4 --target judas_meadow_copy_tests judas_mod_terrain_tests
+python3 tools/workspace_storage.py run -- build/judas_meadow_copy_tests "$PWD/docs"
+python3 tools/workspace_storage.py run -- build/judas_mod_terrain_tests "$PWD/docs"
+```

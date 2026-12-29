@@ -791,6 +791,10 @@ on long player-supplied text.
 
 ### Promises and async helpers
 
+For initialization that must finish before the next callback, see
+[`queueAsyncTask` and the startup example](lifecycle.md#dispatching-async-work-during-startup).
+The lifecycle callback itself stays synchronous.
+
 A helper can use `async` and `await` in a function, method or arrow.
 The compiler emits a resumable C++ frame. Code runs immediately up to the
 first suspension. A fulfilled value resumes through the microtask queue.
@@ -1073,12 +1077,10 @@ Arbitrary new code would require an execution engine on every target, access
 to live bindings, and rules for faults, debugging, time budgets and which
 inputs can author code. Precompiling a literal solves only that literal.
 
-**When to revisit this.** If designers need new combinations of rules
-without rebuilding, start with a small data format for named flags,
-`all`, `any` and `not`. Validate names and bound size, depth and work at
-load. Reject malformed rules with an asset path. Test invalid input, save
-round trips and matching decisions across desktop, browser and Android.
-This is a proposal. The engine exposes no new expression API.
+**Designer-authored rules.** For arithmetic and conditions supplied as
+scene properties, use [scripts.rule](scripting-diagnostics.md#data-rules).
+Pass only the facts the rule needs. Keep state changes and the choice of
+what to do on failure in compiled gameplay code.
 
 ### Generated comparisons
 

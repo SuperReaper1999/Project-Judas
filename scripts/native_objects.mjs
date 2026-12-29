@@ -10,7 +10,7 @@ import {linkProject} from './native_modules.mjs';
 import {restoreWarnings} from './native_restore.mjs';
 import {patterns} from './native_patterns.mjs';
 import {numericBody,numericSpread} from './native_numeric.mjs';
-import {suspendable,sourcePosition,resumeBlock,generatorFunction,asyncGeneratorFunction} from './native_generators.mjs';
+import {suspendable,sourcePosition,resumeBlock,generatorFunction,asyncGeneratorFunction,loweredAsyncFunction} from './native_generators.mjs';
 import {classMembers,optionalPrivate} from './native_classes.mjs';
 import {declareHelpers,specialiseCall,specialiseBody} from './native_helpers.mjs';
 import {regexLiteral} from './native_regex.mjs';
@@ -33,7 +33,7 @@ function knownMethod(service,key) {
 const lifecycle=new Set(['start','restore','update','fixedUpdate','uiUpdate','presentationUpdate','destroy',
     'onOriginShift','onUI','onCollisionEnter','onCollisionStay','onCollisionExit',
     'onTriggerEnter','onTriggerStay','onTriggerExit','onFracture','onSignal']);
-const globals=new Set(['Promise','queueMicrotask','DisposableStack','AsyncDisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','FinalizationRegistry','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
+const globals=new Set(['Promise','queueMicrotask','queueAsyncTask','DisposableStack','AsyncDisposableStack','AggregateError','SuppressedError','DOMException','Iterator','WeakMap','WeakSet','WeakRef','FinalizationRegistry','Proxy','RegExp','atob','btoa','escape','unescape','encodeURI','decodeURI','encodeURIComponent','decodeURIComponent','Symbol','parseInt','parseFloat','isFinite','isNaN','Math','String','Number','Boolean','Object','Array','JSON','Date','performance','Error','RangeError','ReferenceError',
     'SyntaxError','EvalError','URIError','InternalError','Function','Reflect',
     'TypeError','Int32Array','Set','Map','BigInt','console','Float64Array','Float32Array','Float16Array','BigInt64Array',
     'BigUint64Array','Uint8ClampedArray','Int8Array','Uint8Array','Int16Array','Uint16Array','Uint32Array','ArrayBuffer','SharedArrayBuffer','Atomics','DataView']);
@@ -314,7 +314,7 @@ function emitModule(record,prefix) {
         }
         function functionValue(n,options={},savedKey=null) {
             const kind=asyncGeneratorFunction(n)||has(n,K.AsyncKeyword)&&n.asteriskToken?'AsyncGenerator':
-                has(n,K.AsyncKeyword)?'Async':generatorFunction(n)?'Generator':
+                has(n,K.AsyncKeyword)||loweredAsyncFunction(n)?'Async':generatorFunction(n)?'Generator':
                 ts.isFunctionExpression(n)||ts.isFunctionDeclaration(n)?'Normal':'Method';
             const prefix=ts.isGetAccessor(n)?'get ':ts.isSetAccessor(n)?'set ':'';
             const member=n.name&&ts.isComputedPropertyName(n.name);
@@ -1092,7 +1092,7 @@ export function compilePlay(assets, standaloneMod=false, warnings=null) {
         const code=emitModule(record,'play');
         const header=standaloneMod?'Numeric':'Debug';
         return '#include "scripting/compiled/'+header+'.h"\n'+preamble+code.source+'\nextern "C" __attribute__((visibility("default"))) '+
-            'void judasPlayModule(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
+            'void '+(standaloneMod?'JUDAS_MOD_ENTRY':'judasPlayModule')+'(Module *out) {\n*out=Module'+moduleEntry(record,code)+';\n}\n}\n';
     });
     // An incomplete graph must report the real source error first. A deep
     // chain of helper calls can exceed the analyser's stack even when each

@@ -181,8 +181,70 @@ int main(){std::string error;auto scene=fixture();auto* source=scene.Find(2);Pro
        "rejected replacement keeps the existing carve and navigation revision");
  check(world.Navigation().Sample({-5,0,0},.2f).has_value(),
        "oversized rejected footprint does not carve the walkable start");
+ // A shop courier parked during a closure retains its private route. Destruction
+ // changes the tile cache without requesting a settings-driven refresh.
+ const auto blockedRevision=repathState->path.revision;
+ repathState->stopped=true;
+ auto unreachableId=world.CreateEntity(repathProbe,nullptr,&error);
+ world.UpdateNavigation(.02f);
+ world.Navigation().SetDestination(unreachableId,{50,0,0});
+ world.UpdateNavigation(.02f);
+ auto* unreachable=world.Navigation().Agent(unreachableId);
+ check(unreachable&&unreachable->path.status==NavigationPath::Status::Failed,
+       "off-mesh shop cannot be reached");
+ auto before=world.Navigation().Revision();
+ check(world.DestroyEntity(oid,&error),"obstacle destruction");
+ int retries=0;
+ for(int i=1;i<=20;++i){
+     world.UpdateNavigation(.02f);
+     if(unreachable->elapsed==0){
+         ++retries;
+         check(i>=13,"revision retry waits at least a quarter second");
+     }
+ }
+ check(world.Navigation().Sample({4,0,0},.2f).has_value()&&world.Navigation().Revision()>before,
+       "obstacle removal restores walkability");
+ check(repathState->path.revision==blockedRevision&&repathState->steering==glm::vec3(0)&&
+       repathState->destination==glm::vec3(6,0,0),"parked courier does not search or move");
+ repathState->stopped=false;
+ world.UpdateNavigation(.02f);
+ check(repathState->path.status==NavigationPath::Status::Complete&&
+       repathState->path.revision==world.Navigation().Revision()&&repathState->steering.x>0,
+       "courier resumes through the reopened gate without another destination command");
+ check(retries==1&&unreachable->path.status==NavigationPath::Status::Failed&&
+       unreachable->steering==glm::vec3(0),"one settled retry cannot invent an off-mesh route");
+
+ // Unrelated link movement changes the global revision every step. Count real
+ // agent searches via the elapsed timer reset in NavigationSystem::Update.
+ SceneObject unusedLink;
+ unusedLink.navigationLink=NavigationLinkSettings{};
+ unusedLink.transform.position={100,0,0};
+ auto unusedId=world.CreateEntity(unusedLink,nullptr,&error);
+ const auto completeRevision=repathState->path.revision;
+ retries=0;
+ int lastSearch=-100;
+ for(int i=0;i<100;++i){
+     unusedLink.transform.position.x+=1;
+     world.SetRuntimeTransform(unusedId,unusedLink.transform);
+     world.UpdateNavigation(.02f);
+     if(unreachable->elapsed==0){
+         ++retries;
+         check(i-lastSearch>=13,"rapid revisions coalesce between blocked searches");
+         lastSearch=i;
+     }
+ }
+ check(retries>=7&&retries<=8&&unreachable->path.status==NavigationPath::Status::Failed,
+       "bounded retry under continuous revisions");
+ check(repathState->path.revision==completeRevision,"complete courier keeps its normal cadence");
+ // Consume the last coalesced revision before measuring an unchanged world.
+ for(int i=0;i<13;++i)world.UpdateNavigation(.02f);
+ check(unreachable->path.revision==world.Navigation().Revision(),"final revision consumed");
+ const float elapsed=unreachable->elapsed;
+ for(int i=0;i<100;++i)world.UpdateNavigation(.02f);
+ check(unreachable->elapsed>=elapsed+1.99f,"stable unreachable route does not poll early");
+ world.DestroyEntity(unusedId,&error);
+ world.DestroyEntity(unreachableId,&error);
  world.DestroyEntity(repathId,&error);
- auto before=world.Navigation().Revision();check(world.DestroyEntity(oid,&error),"obstacle destruction");for(int i=0;i<20;++i)world.UpdateNavigation(.02f);check(world.Navigation().Sample({0,0,0},.2f).has_value()&&world.Navigation().Revision()>before,"obstacle removal restores walkability");
  SceneObject agent;agent.navigationAgent=NavigationAgentSettings{};agent.characterMotor=CharacterMotorSettings{};agent.transform.position={-5,.9f,0};auto aid=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(world.Navigation().SetDestination(aid,{5,0,0}),"destination accepted");auto position=world.RuntimeCharacter(aid)->position;world.UpdateNavigation(.02f);auto state=world.Navigation().Agent(aid);check(state&&state->steering.x>0&&state->remaining>8,"agent guidance and distance");check(world.RuntimeCharacter(aid)->position==position,"navigation does not move authoritative motor");auto second=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(second!=aid&&world.Navigation().Agent(second)!=state,"independent agent instances");world.Navigation().ClearDestination(aid);check(!world.Navigation().Agent(aid)->hasDestination,"clear route");world.DestroyEntity(aid,&error);world.UpdateNavigation(.02f);check(!world.Navigation().Agent(aid),"destroy clears stale agent");auto replacement=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(replacement!=aid&&!world.Navigation().Agent(aid),"runtime identity reuse cannot alias destroyed agent");world.SetNavigationEnabled(replacement,"agent",false);world.UpdateNavigation(.02f);check(!world.Navigation().Agent(replacement),"disable unregisters navigation state");world.SetNavigationEnabled(replacement,"agent",true);world.UpdateNavigation(.02f);world.Navigation().SetDestination(replacement,world.RuntimeCharacter(replacement)->position-glm::vec3(0,.9f,0));world.UpdateNavigation(.02f);check(world.Navigation().Agent(replacement)->path.status==NavigationPath::Status::Complete&&world.Navigation().Agent(replacement)->remaining<.3f,"already reached destination reports short resolved route");auto offsetMotor=world.RuntimeCharacter(replacement);auto offsetSettings=offsetMotor->settings;offsetSettings.offset={0,2,0};world.SetCharacterSettings(replacement,offsetSettings);offsetMotor->position.y=-1.1f;world.Navigation().SetDestination(replacement,{5,0,0});world.UpdateNavigation(.02f);check(world.Navigation().Agent(replacement)->path.status==NavigationPath::Status::Complete,"motor shape offset contributes to physical capsule foot");SceneObject mover;mover.navigationAgent=NavigationAgentSettings{};mover.transform.position={-5,.9f,0};auto pointAgent=world.CreateEntity(mover,nullptr,&error);world.UpdateNavigation(.02f);world.Navigation().SetDestination(pointAgent,{5,0,0});world.UpdateNavigation(.02f);check(world.Navigation().Agent(pointAgent)->steering.x>0&&world.RuntimeDefinition(pointAgent)->transform.position==mover.transform.position,"non-motor root projection yields guidance without moving entity");world.Destroy();check(!world.IsBuilt(),"world cleanup");
  // Genuine disconnected islands connected only through an explicit link.
  auto islands=fixture();islands.Find(1)->body->halfExtents={3,.5f,3};islands.Find(1)->transform.position.x=-8;islands.Find(2)->transform.position.x=-8;islands.Find(2)->navigationSurface->halfExtents={4,4,4};SceneObject floor2=*islands.Find(1);floor2.id=4;floor2.transform.position.x=8;islands.Objects().push_back(floor2);SceneObject surface2=*islands.Find(2);surface2.id=5;surface2.transform.position.x=8;islands.Objects().push_back(surface2);NavigationData left,right;check(BakeNavigation(islands,*islands.Find(2),ProjectNavigation{},left,error)&&BakeNavigation(islands,*islands.Find(5),ProjectNavigation{},right,error),"two independent surface assets");auto leftFile=std::filesystem::path(project.AssetsDir())/"left.judasnav",rightFile=std::filesystem::path(project.AssetsDir())/"right.judasnav";SaveNavigation(leftFile.string(),left,error);SaveNavigation(rightFile.string(),right,error);AssetRecord leftAsset,rightAsset;assets.Track(leftFile.string(),leftAsset,error);assets.Track(rightFile.string(),rightAsset,error);islands.Find(2)->navigationSurface->asset=leftAsset.id;islands.Find(5)->navigationSurface->asset=rightAsset.id;RuntimeWorld linked;check(linked.Build(islands,&resources,error),"multiple-region fixture world");resources.WaitForAll();linked.UpdateNavigation(.02f);check(linked.Navigation().FindPath({-8,0,0},{8,0,0}).status!=NavigationPath::Status::Complete,"islands disconnected without link");

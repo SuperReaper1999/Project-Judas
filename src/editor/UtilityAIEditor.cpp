@@ -1,5 +1,6 @@
 #include "EditorLocalHistory.h"
 #include "UtilityAIEditor.h"
+#include "UtilityDecisionComparison.h"
 #include "EditorPanels.h"
 #include "PlatformServices.h"
 #include "Project.h"
@@ -347,7 +348,10 @@ void UtilityAIEditor::Panel(EditorPanelState& state) {
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Live decisions",nullptr,requestedLive?ImGuiTabItemFlags_SetSelected:0)) {
-            if (!state.runtime || !state.runtime->Scripts()) ImGui::TextWrapped("Press Play to inspect script-owned agents. Stopping Play releases their runtime state.");
+            if (!state.runtime || !state.runtime->Scripts()) {
+                comparisonLifetime = 0;
+                ImGui::TextWrapped("Press Play to inspect script-owned agents. Stopping Play releases their runtime state.");
+            }
             else {
                 ImGui::Checkbox("Follow selected object",&followSelected);
                 const auto filter=followSelected?state.utilityAISelected:state.utilityAIEntity;
@@ -355,43 +359,55 @@ void UtilityAIEditor::Panel(EditorPanelState& state) {
                 else ImGui::TextDisabled("No entity filter: showing all agents");
                 if(!followSelected&&filter&&ImGui::SmallButton("Show all agents"))state.utilityAIEntity=0;
                 const auto agents = EditorAIAgentsForEntity(state.runtime->Scripts()->AIInspections(),filter);
-                if (agents.empty()) ImGui::TextWrapped("No Utility AI agents match this object. A coordinator script owns its agents on the coordinator entity, not on guessed visual targets. Create an agent from a project script, then supply candidates and tick it during fixedUpdate.");
-                else {
-                    runtimeAgent = std::clamp(runtimeAgent, 0, int(agents.size()) - 1);
-                    const auto label = [&](int i) { return agents[i].name + "  [entity " + std::to_string(agents[i].entity) + ", script " + std::to_string(agents[i].slot) + "]"; };
-                    if (ImGui::BeginCombo("Agent", label(runtimeAgent).c_str())) {
-                        for (int i = 0; i < int(agents.size()); ++i)
-                            if (ImGui::Selectable(label(i).c_str(), runtimeAgent == i)) runtimeAgent = i;
-                        ImGui::EndCombo();
-                    }
-                    const auto inspection = Json::parse(agents[runtimeAgent].json, nullptr, false);
-                    if (inspection.is_discarded()) ImGui::TextWrapped("AI inspection unavailable: malformed diagnostic snapshot.");
-                    else {
-                        ImGui::TextWrapped("Decision: %s", inspection.value("reason", std::string{}).c_str());
-                        ImGui::Text("Status: %s", inspection.value("status", std::string{}).c_str());
-                        if (inspection.contains("selected")) ImGui::TextWrapped("Selected action / target: %s", inspection["selected"].dump().c_str());
-                        ImGui::Text("Next evaluation: %.3f s; commitment: %.3f s",
-                            inspection.value("untilEvaluation", 0.), inspection.value("commitmentRemaining", 0.));
-                        if (inspection.contains("candidates") && ImGui::BeginTable("candidateScores", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
-                            for (const auto* heading : {"Action", "Target", "Eligible", "Score", "Reason"}) ImGui::TableSetupColumn(heading);
-                            ImGui::TableHeadersRow();
-                            for (const auto& candidate : inspection["candidates"]) {
-                                ImGui::TableNextRow(); ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(candidate.value("action", std::string{}).c_str());
-                                ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(candidate.value("target", std::string{}).c_str());
-                                ImGui::TableSetColumnIndex(2); ImGui::TextUnformatted(candidate.value("eligible", false) ? "Yes" : "No");
-                                ImGui::TableSetColumnIndex(3); ImGui::Text("%.4g", candidate.value("score", 0.));
-                                ImGui::TableSetColumnIndex(4); ImGui::TextWrapped("%s", candidate.value("reason", std::string{}).c_str());
-                            }
-                            ImGui::EndTable();
-                        }
-                        if (ImGui::CollapsingHeader("Consideration contributions, cooldowns and full snapshot")) JsonTree(inspection);
-                        ImGui::TextDisabled("Read-only observation. Gameplay remains in the project's action scripts.");
-                    }
-                }
+                LiveDecisions(agents);
             }
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
     }
     ImGui::End();
+}
+
+void UtilityAIEditor::LiveDecisions(const std::vector<ScriptAIInspection>& agents) {
+    if (agents.empty()) {
+        comparisonLifetime = 0;
+        ImGui::TextWrapped("No Utility AI agents match this object. A coordinator script owns its agents on the coordinator entity, not on guessed visual targets. Create an agent from a project script, then supply candidates and tick it during fixedUpdate.");
+    } else {
+        runtimeAgent = std::clamp(runtimeAgent, 0, int(agents.size()) - 1);
+        const auto label = [&](int i) { return agents[i].name + "  [entity " + std::to_string(agents[i].entity) + ", script " + std::to_string(agents[i].slot) + "]"; };
+        if (ImGui::BeginCombo("Agent", label(runtimeAgent).c_str())) {
+            for (int i = 0; i < int(agents.size()); ++i) {
+                ImGui::PushID(i);
+                if (ImGui::Selectable(label(i).c_str(), runtimeAgent == i)) runtimeAgent = i;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        const auto inspection = Json::parse(agents[runtimeAgent].json, nullptr, false);
+        if (!inspection.is_object()) {
+            comparisonLifetime = 0;
+            ImGui::TextWrapped("AI inspection unavailable: malformed diagnostic snapshot.");
+        } else {
+            DrawUtilityDecisionComparison(comparisonLifetime, agents[runtimeAgent].stamp, inspection);
+            ImGui::TextWrapped("Decision: %s", inspection.value("reason", std::string{}).c_str());
+            ImGui::Text("Status: %s", inspection.value("status", std::string{}).c_str());
+            if (inspection.contains("selected")) ImGui::TextWrapped("Selected action / target: %s", inspection["selected"].dump().c_str());
+            ImGui::Text("Next evaluation: %.3f s; commitment: %.3f s",
+                inspection.value("untilEvaluation", 0.), inspection.value("commitmentRemaining", 0.));
+            if (inspection.contains("candidates") && ImGui::BeginTable("candidateScores", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
+                for (const auto* heading : {"Action", "Target", "Eligible", "Score", "Reason"}) ImGui::TableSetupColumn(heading);
+                ImGui::TableHeadersRow();
+                for (const auto& candidate : inspection["candidates"]) {
+                    ImGui::TableNextRow(); ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(candidate.value("action", std::string{}).c_str());
+                    ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(candidate.value("target", std::string{}).c_str());
+                    ImGui::TableSetColumnIndex(2); ImGui::TextUnformatted(candidate.value("eligible", false) ? "Yes" : "No");
+                    ImGui::TableSetColumnIndex(3); ImGui::Text("%.4g", candidate.value("score", 0.));
+                    ImGui::TableSetColumnIndex(4); ImGui::TextWrapped("%s", candidate.value("reason", std::string{}).c_str());
+                }
+                ImGui::EndTable();
+            }
+            if (ImGui::CollapsingHeader("Consideration contributions, cooldowns and full snapshot")) JsonTree(inspection);
+            ImGui::TextDisabled("Read-only observation. Gameplay remains in the project's action scripts.");
+        }
+    }
 }

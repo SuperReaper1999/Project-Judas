@@ -85,17 +85,23 @@ struct Loaded {
         ContentStorage store(directory());
         std::string error, receipt, digest;
         auto lease = std::make_unique<PrivateImage>(store.Path(name + ".so"));
-        if (!lease->valid() || !store.Read(name + ".sha256", receipt, 64, error) ||
-            !SceneFingerprintSha256File(lease->path(), digest, error) ||
-            receipt != SceneFingerprintSha256(name + digest))
+        if (!lease->valid() || !store.Read(name + ".sha256", receipt, 128, error))
+            throw std::runtime_error("Missing native module or receipt for " + record.relativePath +
+                                     ". Run matching judas_mod prepare-native on game.judasproj");
+        // Reject old receipts and incompatible SDKs before mapping any code.
+        if (receipt.size() != 128 || receipt.compare(0, 64, JUDAS_MOD_ABI) != 0)
+            throw std::runtime_error("Native mod ABI mismatch for " + record.relativePath +
+                                     ". Run matching judas_mod prepare-native on game.judasproj");
+        if (!SceneFingerprintSha256File(lease->path(), digest, error) ||
+            receipt.substr(64) != SceneFingerprintSha256(name + JUDAS_MOD_ABI + digest))
             throw std::runtime_error("Missing or changed native module for " + record.relativePath +
                                      ". Run matching judas_mod prepare-native on game.judasproj");
         leases.push_back(std::move(lease));
         void *handle = dlopen(leases.back()->path().c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle) throw std::runtime_error(record.relativePath + ": " + dlerror());
         handles.emplace_back(handle, [](void *p) { dlclose(p); });
-        auto fill = reinterpret_cast<void (*)(Module *)>(dlsym(handle, "judasPlayModule"));
-        if (!fill) throw std::runtime_error("Missing compiled module entry: " + record.relativePath);
+        auto fill = reinterpret_cast<void (*)(Module *)>(dlsym(handle, "judasMod_" JUDAS_MOD_ABI));
+        if (!fill) throw std::runtime_error("Native mod ABI entry mismatch: " + record.relativePath);
         Module module{};
         fill(&module);
         if (!module.link || module.id != record.id || module.path != record.relativePath ||
@@ -118,7 +124,7 @@ void PublishModImage(const AssetDatabase &assets, const std::string &id, const f
     std::ifstream stream(file, std::ios::binary);
     std::string bytes{std::istreambuf_iterator<char>(stream), {}}, error;
     if (!stream || bytes.size()!=length) throw std::runtime_error("Cannot read compiled mod " + id);
-    const auto receipt = SceneFingerprintSha256(name + SceneFingerprintSha256(bytes));
+    const auto receipt = JUDAS_MOD_ABI + SceneFingerprintSha256(name + JUDAS_MOD_ABI + SceneFingerprintSha256(bytes));
     if (!store.Publish(name + ".so", bytes, error) || !store.Publish(name + ".sha256", receipt, error))
         throw std::runtime_error("Cannot publish native mod " + id + ": " + error);
 }

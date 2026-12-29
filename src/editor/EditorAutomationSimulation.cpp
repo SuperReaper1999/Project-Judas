@@ -18,6 +18,7 @@
 #include "RetargetPanel.h"
 #include "RuntimeWorld.h"
 #include "SceneSerialization.h"
+#include "SceneFingerprint.h"
 #include "SceneSession.h"
 #include "ScreenshotWriter.h"
 #include "ScriptTools.h"
@@ -298,6 +299,7 @@ void EditorAutomation::RunPlayCycle() {
     if (autotestFrame < 12 || app.m_playSession.Preparing())
         return;
     const std::string prefix = std::string(autotest) + "." + std::to_string(playCycle);
+    if(!playFrame && fs::exists(prefix+".diffuse")){RunDiffuseCheck(prefix);return;}
     if(!playFrame && fs::exists(prefix+".water-mode")){
         EditorRequests requests;
         auto ctx=app.Context(requests);
@@ -701,6 +703,39 @@ void EditorAutomation::RunPlayCycle() {
         app.m_quit = true;
         return;
     }
+    if (!playFrame && fs::exists(prefix + ".rectangle")) {
+        EditorRequests requests;
+        auto ctx = app.Context(requests);
+        auto& doc = ctx.document;
+        std::string before, undone, authored, reopened, error;
+        bool ok = !doc.GetScene().Settings().rectAreaLight && SaveSceneToString(doc.GetScene(), before);
+        doc.BeginEdit();
+        auto& panel = doc.GetScene().Settings().rectAreaLight.emplace();
+        panel.centre = {0, 1.6f, 1.5f};
+        panel.size = {3, .6f};
+        panel.radiance = {2, .75f, .25f};
+        doc.CommitEdit();
+        ok = ok && doc.ValidationError().empty() && SaveSceneToString(doc.GetScene(), authored) &&
+             authored != before;
+        doc.Undo();
+        ok = ok && SaveSceneToString(doc.GetScene(), undone) && undone == before;
+        doc.Redo();
+        if (ok && doc.GetScene().Settings().rectAreaLight) {
+            doc.BeginEdit();
+            doc.GetScene().Settings().rectAreaLight->size.y = -1;
+            doc.CommitEdit();
+            ok = !doc.ValidationError().empty() && SaveSceneToString(doc.GetScene(), undone) &&
+                 undone == authored;
+        } else ok = false;
+        const auto path = prefix + ".saved.judas";
+        EditorDocument fresh;
+        ok = ok && doc.SaveAs(path, error) && fresh.Load(path, error) &&
+             SaveSceneToString(fresh.GetScene(), reopened) && reopened == authored;
+        if (!ok) std::fprintf(stderr, "Rectangular light document: %s\n", error.c_str());
+        navigationCheck(ok, "rectangular light history, rejection and reopen");
+        app.m_quit = true;
+        return;
+    }
     if (!playFrame && fs::exists(prefix + ".room")) {
         EditorRequests requests;
         auto ctx = app.Context(requests);
@@ -713,12 +748,39 @@ void EditorAutomation::RunPlayCycle() {
         s.roomCentre = {-3,2,0};
         s.roomHalfSize = {3,2,4};
         s.roomBlend = .8f;
+        const bool twoRooms = fs::exists(prefix + ".second-room");
+        if (twoRooms) {
+            s.roomCentre = {-2,2,0};
+            s.roomHalfSize = {2.4f,2,7};
+        }
         doc.CommitEdit();
         doc.Undo();
         ok = ok && SaveSceneToString(doc.GetScene(), undone) && before == undone;
         doc.Redo();
-        ok = ok && doc.GetScene().Settings().roomCentre.x == -3 &&
+        ok = ok && doc.GetScene().Settings().roomCentre.x == (twoRooms ? -2 : -3) &&
              SaveSceneToFile(doc.GetScene(), prefix + ".saved.judas", error);
+        if (ok && twoRooms) {
+            // Isolate the second edit so the first slot cannot mask a missed history entry.
+            std::string primary, pair, oneHash, pairHash;
+            ok = SaveSceneToString(doc.GetScene(), primary) &&
+                 ComputeSceneFingerprint(doc.GetScene(), oneHash, error);
+            doc.BeginEdit();
+            auto& second = doc.GetScene().Settings().secondRoom;
+            second.roomProbeAsset = "00000000000000000000000000062001";
+            second.roomCentre = {2,2,0};
+            second.roomHalfSize = {2.4f,2,7};
+            second.roomBlend = .8f;
+            second.roomIntensity = .9f;
+            doc.CommitEdit();
+            doc.Undo();
+            ok = ok && SaveSceneToString(doc.GetScene(), undone) && undone == primary;
+            doc.Redo();
+            Scene reopened;
+            ok = ok && SaveSceneToString(doc.GetScene(), pair) && pair != primary &&
+                 LoadSceneFromString(pair, reopened, error) && ScenesEqual(doc.GetScene(), reopened) &&
+                 ComputeSceneFingerprint(reopened, pairHash, error) && pairHash != oneHash &&
+                 SaveSceneToFile(reopened, prefix + ".saved.judas", error);
+        }
         navigationCheck(ok, "room probe settings and history");
         app.m_quit = true;
         return;

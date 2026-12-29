@@ -185,6 +185,68 @@ Local evidence lives under build/carnage23/ui/delivery-ytucr18z
 with the link audit and mixed controls in its parent directory. This is a
 fixed-clock lifecycle check. No frame-rate or human qualification is implied.
 
+## Resume a timed task after a full-world load
+
+Copy [kiln.js](Tests/kiln/kiln.js) into your project's Assets directory,
+register it and attach it to one enabled script slot. Leave the default
+world save mode enabled. Each new instance spends one of two lumps of
+clay in `start()`. Watch `this.state` in the script inspector. Shaping
+takes 16 fixed ticks. Firing takes another 24 and awards one cup. Saving
+after tick 24 should leave 16 ticks of firing on load. Time spent outside
+the game costs no ticks.
+
+The entity and slot identify the batch. The engine installs the saved JSON
+after construction and calls `restore()` on the loaded instance. Keep the
+constructor free of spending and reward logic. A fresh startup world may
+run before a load request replaces it. Keep effects inside saved world
+state to avoid duplicating external purchases or messages.
+
+The six fields form a closed record. `kilnStatus` returns the first
+failure in this order.
+
+| Status | Check |
+| --- | --- |
+| `shape` | Object with exactly the six expected keys |
+| `recipe` | Exact string `kiln.cup` |
+| `version` | Numeric 1 |
+| `phase` | `shape`, `fire` or `done` |
+| `remaining` | Integer from 1 through the phase duration, or zero for done |
+| `inventory` | One lump left and one cup only when done |
+
+Valid records return `ok`. Restore rebuilds the transient running flag.
+Invalid batches remain inert with their original state and log the owner
+and reason. This is a task-level refusal after world load. It does not
+reject the whole save, repair data or authenticate the inventory. Keep
+the engine's normal content compatibility checks. Change the recipe version
+when changing the meaning of a phase or its duration.
+
+Every step finishes in one synchronous callback. No suspended function,
+promise, closure or callback queue is saved. The example does not provide
+general async resume, migration, progress-only saves or external transactions.
+
+### Reproduce on Linux
+
+Use a fresh directory outside the checkout and a Release build containing
+`judas` and `judas_export`. Set up a working SDL graphics backend first.
+The first command stages a small project, exports and audits the linked
+player and checks the source host. The second runs the relocated player
+with its own saved files. For an isolation check, hide the staged source
+and checkout between commands on a disposable machine. Keep the packaged
+script assets for the engine's content checks.
+
+```sh
+run_dir=$(mktemp -d)/kiln
+python3 tools/workspace_storage.py run -- python3 -B projects/native_delivery/Tests/prove_kiln.py "$run_dir" --build build
+cd "$run_dir"
+python3 -B prove_kiln.py "$run_dir"
+```
+
+Each route saves during shaping, firing and completion and loads each slot
+in a new process. The harness checks the uninterrupted timeline, the exact
+restored state and subsequent callbacks, and the rejection and immobility
+of eleven invalid batches. The negative fixtures use ordinary valid JSON
+in the same project so they reach the script's own validator.
+
 ## Save service replay
 
 The replay stages a temporary Delivery project with a new save identity,

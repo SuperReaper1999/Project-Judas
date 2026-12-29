@@ -83,7 +83,9 @@ The [Vehicle V2 Workshop](../projects/vehicle_v2_workshop/README.md) provides th
 
 The [headless bike project](../tests/fixtures/single-track/Bike.judasproj) carries a 75 kg frame and rider on two 35 mm-wide tyres mounted 1.4 m apart along the chassis centreline. To try the controller in a project, attach [rider.js](../tests/fixtures/single-track/Assets/Scripts/rider.js) to the dynamic chassis and bind its `front` and `rear` entity properties to the respective wheel owners. The example uses +Y up, −Z forward and a stationary level road.
 
-Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front tyre into a lean, up to 0.55 rad. Both tyres must report positive contact load. The first fixed update after either loses support releases steering, drive and brake. Clearing `assist` disables steering feedback while retaining cruise and braking.
+Above 1.2 m/s the rider measures chassis roll and roll rate and steers the front tyre into a lean, up to 0.55 rad. Both tyres must report positive contact load. The first fixed update after either loses support releases steering, drive and brake. Clearing `assist` disables steering feedback and brake modulation while retaining cruise and full service braking.
+
+During assisted forward travel above 1.2 m/s the rider adjusts a held rear brake once per fixed tick. It halves the previous torque for braking slip below −0.06, otherwise eases by 15% above 95% combined grip use and reapplies 1 N·m below 85% use, up to the requested torque. This leaves room for lateral tyre force and can lengthen stopping distances. The limit is saved with the rider and clears on brake release. The `single-track-steering` gate changes road friction from 0.9 to 0.02 and back during braking in both turn directions and checks an unassisted skid as a control.
 
 The rider ramps in the requested heading rate from 1.2 to 2.2 m/s. It also scales back roll-rate feedback below 2.67 m/s because converting a lateral acceleration to steering divides by speed squared. Full cruise feedback at walking pace made the front wheel alternate between opposite steering limits. There is no stationary balance aid.
 

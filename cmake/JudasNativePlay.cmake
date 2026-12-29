@@ -36,6 +36,10 @@ set(play_args "")
 foreach(flag IN LISTS play_flags)
     string(APPEND play_args "R\"arg(${flag})arg\",")
 endforeach()
+# The fixed player needs only the ABI fingerprint, never compiler paths.
+string(SHA256 mod_abi "${play_stamp}|${play_args}|${CMAKE_CXX_COMPILER_ID}|${CMAKE_CXX_COMPILER_VERSION}|${CMAKE_SYSTEM_PROCESSOR}")
+set_property(SOURCE src/scripting/compiled/ModImage.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS "JUDAS_MOD_ABI=\"${mod_abi}\"")
 configure_file(cmake/JudasNativePlayConfig.h.in generated/JudasNativePlayConfig.h @ONLY)
 
 add_library(judas_sdk_host OBJECT EXCLUDE_FROM_ALL

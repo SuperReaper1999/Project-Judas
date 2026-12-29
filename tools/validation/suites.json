@@ -2071,6 +2071,13 @@
       "parallel": true
     },
     {
+      "name": "rect-area-light",
+      "target": "judas_rect_area_light_tests",
+      "groups": [
+        "rendering"
+      ]
+    },
+    {
       "name": "lighting-lists",
       "target": "judas_lighting_lists_tests",
       "groups": [

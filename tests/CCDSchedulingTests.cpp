@@ -636,9 +636,10 @@ void CheckNativePlasticSled() {
     struct Result {
         std::vector<Words> states;
         double retained=0;
-        unsigned publications=0;
+        unsigned publications=0, proposals=0;
     };
-    const auto replay=[](bool active,bool forced,float yaw,float skew) {
+    const auto replay=[](bool active,bool forced,float yaw,float skew,
+                         float speed=19.f,bool parking=false,bool slowArrival=true) {
         PhysicsWorld world;
         Check(world.Init(),"plastic sled world initializes");
         const auto facing=glm::angleAxis(yaw,glm::vec3(0,1,0));
@@ -648,7 +649,7 @@ void CheckNativePlasticSled() {
                                         true,1125.f,.3f,.1f);
         const auto wall=world.CreateStaticBox(facing*glm::vec3(0,0,-.735f),facing,{2,2,.125f},.3f,.1f);
         Check(hull.IsValid() && wall.IsValid(),"authored sled and barrier have real native bodies");
-        world.SetLinearVelocity(hull,facing*glm::vec3(0,0,-19));
+        world.SetLinearVelocity(hull,facing*glm::vec3(0,0,-speed));
         Result result;
         for (unsigned step=0;step<12;++step) {
             ChallengerHullClock clock;
@@ -660,6 +661,10 @@ void CheckNativePlasticSled() {
             clock.trace=std::getenv("JUDAS_NATIVE_PLASTIC_TRACE")!=nullptr;
             clock.plastic.restHalfDepth={.25,.25};
             clock.plastic.yieldLoad={270000.,300000.};
+            if (parking) {
+                clock.plastic.UseParkingBuffer();
+                clock.plastic.slowArrival=slowArrival;
+            }
             clock.advance=[](float,float){};
             clock.stage=[](const std::function<bool()>& solve)->std::function<void()> {
                 // This authored sled has no secondary participants.
@@ -673,6 +678,7 @@ void CheckNativePlasticSled() {
             ChallengerHullClock::active=&clock;
             world.Step(dt);
             result.publications+=clock.materialPublished;
+            result.proposals+=clock.proposalStarted;
             Shape current;
             BodyTransform pose;
             Check(world.GetBodyShape(hull,current,pose,false),"sled keeps one authoritative compound");
@@ -686,6 +692,23 @@ void CheckNativePlasticSled() {
         }
         return result;
     };
+    // The default material is outside its initial envelope at parking speed.
+    const auto standard=replay(true,false,0,0,4);
+    const auto ordinaryCCD=replay(true,false,0,0,4,true,false);
+    const auto soft=replay(true,false,0,0,4,true);
+    const auto below=replay(true,false,0,0,1.5f,true);
+    const auto above=replay(true,false,0,0,5.5f,true);
+    const auto control=replay(false,false,0,0,4,true);
+    const auto rollback=replay(true,true,0,0,4,true);
+    std::fprintf(stderr,"PARKING standard_m=%.7f ordinary_ccd_m=%.7f soft_m=%.7f below_m=%.7f above_m=%.7f publications=%u\n",
+                 standard.retained,ordinaryCCD.retained,soft.retained,below.retained,above.retained,soft.publications);
+    Check(!standard.publications && !below.publications && !above.publications,
+          "parking envelope and ordinary material keep unsupported arrivals rigid");
+    Check(soft.publications>1 && soft.retained>ordinaryCCD.retained+.001 && soft.retained<=.375,
+          "parking buffer retains bounded stroke on the original chassis");
+    Check(rollback.proposals && !rollback.publications && rollback.retained==0,"parking rejection discards stroke");
+    for (size_t i=0;i<control.states.size();++i)
+        Check(control.states[i].values==rollback.states[i].values,"parking rollback restores rigid replay");
     const auto rigid=replay(false,false,0,0);
     const auto reject=replay(true,true,0,0);
     Check(rigid.states.size()==reject.states.size(),"sled rejection covers the whole replay");

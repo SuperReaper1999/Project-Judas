@@ -61,16 +61,29 @@ transmission model is supplied.
    Compare zero blend for a hard boundary, then clear the probe to check the
    outdoor end and background stay the same. Undo, save and reopen.
 
-One optional room per scene. Each interior mesh fragment projects its reflection
+4. For a doorway between rooms, bake a second panorama at its own centre.
+   Choose **Second room probe** and give both boxes the same blend distance.
+   Overlap the boxes by that distance. For example, centres at X = −2 and +2 m,
+   X half sizes of 2.4 m and blends of 0.8 m give a transition from −0.4 to
+   +0.4 m. Merely touching boxes will show the global environment at the seam.
+
+Up to two optional rooms per scene. Each interior mesh fragment projects its reflection
 ray to the box wall and samples the baked specular mip from the centre. Intensity
 scales local radiance. Blend metres apply inward from **all six faces**, including
 floor and ceiling. A wide fade can leave no full-strength area. Global environment
 rotation only affects the global map. Global diffuse, sky and direct light stay
 independent. Without global IBL the edge fades to ordinary ambient lighting.
 
-Desktop OpenGL and default Vulkan mesh paths with at least 19 fragment texture
-units support this. Unassigned, pending or unsupported probes use ordinary
-lighting. Invalid references must be repaired before export. No probe support
+Each room weight increases smoothly from zero at the wall to one at the blend
+distance. Zero blend gives a hard interior. If the weights total less than one,
+the global specular term fills the difference. Above one, the local contributions
+are divided by their total weight. Two full-strength interiors thus contribute
+equally. The camera changes the reflected ray, while the surface position
+determines the weights. A single object can span both rooms.
+
+Desktop OpenGL and default Vulkan mesh paths need 20 fragment texture units for
+two rooms. Devices with 19 use only the first slot. Below 19, both are disabled.
+Unassigned or pending slots contribute zero weight. Invalid references must be repaired before export. No probe support
 in the experimental native mesh override, mobile/web, terrain or water shaders.
 No geometry visibility tests, moving-door occlusion, automatic capture or
 recapture. Thin walls and irregular rooms can leak. Re-bake after changing

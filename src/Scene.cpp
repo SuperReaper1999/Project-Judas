@@ -247,8 +247,16 @@ bool ScenesEqual(const Scene& a, const Scene& b) {
         sa.fidelityCoarseRadius != sb.fidelityCoarseRadius) {
         return false;
     }
-    if(sa.roomProbeAsset!=sb.roomProbeAsset||sa.roomCentre!=sb.roomCentre||sa.roomHalfSize!=sb.roomHalfSize||
-       sa.roomBlend!=sb.roomBlend||sa.roomIntensity!=sb.roomIntensity)return false;
+    if(!(sa.diffuseSetup==sb.diffuseSetup))return false;
+    if(!(sa.diffuseProbe==sb.diffuseProbe))return false;
+    if (sa.rectAreaLight.has_value() != sb.rectAreaLight.has_value()) return false;
+    if (sa.rectAreaLight) {
+        const auto& x = *sa.rectAreaLight;
+        const auto& y = *sb.rectAreaLight;
+        if (x.centre != y.centre || x.direction != y.direction || x.widthAxis != y.widthAxis ||
+            x.size != y.size || x.radiance != y.radiance) return false;
+    }
+    if(sa.DiffersFromProbe(sb) || sa.secondRoom.DiffersFromProbe(sb.secondRoom)) return false;
     if(sa.linearRendering!=sb.linearRendering||sa.exposure!=sb.exposure||sa.environmentAsset!=sb.environmentAsset||sa.environmentIntensity!=sb.environmentIntensity||sa.environmentRotation!=sb.environmentRotation||sa.environmentBackground!=sb.environmentBackground||!Eq(sa.backgroundColor,sb.backgroundColor)||sa.appearanceResetState!=sb.appearanceResetState)return false;
     if (a.Objects().size() != b.Objects().size()) return false;
     for (std::size_t i = 0; i < a.Objects().size(); ++i) {

@@ -12,6 +12,10 @@ Open `Single_Track_Ride.judasproj` in Judas Editor and press **Play**. Hold **W*
 
 The level chase camera follows the frame. The HUD displays speed, lean direction and magnitude, and which tyres carry load. Try holding **W + A** or **W + D** together from the starting line. With both tyres loaded, steering starts above 4.3 km/h (1.2 m/s) and turns progressively more strongly up to 7.9 km/h (2.2 m/s). Coasting or braking below that range can let the bike tip. It cannot balance itself at a standstill. Its painted markings, rider and frame details are visual geometry.
 
+## Braking on a slippery road
+
+With `assist` enabled above 1.2 m/s, the rider eases the rear brake when the tyre starts to skid or runs short of grip for turning. Keep holding S or Space to let the rider reapply pressure as grip returns. Allow extra stopping distance. In a straight run on a road with friction 0.02, slowing from 3.15 m/s to below 0.15 m/s took 8.32 m with assistance and 7.36 m with assistance disabled. At lower speeds or with assistance disabled, the rider requests the full configured brake torque whenever both tyres carry load.
+
 ## Crest practice
 
 Open **Single_Track_Crest.judasproj** and press Play. Hold **W** from the start to climb the 3% approach. Beyond the amber stripe the road descends 3% and falls 1.5% to the left. Try A or D for a few seconds, release to straighten, and brake at the red stripe. This route uses the same keyboard controls, camera and two tyres, with the rear brake set to 32 N·m. At about 3.5 m/s it takes roughly 6 m to slow below 0.15 m/s. The bike can tip if held at rest. R restarts the climb, and K/L use this project's own save slots.

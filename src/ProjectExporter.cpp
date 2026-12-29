@@ -74,6 +74,7 @@ void References(const Scene& scene, const AssetDatabase& assets, const ProjectCl
         for(const auto* bindings:{&render.sourceMaterials, &render.partMaterials,&render.runtimeMaterials})for(const auto& [_,slot]:*bindings){check(slot.asset,AssetType::Material);overrides(slot.overrides);}
     };
     check(scene.Settings().roomProbeAsset,AssetType::Environment);
+    check(scene.Settings().secondRoom.roomProbeAsset,AssetType::Environment);
     check(scene.Settings().environmentAsset,AssetType::Environment);
     if(!scene.Settings().appearanceResetState.empty()){auto baseline=scene.Settings();std::string error;Require(DecodeAppearanceState(baseline.appearanceResetState,baseline,error),"Appearance baseline: "+error);check(baseline.environmentAsset,AssetType::Environment);}
     for (const auto& object : scene.Objects()) {
@@ -259,7 +260,13 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             Require(record&&record->type==AssetType::World,"Missing world manifest asset");
             Require(LoadWorldManifest(record->path,manifest,detail)&&ValidateWorldManifest(manifest,project,detail),detail);
             std::map<std::string,PreparedWorldRegion> products;
-            for(auto& [id,region]:manifest.regions){Require(scenes.count((root/region.scene).lexically_normal()),"World manifest requires excluded scene: "+region.scene);Require(PrepareWorldRegion(region,project,assets,products[id],detail),"World region: "+detail);}
+            for (const auto& [id, region] : manifest.regions) {
+                Require(scenes.count((root / region.scene).lexically_normal()),
+                        "World manifest requires excluded scene: " + region.scene);
+                // Read detail only after preparation has written the diagnostic.
+                const bool ready = PrepareWorldRegion(region, project, assets, products[id], detail);
+                Require(ready, "World region: " + detail);
+            }
             Require(ValidateWorldQualifiedReferences(manifest,products,detail),detail);
         }
         // Visit each identity once, handle cycles/shared roots, and retain all

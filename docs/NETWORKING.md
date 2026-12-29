@@ -79,6 +79,15 @@ server skips new publications while more than 64 bytes remain queued for a
 peer. It never replaces a queued delta. Reconnection clears the baseline,
 and interest re-entry sends the complete entry again.
 
+Clients display root motion 100 ms behind receipt time and retain up to 16
+distinct receipt times per replica. When a burst arrives at one client time,
+the client decodes each ordered delta and keeps the final pose for that time.
+During silence it holds the latest endpoint once playback catches up. A gap
+over 250 ms starts a fresh history, so sparse updates below 4 Hz normally
+step directly to the new pose. Leaving interest clears presentation history
+immediately. Returning roots start at the new baseline. These rules affect
+presentation only and cannot recover a missing TCP delta.
+
 Default transport limits are eight connections, 65,536 payload bytes per frame,
 262,144 queued wire bytes and 131,072 bytes/second per peer in each direction.
 The session defaults to four remote identities and can opt in to at most twenty-four.
@@ -195,6 +204,42 @@ filesystem paths. Other log lines can include project or script details.
 Run `python3 tests/test_dedicated_status.py --server BUILD/judas_server --observer BUILD/judas_network_session_tests`
 on a local Linux filesystem supporting file leases for the loopback regression.
 
+### Hold or resume admissions on Linux
+
+For a trusted, local operator, add `--admission-control` to a launch with
+positive `--status-seconds`. The project still controls the game bind address.
+Use a project that explicitly hosts on `127.0.0.1` for a local rehearsal.
+The server prints the two signal numbers when enabled. Only signal the
+verified PID after both that line and `Judas dedicated initialized` appear.
+These real-time signals can terminate a process without installed handlers.
+
+With Bash and the PID of that enabled server, request a hold and check a fresh
+status sample before scheduling maintenance.
+
+```bash
+kill -RTMIN "$server_pid"
+kill -USR2 "$server_pid"
+# Wait for admission.held to be true. When ready to reopen, run the next two lines.
+kill -RTMIN+1 "$server_pid"
+kill -USR2 "$server_pid"
+```
+
+The owner thread samples the requested state before a network pump. Each
+signal sets an absolute state. Wait for confirmation before sending the
+opposite request because different signals can arrive out of order. During
+a hold, connected players continue to play. Valid new handshakes, including
+reconnects, close before assigning a player. Existing reservations still
+expire normally. The listener remains open and transport limits still apply.
+
+Only enabled hosts add `admission` to status. `reason` is the fixed local
+label `maintenance` while held and null otherwise. `refusals` counts valid
+hellos refused by the hold. `roster` lists session peer IDs and `connected`
+flags for up to 24 remote players, including disconnected reservations.
+No names, addresses or reconnect secrets are included. A process restart
+starts open with a fresh roster and counter, even after checkpoint restore.
+OS signal permissions determine local control. There is no game protocol
+command, additional listener or access protection for untrusted networks.
+
 ## Dedicated checkpoints on Linux
 
 Choose full-world saves and give the project a stable save identity. Start a
@@ -289,10 +334,53 @@ replication again using the restored entities. Never run fresh loot rolls or
 assign a spawn transform to a returning character. Match new connections to
 saved players using the game's identity policy. The engine does not authenticate
 player claims. The headless server restores emitter settings without opening
-audio playback devices. This path supports a single unmodded startup scene.
+audio playback devices. The default path requires a single unmodded startup scene.
 
 Run the focused process regression from the repository root with
 `python3 -Bu tools/workspace_storage.py run -- python3 tests/test_dedicated_checkpoint.py --server build/judas_server`.
+
+## Dedicated streamed worlds on Linux loopback
+
+For a project with an authored startup scene, a registered world manifest
+and full-world saving, explicitly select the empty loadout with `base`.
+
+```sh
+build/judas_server workshop.judasproj 27999 0 --stream-regions base --checkpoint shift --save-on-stop
+# Once the script is listening and region changes have settled, send SIGTERM.
+# Confirm "Dedicated final checkpoint verified" before restarting.
+build/judas_server workshop.judasproj 27999 0 --stream-regions base --restore shift
+```
+
+For data-only packages replace `base` with the exact resolved loadout
+signature on both launches. A mismatched pin reports the resolved signature
+and exits before gameplay. Check the selected package versions and hashes
+before accepting that signature. The pin never enables, disables or merges
+packages. The existing content handshake also covers registered scenes and
+assets. Keep project files immutable while playing. Changed content needs a
+separate slot. There is no dedicated migration or automatic fresh fallback.
+
+- Bind and join explicitly at `127.0.0.1`. Only the dedicated process can
+  host. The client must load matching content locally. No region files are
+  sent and no residency demands are synchronized.
+- In dedicated `start()` and `restore()`, open the session and replicate only
+  persistent authored roots. Keep gameplay region demands on the authority.
+  Publish selected results on those roots, such as the workshop delivery
+  count. Client scripts can still request local presentation separately.
+  Runtime replicas and ownership transfers are refused in this mode.
+- Save persistent keys in script state. Reissue transient requests after
+  restore. Manual pins, active membership and suspended snapshots use the
+  ordinary streaming archive. Wait for region work to settle before stopping.
+  A frozen partial install or unload refuses capture and reports final-save
+  failure (exit 2). Check earlier committed generations before retrying.
+- This is a local process test. It does not qualify LAN or public hosting,
+  executable mods, whole-region replication or platform performance.
+
+Run the disposable acceptance fixture from the repository root.
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build build --target judas_server judas_dedicated_region_tests -j4
+python3 tools/workspace_storage.py run -- python3 -Bu tests/test_dedicated_regions.py --server build/judas_server --helper build/judas_dedicated_region_tests
+```
 
 ## Human review checklist
 

@@ -1,25 +1,31 @@
 """Exercise a trusted replacement installed after Linux export, with an isolated fixed player."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 from player_trace import require
 from prove_editor_play import LAB, REPO
 
 
-def check(build, root, isolate=False):
+def check(build, root, isolate=False, backend='vulkan'):
     root.mkdir()
     env = dict(os.environ, XDG_DATA_HOME=str(root / 'user'), XDG_CONFIG_HOME=str(root / 'config'),
-               XDG_CACHE_HOME=str(root / 'cache'), JUDAS_GRAPHICS='vulkan')
+               XDG_CACHE_HOME=str(root / 'cache'), JUDAS_GRAPHICS=backend)
+
+    env.pop('JUDAS_ENGINE_ROOT', None)
 
     def tool(*args, reject=False):
         result = subprocess.run([build / 'judas_mod', *args], env=env, capture_output=True,
                                 text=True, timeout=120)
         require((result.returncode != 0) == reject, str(args) + result.stderr)
+        require('TRUSTED_MOD_FIRED' not in result.stdout + result.stderr, 'gameplay ran during authoring')
+        if reject:
+            require(result.returncode == 1, 'expected normal rejection')
+            print('REJECT', args[0], result.stderr.strip())
         return result.stdout.strip()
 
     base, kit, mod = root / 'Base', root / 'Kit', root / 'Mod'
@@ -34,24 +40,27 @@ def check(build, root, isolate=False):
                     published={}, behaviors={}, extensions={}, editableSources=[],
                     replacements={'player': dict(target=target, revision=revision, interface={})})
     project.write_text(project.read_text().rstrip() + '\nmod-contract ' + json.dumps(json.dumps(contract)) + '\n')
-    game = root / 'Fixed'
+    game = root / 'Export'
     with (root / 'export.log').open('w') as output:
         subprocess.run([build / 'judas_export', project, game], env=env, stdout=output,
                        stderr=subprocess.STDOUT, check=True, timeout=900)
+    game = game.rename(root / 'Relocated game')
     fixed = game / 'game.judasproj'
     binary = game / 'judas'
     original = hashlib.sha256(binary.read_bytes()).hexdigest()
     route = root / 'route.txt'
     route.write_text('FRAMES 10\nFRAME_SECONDS 0.016666667\nENTITY 13\n')
 
-    def launch(label, expected, *args):
+    def launch(label, expected, *args, diagnostic=None):
         command = [binary, *args]
-        launch_env = dict(env, JUDAS_TEST_SCRIPT=str(route), PATH='/nonexistent')
+        launch_env = dict(env, JUDAS_TEST_SCRIPT=str(route), PATH='/nonexistent',
+                          XDG_CACHE_HOME=str(root / ('cold-' + label)))
         if isolate:
             # Mount only the player, store and input route from this checkout.
             # A relocated SDK can live outside the source tree. Hide both
             # locations after binding the game and its disposable data.
-            hide_sdk = [] if build.is_relative_to(REPO) else ['--tmpfs', build]
+            sdk = build.parent if build.name == 'bin' else build
+            hide_sdk = [] if sdk.is_relative_to(REPO) else ['--tmpfs', sdk]
             command = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--tmpfs', '/tmp',
                        '--ro-bind-try', '/tmp/.X11-unix', '/tmp/.X11-unix', '--dev-bind', '/dev', '/dev',
                        '--proc', '/proc', '--ro-bind', game, '/tmp/game', '--bind', root / 'user', '/tmp/user',
@@ -66,6 +75,12 @@ def check(build, root, isolate=False):
         require(run.returncode == (0 if expected else 1), label + ': ' + text[-500:])
         if not expected:
             require('mod session:' in text, 'missing mod diagnostic for ' + label)
+        if diagnostic:
+            require(diagnostic in text, label + ': ' + text[-500:])
+        for phase in ('Firing', 'Ready'):
+            require(text.count('JS: Pottery: ' + phase) == int(expected == 'mod'), label + ': ' + phase)
+        if expected == 'mod':
+            require(text.index('JS: Pottery: Firing') < text.index('JS: Pottery: Ready'), 'wrong UI order')
         require(text.count('JS: TRUSTED_MOD_FIRED') == int(expected == 'mod') and
                 text.count('JS: BASE_FIRED') == int(expected == 'base'), label + ': wrong script')
         require(hashlib.sha256(binary.read_bytes()).hexdigest() == original, 'player changed')
@@ -74,10 +89,28 @@ def check(build, root, isolate=False):
     (root / 'user').mkdir(exist_ok=True)
     launch('before-install', 'base')
     tool('kit', project, kit, REPO / 'docs')
-    tool('new', kit, mod, 'velocity-test')
+    tool('new', kit, mod, 'pottery-test')
     author = next(mod.glob('*.judasproj'))
-    script = mod / 'Assets/hello.js'
-    script.write_text(player.read_text().replace('BASE_FIRED', 'TRUSTED_MOD_FIRED'))
+    script = mod / 'Assets/pottery.js'
+    script.write_text("""import {console, ui} from 'judas';
+export default class {
+    start() {
+        this.elapsed = 0;
+        this.phase = '';
+        console.log('TRUSTED_MOD_FIRED');
+    }
+    fixedUpdate(dt) { this.elapsed += dt; }
+    uiUpdate() {
+        const phase = this.elapsed < 0.08 ? 'Firing' : 'Ready';
+        if (phase === this.phase) return;
+        const sign = ui.get('browser_player').get('help');
+        sign.text = 'Pottery: ' + phase;
+        console.log(sign.text);
+        this.phase = phase;
+    }
+}
+""")
+    source = script.read_bytes()
     asset = tool('identity', author, 'd4f30d12e04041478850fae92b4fd812')
     script.with_suffix('.js.judasmeta').write_text(f'JudasAssetMeta 1\nid "{asset}"\ntype script\nsource ""\n')
     manifest = mod / 'mod.json'
@@ -89,17 +122,44 @@ def check(build, root, isolate=False):
     tool('package', author, package)
     sha = hashlib.sha256(package.read_bytes()).hexdigest()
     tool('install', fixed, package)
-    enable = ['enable', fixed, 'velocity-test', '1.0.0', sha]
+    enable = ['enable', fixed, 'pottery-test', '1.0.0', sha]
     tool(*enable, reject=True)
     tool('prepare-native', fixed, reject=True)
     launch('untrusted', 'base')
     tool(*enable, '--trust-executable')
     require(sha + ' trusted=1' in tool('list', fixed), 'incorrect trust')
-    launch('unprepared', None)
-    tool('prepare-native', fixed)
+    launch('unprepared', None, diagnostic='Missing native module')
+    tool('prepare-native', fixed, '--expect-hash', '0' * 64, reject=True)
+    require(not list((root / 'user/judas/native-modules').glob('*.so')), 'wrong pin published code')
+    prepared = tool('prepare-native', fixed, '--expect-hash', sha)
+    require('Prepared package ' + sha in prepared, 'missing preparation receipt')
+    print(prepared)
+    require(script.read_bytes() == source and hashlib.sha256(package.read_bytes()).hexdigest() == sha,
+            'preparation modified source or package')
     launch('trusted', 'mod')
     launch('no-mods', 'base', '--no-mods')
+    # A valid prepared image must not override a game version change.
+    original_project = fixed.read_bytes()
+    stale = dict(contract, gameVersion='2.0.0')
+    try:
+        fixed.write_text(''.join('mod-contract ' + json.dumps(json.dumps(stale)) + '\n'
+                                 if line.startswith('mod-contract ') else line
+                                 for line in original_project.decode().splitlines(keepends=True)))
+        launch('stale-game', None, diagnostic='incompatible game/contract')
+        tool('prepare-native', fixed, '--expect-hash', sha, reject=True)
+    finally:
+        fixed.write_bytes(original_project)
     image, = (root / 'user/judas/native-modules').glob('*.so')
+    receipt = image.with_suffix('.sha256')
+    proof = receipt.read_text()
+    require(len(proof) == 128 and ('judasMod_' + proof[:64]).encode() in image.read_bytes(),
+            'missing ABI-specific module entry')
+    receipt.write_text(proof[64:])
+    launch('stale-receipt', None, diagnostic='Native mod ABI mismatch')
+    receipt.write_text(('1' if proof[0] == '0' else '0') + proof[1:])
+    launch('wrong-abi', None, diagnostic='Native mod ABI mismatch')
+    tool('prepare-native', fixed)  # existing loadout workflow repairs an obsolete receipt
+    require(receipt.read_text() == proof, 'preparation did not restore receipt')
     original_image = image.read_bytes()
     image.write_bytes(original_image + b'changed')
     launch('changed-cache', None)
@@ -123,10 +183,19 @@ def check(build, root, isolate=False):
                        check=True, timeout=120)
     text = (root / 'run.log').read_text()
     require(text.count('JS: TRUSTED_MOD_FIRED') == 1 and 'BASE_FIRED' not in text, 'wrong provider')
-    tool('disable', fixed, 'velocity-test')
+    tool('disable', fixed, 'pottery-test')
     launch('disabled', 'base')
+    require(script.read_bytes() == source and hashlib.sha256(player.read_bytes()).hexdigest() == revision,
+            'game or mod source changed')
+    print('PASS preserved pottery source', hashlib.sha256(source).hexdigest())
     print('PASS exact trust and replacement startup', sha)
 
 
 if __name__ == '__main__':
-    check(*(Path(p).resolve() for p in sys.argv[1:3]), isolate=sys.argv[3:] == ['--isolate'])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('tools', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--isolate', action='store_true')
+    parser.add_argument('--backend', choices=('opengl', 'vulkan'), default='vulkan')
+    args = parser.parse_args()
+    check(args.tools.resolve(), args.output.resolve(), args.isolate, args.backend)

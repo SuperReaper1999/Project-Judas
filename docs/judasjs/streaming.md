@@ -31,7 +31,7 @@ scenes.releaseRegion(demand);
 | `owner(entity)` | Region identity or `root`; throws for stale entity. Ownership is independent of location. |
 | `resolveRegionEntity(region, localId)` | Fresh safe `Entity` or `null` while absent/staged/destroyed. `root` accepts root entity identity. Cache only while valid. |
 | `pinRegion(region, reason, pin=true)` | Bounded named manual pin; false for unknown region/invalid reason. Caller releases explicitly. |
-| `adopt(entity, region='root')` | Transfers a complete hierarchy without changing its identity, velocity or JS instance. Throws for invalid destination, incomplete joint assembly or group-owned gravity/articulation state. |
+| `adopt(entity, region='root')` | Transfers a complete hierarchy without changing its identity, velocity or JS instance. Throws for invalid destination, incomplete joint assembly or group-owned gravity/articulation state. Moving a listener (even disabled) into a region throws `TypeError` and leaves ownership unchanged. |
 | `setInterest(name, position, {load, retain, priority?})` | Adds/updates one of at most 32 sources. Position/distances are metres in the fixed simulation frame; `retain >= load`; priority is an integer in [-100000, 100000]. Returns true or throws. |
 | `removeInterest(name)` | Removes a spatial source. Does not cancel another source/request. |
 

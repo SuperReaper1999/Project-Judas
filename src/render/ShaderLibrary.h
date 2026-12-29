@@ -31,6 +31,8 @@ constexpr Profile PortableProfile() {
 const char *ProfileName(Profile profile);
 const char *Source(Builtin shader);
 const char *Identity(Builtin shader);
+// The probe variant is desktop-only. ES always returns the canonical fragment.
+const char *MeshFragmentSource(bool diffuse);
 
 // Aliases retain existing pass call sites while the canonical sources have one
 // owner. Prefer Source/Identity for new passes and explicit diagnostic labels.

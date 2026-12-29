@@ -96,7 +96,7 @@ export default class {
     step(i,r,physical) {
         const s=r.town,t=s.vale.tick,actions=['wait','wait'],consent=[false,false],arrival=[false,false];
         for (let j=0;j<2;j++) {
-            if (t%6===i) {
+            if (t%6===i%6) {
                 const agent=this.brains[i][j];
                 agent.tick(.1,()=>this.options(i,j,s),this);
                 r.agents[j]=agent.snapshot();
@@ -126,6 +126,7 @@ export default class {
         s.x=s.east?Math.min(spacing*(count-1),s.x+speed):Math.max(0,s.x-speed);
         if (s.east && s.x===spacing*(count-1) && ++s.dwell===240) s.east=false;
         let work=0;
+        const before=s.abstract;
         for (let i=0;i<count;i++) {
             const r=s.rows[i],q=schedule(i,t,s.x,r.near,s.full,r.town.vale.tick);
             if (!q.near && r.near) this.handoff(i,r,false);
@@ -136,7 +137,8 @@ export default class {
             }
         }
         s.peak=Math.max(s.peak,work);
-        if (t%60===0) console.log('SURVEY '+JSON.stringify({tick:t,x:s.x,body:s.body,abstract:s.abstract,peak:s.peak,
+        s.peakRemote=Math.max(s.peakRemote||0,s.abstract-before);
+        if (t%60===0) console.log('SURVEY '+JSON.stringify({tick:t,x:s.x,body:s.body,abstract:s.abstract,peak:s.peak,peakRemote:s.peakRemote,
             rows:s.rows.map((r,i)=>({id:r.id,near:r.near,v:r.town.vale,meals:r.town.meals,
                 receipts:r.town.lots.map(p=>p.receipt),goal:r.town.plan.goals[0].status,trust:trust(r.town),
                 pos:r.near?[point(actor(i,0)),point(actor(i,1))]:r.poses}))}));
@@ -154,7 +156,9 @@ export default class {
         if (!hud) return;
         hud.get('title').text='VALLEY SURVEY   |   '+(s.full?'All detailed':'Scheduled')+'   |   '+(s.east?'East':'West')+
             '\nA tour or reverse   C comparison   K save   L load   R restart';
-        hud.get('status').text=s.rows.map((r,i)=>'Town '+(i+1)+(r.near?' local':' distant')+
+        // Keep the nearest three towns readable at both supported viewport sizes.
+        const first=Math.max(0,Math.min(count-3,Math.round(s.x/spacing)-1));
+        hud.get('status').text=s.rows.slice(first,first+3).map((r,i)=>'Town '+(first+i+1)+(r.near?' local':' distant')+
             '   grain '+r.town.vale.stock+'   deliveries '+goods(r.town).sent+'   meals '+r.town.meals.length+
             '   '+r.town.plan.goals[0].status).join('\n');
     }

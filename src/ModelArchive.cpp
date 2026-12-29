@@ -32,6 +32,90 @@ float Float(const std::vector<uint8_t>& b,size_t& i){if(i+4>b.size())throw std::
 Json Vec(glm::vec4 v){return Json::array({v.x,v.y,v.z,v.w});}
 glm::vec4 ReadVec(const Json& j){if(!j.is_array()||j.size()!=4)throw std::runtime_error("vector dimensions");glm::vec4 v;for(int k=0;k<4;++k){v[k]=j[k].get<float>();if(!std::isfinite(v[k]))throw std::runtime_error("nonfinite model value");}return v;}
 void Bound(size_t n,size_t max,const char* what){if(n>max)throw std::runtime_error(std::string("model bound: ")+what);}
+
+// Store only alternate topology. Part identity, node and slot always come
+// from the final base table, including aliases and stable reimport ordering.
+void WriteSkinnedLods(Json& j, const MeshData& m) {
+ if (m.lods.empty() && m.lodIndices.empty()) return;
+ if (!m.skeletal || m.lods.size()<2 || m.lods.size()>8 || m.lods.front().error!=0 ||
+     m.lods.front().first || m.lods.front().count!=m.indices.size() || m.lodPixels!=1)
+  throw std::runtime_error("invalid skinned LOD base");
+ size_t cursor = m.indices.size();
+ for (size_t i=1; i<m.lods.size(); ++i) {
+  const auto& level = m.lods[i];
+  if (level.first!=cursor || level.primitives.size()!=m.primitives.size())
+   throw std::runtime_error("skinned LOD part table");
+  Json counts = Json::array();
+  for (size_t k=0; k<m.primitives.size(); ++k) {
+   const auto &p=level.primitives[k], &base=m.primitives[k];
+   if (p.first!=cursor || p.material!=base.material || p.part!=base.part || p.node!=base.node)
+    throw std::runtime_error("skinned LOD part binding");
+   counts.push_back(p.count);
+   cursor += p.count;
+  }
+  if (cursor!=size_t(level.first)+level.count) throw std::runtime_error("skinned LOD count");
+  j["skinnedLods"].push_back({{"error",level.error},{"counts",std::move(counts)}});
+ }
+ if (cursor!=m.indices.size()+m.lodIndices.size()) throw std::runtime_error("skinned LOD coverage");
+ j["lodIndices"]=m.lodIndices;
+}
+
+void ReadSkinnedLods(const Json& j, MeshData& m) {
+ if (!j.contains("skinnedLods") && !j.contains("lodIndices")) return;
+ const auto &levels=j.at("skinnedLods"), &indices=j.at("lodIndices");
+ if (!m.skeletal || m.primitives.empty() || !levels.is_array() || levels.empty() || levels.size()>7 ||
+     !indices.is_array() || indices.size()+m.indices.size()>6000000)
+  throw std::runtime_error("invalid skinned LOD table");
+ // Check integer fields before trusting the legacy decoder's 32-bit conversions.
+ auto indexBelow=[](const Json& x, size_t limit) {
+  return x.is_number_unsigned() && x.get<uint64_t>()<limit;
+ };
+ for (const auto& p : j.at("parts"))
+  if (!indexBelow(p.at("node"),m.skeletal->skeleton.names.size()) ||
+      !indexBelow(p.at("material"),m.materialKeys.size()) ||
+      !indexBelow(p.at("first"),m.indices.size()) || !indexBelow(p.at("count"),m.indices.size()+1))
+   throw std::runtime_error("invalid skinned LOD part index");
+ for (const auto& i : j.at("indices"))
+  if (!indexBelow(i,m.vertices.size())) throw std::runtime_error("skinned LOD base index");
+ for (const auto& v : j.at("weights"))
+  for (int group : {0,2})
+   for (int k=0; k<4; ++k)
+    if (!indexBelow(v.at(group).at(k),m.skeletal->skeleton.skinNodes.size()))
+     throw std::runtime_error("skinned LOD joint index");
+ for (const auto& p : m.primitives)
+  if (!p.count || p.part.empty())
+   throw std::runtime_error("invalid skinned LOD base binding");
+ m.lods.push_back({0,0,unsigned(m.indices.size()),m.primitives});
+ size_t cursor=0;
+ for (const auto& entry : levels) {
+  const auto& counts=entry.at("counts");
+  if (!entry.at("error").is_number() || !counts.is_array() || counts.size()!=m.primitives.size())
+   throw std::runtime_error("invalid skinned LOD parts");
+  MeshLod level{entry.at("error").get<float>(),unsigned(m.indices.size()+cursor),0,{}};
+  if (!std::isfinite(level.error) || level.error<=m.lods.back().error)
+   throw std::runtime_error("invalid skinned LOD error");
+  for (const auto& count : counts) {
+   if (!count.is_number_unsigned() || count.get<uint64_t>()>indices.size()-cursor)
+    throw std::runtime_error("invalid skinned LOD range");
+   auto p=m.primitives[level.primitives.size()];
+   p.first=level.first+level.count;
+   p.count=count.get<unsigned>();
+   if (!p.count || p.count%3) throw std::runtime_error("invalid skinned LOD triangles");
+   level.count+=p.count;
+   cursor+=p.count;
+   level.primitives.push_back(std::move(p));
+  }
+  if (level.count>=m.lods.back().count) throw std::runtime_error("non-reducing skinned LOD");
+  m.lods.push_back(std::move(level));
+ }
+ if (cursor!=indices.size()) throw std::runtime_error("skinned LOD index coverage");
+ m.lodIndices.reserve(cursor);
+ for (const auto& index : indices) {
+  if (!index.is_number_unsigned() || index.get<uint64_t>()>=m.vertices.size())
+   throw std::runtime_error("skinned LOD vertex index");
+  m.lodIndices.push_back(index.get<uint32_t>());
+ }
+}
 }
 bool EncodeModelArchive(const MeshData& mesh,std::vector<uint8_t>& bytes,std::string& error){try{
  Json j={{"format","JudasModel"},{"version",1}};std::vector<uint8_t> vertices;
@@ -47,6 +131,7 @@ bool EncodeModelArchive(const MeshData& mesh,std::vector<uint8_t>& bytes,std::st
  for(auto& m:s.inverseBind){Json a=Json::array();for(int c=0;c<4;++c)a.push_back(Vec(m[c]));rig["inverseBind"].push_back(a);}
  for(auto& c:mesh.skeletal->clips){Json clip={{"name",c.name},{"duration",c.duration},{"loop",c.loop},{"motionTimes",c.motionTimes},{"motion",Json::array()},{"tracks",Json::array()}};clip["events"]=Json::array();for(const auto& e:c.events)clip["events"].push_back({{"id",e.id},{"name",e.name},{"time",e.time},{"data",e.data}});for(auto& p:c.motion)clip["motion"].push_back(Json::array({Vec({p.translation,0}),Vec({p.rotation.x,p.rotation.y,p.rotation.z,p.rotation.w})}));for(auto& t:c.tracks){Json track={{"node",t.node},{"path",int(t.path)},{"interpolation",int(t.interpolation)},{"times",t.times},{"values",Json::array()}};for(auto v:t.values)track["values"].push_back(Vec(v));clip["tracks"].push_back(track);}rig["clips"].push_back(clip);}j["rig"]=rig;
  j["weights"]=Json::array();for(auto& v:mesh.skinVertices)j["weights"].push_back(Json::array({Json::array({v.joints.x,v.joints.y,v.joints.z,v.joints.w}),Vec(v.weights),Json::array({v.joints1.x,v.joints1.y,v.joints1.z,v.joints1.w}),Vec(v.weights1)}));}
+ if (mesh.skeletal) WriteSkinnedLods(j,mesh);
  auto output=Json::to_cbor(j);j=Json();MeshData check;if(!DecodeModelArchive(output.data(),output.size(),check,error))return false;bytes=std::move(output);error.clear();return true;
  }catch(const std::exception& e){error=e.what();return false;}}
 bool DecodeModelArchive(const void* data,size_t size,MeshData& result,std::string& error){try{
@@ -64,6 +149,7 @@ bool DecodeModelArchive(const void* data,size_t size,MeshData& result,std::strin
  if(j.at("weights").size()!=m.vertices.size())throw std::runtime_error("skin vertex count");
  for(auto& x:j.at("weights")){MeshSkinVertex v;v.weights=ReadVec(x.at(1));v.weights1=ReadVec(x.at(3));float sum=0;for(int k=0;k<4;++k){v.joints[k]=x.at(0).at(k);v.joints1[k]=x.at(2).at(k);if(v.joints[k]>=s.skinNodes.size()||v.joints1[k]>=s.skinNodes.size()||v.weights[k]<0||v.weights1[k]<0)throw std::runtime_error("skin index/weight");sum+=v.weights[k]+v.weights1[k];}if(std::abs(sum-1)>1e-4)throw std::runtime_error("skin weight normalization");m.skinVertices.push_back(v);}m.skeletal=std::move(asset);}
  if(m.vertices.empty())throw std::runtime_error("empty model");
+ ReadSkinnedLods(j,m);
  result=std::move(m);error.clear();return true;
  }catch(const std::exception& e){error=std::string("JudasModel: ")+e.what();return false;}}
 

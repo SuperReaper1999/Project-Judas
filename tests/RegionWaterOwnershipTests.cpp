@@ -94,6 +94,39 @@ void CheckDormantRecords(const Project& project, const Scene& root, SceneObjectI
     std::cout << "PASS dormant adoption and revisit; invalid active and suspended archives rejected\n";
 }
 
+void CheckPreflight(const Project& project, const AssetDatabase& assets, WorldRegion region) {
+    Scene mixed;
+    for (unsigned i = 0; i < 6; ++i) {
+        auto& grid = mixed.CreateObject("Pool").fluidVolume.emplace();
+        grid.countX = 4;
+        grid.countY = 3;
+        grid.countZ = 2;
+        grid.spacing = 1;
+        if (i == 1) grid.finiteLink = true;
+        if (i == 2) grid.finiteFaces = 1;
+        if (i == 3) {
+            grid.seaEdge = 0;
+            grid.fillOutline = {{0,0}, {4,0}, {4,2}, {0,2}};
+        }
+    }
+    std::string error;
+    region.scene = "Scenes/mixed.judas";
+    region.policy = "resident";
+    Require(SaveSceneToFile(mixed, project.Resolve(region.scene), error), error);
+    PreparedWorldRegion prepared;
+    prepared.fingerprint = "untouched";
+    Require(!PrepareWorldRegion(region, project, assets, prepared, error),
+            "resident policy bypassed root ownership");
+    for (const auto* detail : {"region shore", "resident policy", "Scenes/mixed.judas",
+                               "6 grid(s), 144 authored cells, 2 linked, 1 sea",
+                               "[local 1 4x3x2]", "[local 2 4x3x2 linked]",
+                               "[local 3 4x3x2 linked]", "[local 4 4x3x2 sea]", "+2 more"})
+        Require(error.find(detail) != std::string::npos, "missing ownership detail: " + error);
+    Require(error.find("[local 5 ") == std::string::npos && prepared.fingerprint == "untouched",
+            "unbounded report or partial publication");
+    std::cout << "PASS bounded Grid Water preflight: " << error << '\n';
+}
+
 void CheckOwnership(const fs::path& dir) {
     std::string error;
     Project project;
@@ -138,7 +171,8 @@ void CheckOwnership(const fs::path& dir) {
     const auto expected = authored + accepted;
     const auto key = stream->PersistentKey(owner);
     Require(!stream->Adopt(owner, "shore", error), "active region accepted a root Grid Water owner");
-    Require(error.find("root") != std::string::npos && error.find("Grid Water") != std::string::npos,
+    Require(error.find("root") != std::string::npos && error.find("Grid Water") != std::string::npos &&
+            error.find("entity " + std::to_string(owner) + " into region shore") != std::string::npos,
             "adoption did not identify the root Grid Water restriction: " + error);
     Require(stream->Owner(owner) == "root" && stream->ResolvePersistentKey(key) == owner,
             "failed adoption changed ownership or identity");
@@ -187,6 +221,7 @@ void CheckOwnership(const fs::path& dir) {
     PreparedWorldRegion prepared;
     Require(!PrepareWorldRegion(imported, project, assets, prepared, error) &&
             error.find("Grid Water") != std::string::npos, "import accepted a root-only grid");
+    CheckPreflight(project, assets, imported);
     CheckDormantRecords(project, root, owner, manifest, resources);
 }
 } // namespace

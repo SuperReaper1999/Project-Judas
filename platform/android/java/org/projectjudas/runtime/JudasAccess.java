@@ -20,6 +20,9 @@ final class JudasAccess {
     private static final int REQUEST = 0x4a53;
     private final Activity activity;
     private final JudasGps gps;
+    private final JudasNotifications notifications;
+    final JudasPhoto photo;
+    private final JudasMicrophone mic;
     private Set<String> declared;
     private SharedPreferences history;
     private String pending;
@@ -28,11 +31,31 @@ final class JudasAccess {
     JudasAccess(Activity owner) {
         activity = owner;
         gps = new JudasGps(owner);
+        notifications = new JudasNotifications(owner, this);
+        photo = new JudasPhoto(owner);
+        mic = new JudasMicrophone(owner);
     }
 
     synchronized void foreground(boolean active) {
         foreground = active;
-        if (!active) gps.stop();
+        photo.foreground(active);
+        if (!active) {
+            notifications.pause();
+            mic.stop("inactive");
+            gps.stop();
+        }
+    }
+
+    boolean active() { return foreground; }
+    String notificationGrant() {
+        String grant = state("notifications");
+        // Before API 33 only Settings can unblock notifications.
+        return preNotificationDialog("notifications") && grant.equals("notRequested")
+            ? "blocked" : grant;
+    }
+
+    synchronized void lostFocus() {
+        mic.stop("inactive");
     }
 
     private void initialize() throws PackageManager.NameNotFoundException {
@@ -111,7 +134,23 @@ final class JudasAccess {
 
     synchronized String call(String action, String name) {
         try {
+            if (action.equals("micStop")) return mic.stop("stopped");
+            if (action.equals("notificationCancel") || action.equals("notificationDisable"))
+                return new JSONObject().put("state", notifications.call(action, name)).toString();
             initialize();
+            if (action.startsWith("notification"))
+                return new JSONObject().put("state", notifications.call(action, name)).toString();
+            if (action.equals("photoRead")) return photo.read();
+            if (action.equals("photoCapture")) return photo.capture(state("camera"), pending != null);
+            if (action.equals("micOffer") || action.equals("micRead")) {
+                if (!foreground) return mic.stop("inactive");
+                String grant = state("microphone");
+                if (!grant.equals("granted")) {
+                    mic.stop("inactive");
+                    return "{\"state\":\"" + grant + "\"}";
+                }
+                return action.equals("micOffer") ? mic.offer() : mic.result();
+            }
             if (action.startsWith("gps")) {
                 if (action.equals("gpsStop")) return gps.stop();
                 String grant = state("location");
@@ -123,7 +162,7 @@ final class JudasAccess {
                 return action.equals("gpsStart") ? gps.start("estimates".equals(name)) : gps.read();
             }
             String status = state(name);
-            if (action.equals("permissionRequest") && foreground && pending == null &&
+            if (action.equals("permissionRequest") && foreground && pending == null && !photo.pending() &&
                     !name.equals("internet") && !name.equals("vibrate") && !preNotificationDialog(name) &&
                     (status.equals("notRequested") || status.equals("denied") || status.equals("revoked"))) {
                 ask(name);
@@ -134,6 +173,7 @@ final class JudasAccess {
                 precision = allowed(permission.ACCESS_FINE_LOCATION) ? "precise" : "approximate";
             return new JSONObject().put("state", status).put("precision", precision).toString();
         } catch (PackageManager.NameNotFoundException | JSONException | SecurityException error) {
+            if (action.startsWith("mic")) return mic.stop("unavailable");
             gps.stop();
             return "{\"state\":\"unavailable\",\"precision\":\"none\"}";
         }

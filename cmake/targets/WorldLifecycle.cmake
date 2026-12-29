@@ -26,3 +26,5 @@ judas_add_engine_test(judas_network_application_tests tests/NetworkApplicationTe
 judas_add_engine_test(judas_network_render_tests tests/NetworkRenderTests.cpp)
 judas_add_engine_test(judas_network_boundary_tests tests/NetworkBoundaryTests.cpp)
 
+# Disposable loadout and cold client for tests/test_dedicated_regions.py.
+judas_add_engine_test(judas_dedicated_region_tests tests/DedicatedRegionTests.cpp)

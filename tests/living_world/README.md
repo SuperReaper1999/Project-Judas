@@ -460,6 +460,34 @@ It compares all-detailed against scheduled in the same export with reversed
 order repeats and separate GL profile runs. The all-detailed control shares
 the decision cadence and HUD. Neither run measures Z-Night or skeletal rigs.
 
+### Long Valley (optional extended survey)
+
+Generate a separate eight-town project with 16 residents and a separate save
+identity. This uses all 16 UtilityAgents allowed in one script slot.
+Open Community.judasproj in Play or use the native player. The
+controls are unchanged. The HUD follows the three towns closest to the camera.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tests/living_world/population/prepare.py .cache/long-valley --extended
+node tests/living_world/population/check.mjs .cache/long-valley
+python3 tools/workspace_storage.py run -- python3 -B tests/living_world/population/extended.py build/native/judas .cache/long-valley/Community.judasproj .cache/long-check --graphics opengl --size 1280x720
+```
+
+The native test uses a fresh output directory. It also accepts Vulkan and
+1920x1080. It compares a scheduled tour with an all-detailed control and
+a second process loading the mid-tour save. Use a fresh directory per run.
+
+Each fixed tick checks eight rows in ID order. Two towns four districts apart
+share a slot. Each can catch up at most four ticks, so at most eight background
+pair steps and two handoffs run per tick. The other six towns can take one
+detailed step each, giving an absolute combined bound of 14 during mode
+changes. At 0.5 m per tick the camera can move 1.5 m during the three ticks
+between checks, keeping the 30 m entry threshold outside the 25 m visibility
+margin. Parked clocks must match the last slot for their district on load.
+Residents keep the same six-tick decision interval and independent ledgers.
+This fixed roster still advances each town once per tick on average. It
+bounds catch-up bursts and retains the original clear-lane assumptions.
+
 ## Mill Survey (P13)
 
 Generate a fresh project in the source checkout.

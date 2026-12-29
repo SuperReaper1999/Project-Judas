@@ -33,6 +33,15 @@ bool RuntimeWorld::CanChangeOrigin(glm::dvec3 origin, std::string &error) const 
             "origin translation outside finite native precision range; use intermediate chart anchors";
         return false;
     }
+    if (m_settings.rectAreaLight) {
+        auto shifted = *m_settings.rectAreaLight;
+        shifted.centre = glm::vec3(glm::dvec3(shifted.centre) - delta);
+        JudasRender::RectFrame frame;
+        if (!JudasRender::PrepareRectAreaLight(shifted, frame)) {
+            error = "rectangular light outside local chart after origin shift";
+            return false;
+        }
+    }
     // Only registered immutable construction can sleep in place. Derive
     // membership again at commit. A body may have appeared since request.
     std::set<EntityId> construction, outside;
@@ -347,6 +356,15 @@ bool RuntimeWorld::CommitOrigin() {
     if (m_sceneControl && m_assets)
         if (auto *stream = m_sceneControl->StreamingIfLoaded())
             stream->ShiftOrigin(delta);
+    if (m_settings.diffuseProbe) {
+        shift(m_settings.diffuseProbe->centre);
+        if (!m_settings.diffuseProbe->Valid()) m_settings.diffuseProbe.reset();
+        m_hierarchy.Settings().diffuseProbe = m_settings.diffuseProbe;
+    }
+    if (m_settings.rectAreaLight) {
+        shift(m_settings.rectAreaLight->centre);
+        m_hierarchy.Settings().rectAreaLight = m_settings.rectAreaLight;
+    }
     m_settings.worldOrigin = target;
     m_hierarchy.Settings().worldOrigin = target;
     ++m_originRevision;

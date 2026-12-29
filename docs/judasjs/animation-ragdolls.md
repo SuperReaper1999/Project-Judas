@@ -371,7 +371,7 @@ if (status === "ready") {
 | Result | Meaning |
 | --- | --- |
 | `inactive` / `pending` | Missing full articulation or motor, or an authority change is queued. |
-| `blocked` | The normal return capsule or its path is obstructed. |
+| `blocked` | The return capsule, its path or the upward adjustment to the motor's skin distance is obstructed. |
 | `no-gravity` / `misaligned` | No usable gravity at the candidate or its local +Y is not aligned with gravity-up. Use the actor's selected field or override. |
 | `unsupported` / `steep` | No eligible surface within the motor support distance or the surface fails its slope test. |
 | `ready` | Clearance and prospective support pass at query time. |

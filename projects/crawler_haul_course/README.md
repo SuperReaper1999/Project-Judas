@@ -32,3 +32,32 @@ python3 scripts/prealpha_validate.py --build-dir /path/to/build \
 ```
 
 For a standalone game, run `judas_export --native projects/crawler_haul_course/Crawler_Haul_Course.judasproj /tmp/haul-export`.
+
+### Opt-in rough yard check
+
+From the repository root, generate a separate project in a fresh directory and run the
+loaded keyboard route with the native test binary. Open the generated project to drive it.
+
+```sh
+work=$(mktemp -d)
+python3 projects/crawler_haul_course/rough_yard.py "$work/yard"
+build/judas_construction_crawler_tests "$work/yard/Rough.judasproj" "$work/slots" --rough
+```
+
+This fixture represents a secured 200 kg gravel bag as fixed added mass on the
+850 kg box chassis. The skip, bag and straps are visual. The box still defines
+the mass distribution, with no separate cargo motion, raised centre of mass,
+restraint simulation or load rating. The stock controls request 2.3 m/s straight
+ahead. The original start bars and grade remain in place. Five staggered slabs
+rise 6.5–8 cm above the deck or pad, followed by a full-width 5.5 cm crossbar.
+
+The gate measures loaded contact points on each new surface, static weight,
+roll, lane drift and braking. It pulls onto the level apron before reversing
+using both independent levers. Loaded stationary pivots are **unsupported**.
+The gate checks that opposite motor torques are applied and records the
+resulting stall in both control modes. The original empty haul test still
+requires successful turns in both directions. The loaded test reloads at the
+first loaded contact on the right pad slab and during the independent pivot request.
+A powered free-fall control checks for false support and traction. This is one
+specific load and path on discrete contacts. Other loads, speeds, obstacles
+and arbitrary gaps remain unqualified.

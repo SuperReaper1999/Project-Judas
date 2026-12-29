@@ -27,7 +27,8 @@ maximum estimated object-space LOD error, texture semantic (0 sRGB color,
 1 RGBA). Settings are validated, not silently repaired. Byte determinism is tested for
 the same cooker build/settings/input; cross-architecture byte identity is not promised. The C++ cook settings
 also expose reduction ratio and projected error tolerance. Animated meshes are
-explicitly rejected by the rigid LOD cooker; keep their normal imported assets.
+explicitly rejected by the rigid LOD cooker. For skinned glTF or GLB assets,
+use [authored skinned LODs](MODEL_IMPORT.md#authored-skinned-lods) in the normal import recipe.
 
 `.judascook` recipes record relative source/dependency paths, SHA-256 hashes,
 settings and the output hash. Publication rechecks source dependencies. Stale
@@ -60,6 +61,37 @@ This is whole-texture residency, not virtual texturing or per-mip streaming.
 BC compression is lossy and unsuitable for every image: inspect UI, text,
 transparent edges, masks and normal maps; use RGBA where needed. No BC5, ASTC or
 ETC2 cooker is included. Mobile-specific compression optimization is deferred.
+
+### Choosing a smaller cooked color chain
+
+Set `JUDAS_COOKED_COLOUR_MAX_EDGE=512` before starting the desktop player or
+editor to limit the longest edge of cooked base color and emissive maps referenced
+by PBR and unlit `.judasmat` files. The host accepts decimal values from 0 to
+4096. Zero or unset keeps full resolution. Invalid input logs a warning and
+keeps full resolution. The SDK equivalent is
+`host.Resources().SetCookedColourMaxEdge(512)` on the owner thread.
+
+Each new material request snapshots the limit. Cache hits and pending loads
+keep their original resolution. Change the limit before loading a project or
+let unreferenced materials evict and reload. At a safe point after releasing
+all users, SDK callers can release the material and request it again. Reacquire
+the handle after publication. Standalone texture requests, instance texture
+overrides, raw PNG/JPEG files, legacy materials, embedded mesh images and
+linear maps including height keep their normal behavior.
+
+The worker reads, validates and decodes the whole file, then retains the finest
+level that fits and every smaller level. For example, 127×65 capped at 32
+starts at 31×16. The renderer uploads this suffix from level zero through 1×1
+using the existing sRGB path. BC fallback expands only the retained levels.
+The ledger charges texture payload in the chosen upload format per material
+binding, so shared images can be counted more than once. Vulkan may defer
+image creation until first use. The cap does not bound file IO, peak decode
+memory, driver allocation size or total scene memory. Inspect alpha masks and
+fine patterns before choosing a limit.
+
+Run `JUDAS_COOKED_COLOUR_MAX_EDGE=32 build/judas_asset_pipeline_tests <fresh-root> --colour-720`
+for the SDK render and release checks. Use `--colour-1080` for 1920×1080 and
+set `JUDAS_GRAPHICS=vulkan` for a Vulkan-enabled build.
 
 ## Geometry: `.judasmesh`
 

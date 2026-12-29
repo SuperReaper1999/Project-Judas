@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline-after-SDK-setup native Judas APK builder. Compiles JudasJS for every ABI.
+"""Offline-after-SDK-setup native Judas Android builder (APK or unsigned AAB). Compiles JudasJS for every ABI.
 Uses the ordinary validated M38 content export and the Android-only CMake target.
 Signing credentials stay outside source control. Default signing is DEVELOPMENT ONLY.
 """
@@ -204,7 +204,10 @@ def parse_args(argv=None):
     p.add_argument('--channel',choices=['Alpha','Beta','Experimental','Stable','Local'],default='Experimental',help='Engine build channel, independent of Android app version/signing')
     p.add_argument('--engine-version',help='Override checked-in engine version; does not change the game save/content identity')
     p.add_argument('--native-js',action='store_true',default=True,help='Compatibility flag. JudasJS is always compiled to C++.')
-    p.add_argument('--abis',default='arm64-v8a,x86_64')
+    p.add_argument('--format', choices=['apk', 'aab'], default='apk',
+                   help='Default signed APK, or unsigned arm64 development AAB')
+    p.add_argument('--bundletool', type=Path, help='Local bundletool-all JAR for --format aab')
+    p.add_argument('--abis', help='APK defaults to arm64-v8a,x86_64. AAB requires arm64-v8a')
     p.add_argument('--orientation', choices=['any','landscape','portrait','sensorLandscape','sensorPortrait'], default='any', help='Android activity orientation; any preserves device rotation. Android may override restrictions in large-screen or multi-window modes.')
     p.add_argument('--shadows',choices=['off','on'],default='off',help='Mobile graphics profile; physics is unchanged')
     p.add_argument('--benchmark',action='store_true',help='Enable developer-only normal-application performance logging')
@@ -221,8 +224,26 @@ def parse_args(argv=None):
     p.add_argument('--desktop-runtime',type=Path,default=ROOT/'build/judas')
     p.add_argument('--keystore',type=Path)
     p.add_argument('--key-alias')
-    p.add_argument('--password-env',default='JUDAS_SIGNING_PASSWORD')
+    p.add_argument('--password-env')
     a=p.parse_args(argv)
+    if a.format == 'aab':
+        if a.preset != 'development' or any(x is not None for x in (a.keystore, a.key_alias, a.password_env)):
+            p.error('AAB export is unsigned development only. Omit signing options and --preset release')
+        if a.abis not in (None, 'arm64-v8a'):
+            p.error('AAB export supports only arm64-v8a')
+        a.abis = 'arm64-v8a'
+        if not a.bundletool or not a.bundletool.is_file():
+            p.error('AAB export requires --bundletool /path/to/bundletool-all.jar')
+        if os.path.lexists(a.output):
+            p.error('Choose a new .aab output path')
+        if a.output.resolve().is_relative_to(a.project.resolve().parent):
+            p.error('Choose an AAB output outside the project')
+    elif a.bundletool is not None:
+        p.error('--bundletool requires --format aab')
+    elif a.abis is None:
+        a.abis = 'arm64-v8a,x86_64'
+    if a.format == 'apk' and a.password_env is None:
+        a.password_env = 'JUDAS_SIGNING_PASSWORD'
     if a.benchmark and (a.preset=='release' or a.keystore):
         p.error('Benchmark mode requires a debuggable development APK without a private keystore')
     if not 2<=a.benchmark_seconds<=120:p.error('benchmark-seconds must be 2..120')
@@ -238,7 +259,7 @@ def parse_args(argv=None):
     a.name=a.name or a.project.stem.replace('_',' ').title()
     a.version_code=a.version_code if a.version_code is not None else 1
     a.version_name=a.version_name or 'development'
-    a.key_alias=a.key_alias or 'judas-development'
+    if a.format == 'apk':a.key_alias=a.key_alias or 'judas-development'
     a.cache=a.cache or ROOT/'.cache/android'/a.channel
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+',a.id):p.error('Invalid Android application ID')
     if not 1<=a.version_code<=2100000000:p.error('version-code must be 1..2100000000')
@@ -246,8 +267,9 @@ def parse_args(argv=None):
     abis=a.abis.split(',')
     if not abis or len(set(abis))!=len(abis) or any(x not in ('arm64-v8a','x86_64') for x in abis):p.error('Use unique arm64-v8a and/or x86_64 ABIs')
     if not 1<=a.jobs<=32:p.error('jobs must be 1..32')
-    if a.output.suffix.lower()!='.apk':p.error('Android output must end in .apk')
-    if any(path.is_symlink() or (path.exists() and not path.is_file()) for path in (a.output,a.output.with_suffix('.build.json'),a.output.with_suffix('.sha256'))):p.error('APK outputs/receipts must be ordinary files, not symlinks or directories')
+    if a.output.suffix.lower() != '.' + a.format:
+        p.error('Android output must end in .' + a.format)
+    if a.format == 'apk' and any(path.is_symlink() or (path.exists() and not path.is_file()) for path in (a.output,a.output.with_suffix('.build.json'),a.output.with_suffix('.sha256'))):p.error('APK outputs/receipts must be ordinary files, not symlinks or directories')
     if a.keystore:
         if not a.keystore.is_file():p.error('Signing keystore does not exist')
         if not os.environ.get(a.password_env):p.error('Signing password environment variable is missing')
@@ -281,6 +303,14 @@ def prepare_native_scripts(a, cache, package):
 def build_apk(a,p,jdk,jdk_version,sdk,cache):
     with tempfile.TemporaryDirectory(prefix='snapshot-',dir=cache) as folder:
         _build_apk(a,p,jdk,jdk_version,sdk,cache,Path(folder)/'content')
+
+
+def check_system_stubs(verified, ndk):
+    for name,binary in verified['native'].items():
+        abi=name.split('/')[1];triple='aarch64-linux-android' if abi=='arm64-v8a' else 'x86_64-linux-android'
+        for library in set(binary['needed']) & ANDROID_SYSTEM_LIBRARIES:
+            stub=ndk/f'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/{triple}/26/{library}'
+            if not stub.is_file():raise ValueError(f'Android system dependency has no API-26 NDK stub: {stub}')
 
 
 def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
@@ -384,6 +414,19 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
         native_manifest=stage/'judas-native.json'
         native_manifest.write_text(json.dumps({'schema':1,'files':shipped_native},sort_keys=True,separators=(',',':')))
         zip_file(z,native_manifest,'assets/judas-native.json')
+    if a.format == 'aab':
+        # This private intermediate is built under the cache lock from the same
+        # staged project. Finish before creating, opening or using signing keys.
+        from build_android_bundle import assemble_verified
+        verified = verify_apk(unsigned, expected_identities=build_identities)
+        check_system_stubs(verified, ndk)
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        report = assemble_verified(unsigned, a.output, tools, a.bundletool, verified)
+        report.update(generatedUnitSha256=unit_hash, linkMapSha256=link_hashes,
+                      engine=build_identities, desktopTools=desktop_info, preset=a.preset)
+        print(json.dumps(report, sort_keys=True))
+        print(f'Unsigned development AAB: {a.output}\nSHA256: {report["sha256"]}')
+        return
     aligned=stage/'aligned.apk'
     run([tools/'zipalign','-P','16','-f','4',unsigned,aligned])
     keystore=a.keystore
@@ -402,11 +445,7 @@ def _build_apk(a,p,jdk,jdk_version,sdk,cache,package):
     permissions_dump=run([tools/'aapt2','dump','permissions',signed],stdout=subprocess.PIPE,text=True).stdout
     installed_permissions=check_apk_permissions(permissions_dump,declared)
     verified=verify_apk(signed,expected_identities=build_identities)
-    for name,binary in verified['native'].items():
-        abi=name.split('/')[1];triple='aarch64-linux-android' if abi=='arm64-v8a' else 'x86_64-linux-android'
-        for library in set(binary['needed']) & ANDROID_SYSTEM_LIBRARIES:
-            stub=ndk/f'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/{triple}/26/{library}'
-            if not stub.is_file():raise ValueError(f'Android system dependency has no API-26 NDK stub: {stub}')
+    check_system_stubs(verified, ndk)
     report={'schema':1,'kind':'judas-android-apk','application':{'id':a.id,'name':a.name,'versionCode':a.version_code,'versionName':a.version_name},'preset':a.preset,'engine':build_identities,'desktopTools':desktop_info,'abis':abis,'targetSdk':36,'minSdk':26,'ndk':NDK,'buildTools':BUILD_TOOLS,'jdk':jdk_version,'developmentSigning':a.keystore is None,'shadows':a.shadows,'orientation':a.orientation,'contentFiles':len(records),'contentBytes':sum(r['bytes'] for r in records),'native':{abi:{str(f.relative_to(b)):digest(f) for f in [b/'libmain.so',b/'_deps/judas_sdl-build/libSDL2.so']} for abi,b in native.items()},'shippedNative':verified['shippedNative']}
     report.update(scripting='native',generatedUnitSha256=unit_hash,linkMapSha256=link_hashes,
                   permissions=installed_permissions)

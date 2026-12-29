@@ -157,6 +157,11 @@ MaterialSlot ResolveRenderMaterial(const SceneRenderComponent& render,unsigned s
  return result;
 }
 bool ValidateAppearance(const SceneSettings& s,std::string& error){
+ JudasRender::RectFrame frame;
+ if (s.rectAreaLight && !JudasRender::PrepareRectAreaLight(*s.rectAreaLight, frame)) {
+     error = "Invalid rectangular light: use independent axes, positive dimensions and nonnegative radiance within bounds";
+     return false;
+ }
  bool ok=Range(s.sunIntensity,0.f,10000.f)&&Range(s.exposure,.000001f,10000.f)&&Range(s.environmentIntensity,0.f,10000.f);
  for(int i=0;i<3;++i)ok&=Range(s.backgroundColor[i],0.f,10000.f)&&Range(s.sunColor[i],0.f,10000.f)&&Range(s.ambientColor[i],0.f,10000.f)&&std::isfinite(s.sunDirection[i]);
  float length=glm::dot(s.sunDirection,s.sunDirection);ok&=std::isfinite(length)&&length>1e-12f;

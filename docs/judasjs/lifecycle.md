@@ -110,6 +110,46 @@ All callbacks are optional and synchronous. Return normally; do not return a
 Promise. Call an async helper and handle its result inside the callback
 when needed. Top-level await is unsupported.
 
+### Dispatching async work during startup
+
+A module can serve multiple slots. Its dependencies evaluate synchronously
+before construction, including on a fresh load. Put per-slot initialization
+in `start` and rebuild temporary fields in `restore`. The native JudasJS
+global `queueAsyncTask` schedules an async helper for the current microtask
+checkpoint and returns `undefined`.
+
+```js
+export default class {
+  constructor() { this.state = {score: 0}; }
+  start() {
+    queueAsyncTask(async () => {
+      this.state.score = await Promise.resolve(10);
+      this.label = String(this.state.score);
+    });
+  }
+  restore() {
+    queueAsyncTask(async () => {
+      this.label = String(await this.state.score);
+    });
+  }
+}
+```
+
+Pass a direct async function. Ordinary functions (even ones returning a
+promise), bound functions, proxies and async generators throw a synchronous
+`TypeError`. The task receives no arguments and no receiver. Use an arrow
+to capture the instance. Tasks and ordinary microtasks share FIFO order
+and the same budget. Once the queue drains, the engine checks task promises
+in dispatch order. The first rejection or still-pending result faults the
+slot as a microtask error. Handle recoverable errors inside the task.
+
+Await all work that must finish here. The check covers only the returned
+promise. It cannot roll back writes, cancel outstanding operations or
+prevent a separately retained promise from settling later. Avoid passing
+pending work between slots. Use normal async helpers with explicit rejection
+handling for work that spans callbacks. Only plain saved state survives
+a world load.
+
 ### Microtasks within a callback
 
 `queueMicrotask(fn)` and Promise reactions run in FIFO order after the

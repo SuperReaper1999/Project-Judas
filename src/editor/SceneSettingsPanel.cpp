@@ -1,3 +1,4 @@
+#include "DiffuseBakePanel.h"
 #include "ComponentEditors.h"
 #include "EditorPanelWidgets.h"
 #include "EditorPanels.h"
@@ -50,7 +51,31 @@ void DrawSceneSettingsPanel(EditorDocument &doc, EditorPanelState &state) {
     DragScalar(doc, "Sun intensity", s.sunIntensity, .05f, 0, 10000);
     ColorEdit(doc, "Sun color", s.sunColor);
     ColorEdit(doc, "Ambient", s.ambientColor);
+    if (ImGui::CollapsingHeader("Rectangular light (PBR)")) {
+        ImGui::TextWrapped("One-sided direct illumination only. No shadows or indirect light.");
+        if (ImGui::Button(s.rectAreaLight ? "Remove rectangular light" : "Add rectangular light")) {
+            doc.BeginEdit();
+            if (s.rectAreaLight) {
+                s.rectAreaLight.reset();
+            } else {
+                auto& light = s.rectAreaLight.emplace();
+                light.centre = {0, 3, 0};
+                light.direction = {0, -1, 0};
+            }
+            doc.CommitEdit();
+        }
+        if (s.rectAreaLight) {
+            auto& light = *s.rectAreaLight;
+            ImGui::TextWrapped("Direction faces the receiver. Use a nonparallel width axis to set roll.");
+            DragVec3(doc, "Panel centre (m)", light.centre);
+            DragVec3(doc, "Panel direction", light.direction, .01f);
+            DragVec3(doc, "Panel width axis", light.widthAxis, .01f);
+            DragVec2(doc, "Width / height (m)", light.size, .02f, .001f, 100000.f);
+            DragVec3(doc, "Radiance (linear RGB)", light.radiance, .01f);
+        }
+    }
     Checkbox(doc, "Linear HDR world rendering", s.linearRendering);
+    DrawDiffuseBakePanel(doc,state);
     DragScalar(doc, "Manual exposure", s.exposure, .01f, .001f, 10000);
     std::vector<std::string> names, ids;
     if (state.assets)
@@ -63,22 +88,27 @@ void DrawSceneSettingsPanel(EditorDocument &doc, EditorPanelState &state) {
     DragScalar(doc, "Environment intensity", s.environmentIntensity, .01f, 0, 10000);
     Checkbox(doc, "Environment background", s.environmentBackground);
     if (ImGui::CollapsingHeader("Local reflections (PBR)")) {
-        ImGui::TextWrapped("Choose one baked room environment. Leave empty for ordinary scene lighting.");
-        LabelledCombo(doc, "Room probe", s.roomProbeAsset, names, ids, true);
+        ImGui::TextWrapped("Overlap two boxes by their edge blend distance to crossfade. Empty slots leave scene lighting unchanged.");
         if (names.empty())
             ImGui::TextWrapped("Bake a room panorama into a .judasenv asset first.");
-        if (!s.roomProbeAsset.empty()) {
+        auto editRoom = [&](const char* label, SceneRoomProbe& room) {
+            LabelledCombo(doc, label, room.roomProbeAsset, names, ids, true);
+            if (room.roomProbeAsset.empty()) return;
             ImGui::TextWrapped("World axes. Place the centre at the panorama capture point.");
-            DragVec3(doc, "Room centre (m)", s.roomCentre, .05f);
-            DragScalar(doc, "Half width X (m)", s.roomHalfSize.x, .05f, .01f, 10000);
-            DragScalar(doc, "Half height Y (m)", s.roomHalfSize.y, .05f, .01f, 10000);
-            DragScalar(doc, "Half depth Z (m)", s.roomHalfSize.z, .05f, .01f, 10000);
-            DragScalar(doc, "Edge blend (m)", s.roomBlend, .01f, 0, 10000);
-            DragScalar(doc, "Reflection intensity", s.roomIntensity, .01f, 0, 10000);
+            DragVec3(doc, "Room centre (m)", room.roomCentre, .05f);
+            DragScalar(doc, "Half width X (m)", room.roomHalfSize.x, .05f, .01f, 10000);
+            DragScalar(doc, "Half height Y (m)", room.roomHalfSize.y, .05f, .01f, 10000);
+            DragScalar(doc, "Half depth Z (m)", room.roomHalfSize.z, .05f, .01f, 10000);
+            DragScalar(doc, "Edge blend (m)", room.roomBlend, .01f, 0, 10000);
+            DragScalar(doc, "Reflection intensity", room.roomIntensity, .01f, 0, 10000);
             ImGui::TextWrapped("Place a box face across the doorway. Blend fades inside every face. Zero gives a hard edge.");
-            if (s.roomBlend >= std::min({s.roomHalfSize.x,s.roomHalfSize.y,s.roomHalfSize.z}))
+            if (room.roomBlend >= std::min({room.roomHalfSize.x,room.roomHalfSize.y,room.roomHalfSize.z}))
                 ImGui::TextWrapped("Blend reaches the centre. Reduce it for a full-strength interior.");
-        }
+        };
+        editRoom("Room probe", s);
+        ImGui::PushID("second-room");
+        editRoom("Second room probe", s.secondRoom);
+        ImGui::PopID();
     }
     ColorEdit(doc, "Background colour (linear in HDR)", s.backgroundColor);
     auto angles = glm::degrees(glm::eulerAngles(s.environmentRotation));

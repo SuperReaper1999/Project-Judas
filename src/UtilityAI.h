@@ -1,7 +1,14 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
+
+// Editor observation only. A restore starts a new observation lifetime.
+// Counts successful agent ticks, independent of world frames and elapsed time.
+struct UtilityDecisionStamp {
+    std::uint64_t lifetime = 0, tick = 0, evaluationTick = 0;
+};
 
 // Optional, deterministic utility decisions. This class owns no world entities,
 // script callbacks, navigation or movement. The caller supplies observations and
@@ -26,8 +33,10 @@ public:
     std::string SnapshotDefinition() const;
     void Restore(const std::string& snapshotJson);
     std::string Inspect() const;
+    UtilityDecisionStamp DecisionStamp() const { return stamp; }
 
 private:
+    UtilityDecisionStamp stamp;
     struct Impl;
     std::unique_ptr<Impl> m;
 };

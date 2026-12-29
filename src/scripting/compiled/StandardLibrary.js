@@ -625,6 +625,13 @@ define(Promise.prototype,tag,{value:'Promise',configurable:true});
 // Lowered async functions use the same native suspension frames as generators.
 // Start immediately. Only a continuation following await enters the queue.
 const promiseThen=Promise.prototype.then;
+// Private checkpoint check. Read the native record without invoking a
+// user-supplied then, species constructor or Promise prototype method.
+export function checkAsyncTask(promise) {
+    const record=__promiseState(promise);
+    if (!record||!record.status) throw new TypeError('queueAsyncTask did not settle at checkpoint');
+    if (record.status===2) throw record.value;
+}
 export function rejectAsync(reason) {
     return new Promise((resolve,reject)=>reject(reason));
 }

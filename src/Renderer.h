@@ -1,5 +1,7 @@
 #include <array>
 #pragma once
+#include "DiffuseProbe.h"
+#include <optional>
 #include "Classification.h"
 
 #include <utility>
@@ -10,6 +12,7 @@
 
 #include "TextLayout.h"
 #include "Light.h"
+#include "lighting/RectAreaLight.h"
 #include "RenderLightGrid.h"
 #include "MeshData.h"
 #include "DebugDraw.h"
@@ -119,9 +122,13 @@ public:
     // Called at the existing scene loading barrier for resident mesh/material pairs.
     void PrepareMeshRelief(MeshHandle,const std::vector<MaterialBinding>&);
     void SetMaterialBindings(const std::vector<MaterialBinding>& slots){m_materialBindings=slots;}
-    void SetRoomProbe(EnvironmentHandle map,glm::vec3 centre,glm::vec3 halfSize,float blend,float intensity){
-        m_roomMap=map; m_roomCentre=centre; m_roomHalfSize=halfSize;
-        m_roomBlend=blend; m_roomIntensity=intensity;
+    void SetDiffuseProbe(const std::optional<DiffuseProbe>& probe){
+        if(probe && probe->Valid()) m_diffuseProbe=probe;
+        else m_diffuseProbe.reset();
+    }
+    void SetRoomProbe(EnvironmentHandle map, glm::vec3 centre, glm::vec3 halfSize,
+                      float blend, float intensity, unsigned slot=0) {
+        if(slot < m_rooms.size()) m_rooms[slot] = {map, centre, halfSize, blend, intensity};
     }
     void SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour={.08f,.09f,.11f});
     void FlushMaterialBlends();
@@ -203,6 +210,10 @@ public:
     // camera already does.
     void SetLighting(const glm::vec3& direction, const glm::vec3& lightColor,
                       const glm::vec3& ambientColor);
+
+    // One persistent, unshadowed PBR emitter per renderer. Publish before drawing
+    // each view. Null clears it. Invalid data clears it and returns false.
+    bool SetRectAreaLight(const RectAreaLight* light);
 
     // Rebuild the active camera's bounded screen tile lists. Call after its
     // SetCamera and target/viewport selection. See RenderLightGrid limits and
@@ -653,9 +664,13 @@ private:
     void ResolveLinearPass(bool sceneLinear=false);
     void ShutdownAppearance();
     bool m_linearRendering=false,m_linearPass=false,m_environmentBackground=false;
-    EnvironmentHandle m_roomMap;
-    glm::vec3 m_roomCentre{},m_roomHalfSize{1};
-    float m_roomBlend=0,m_roomIntensity=1;
+    std::optional<DiffuseProbe> m_diffuseProbe;
+    struct RoomBinding {
+        EnvironmentHandle map{};
+        glm::vec3 centre{}, halfSize{1};
+        float blend=0, intensity=1;
+    };
+    std::array<RoomBinding,2> m_rooms{};
     float m_exposure=1,m_environmentIntensity=1;glm::quat m_environmentRotation{1,0,0,0};EnvironmentHandle m_environment;
     struct LinearTarget {GLuint fbo=0,color=0,depth=0;int width=0,height=0;};
     std::vector<LinearTarget> m_linearTargets;

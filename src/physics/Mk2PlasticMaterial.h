@@ -16,7 +16,18 @@ struct Mk2PlasticMaterial {
     double initialApproach=12.;
     double minimumApproach=2.;
     double maximumApproach=36.;
+    bool slowArrival=false;
     static constexpr double clearance=.00010;
+
+    // Soft buffer on the experimental parcel cart. Keep the cooked depths
+    // and the normal densification, stroke and clearance checks.
+    void UseParkingBuffer() {
+        slowArrival=true;
+        yieldLoad={32000.,32000.};
+        minimumApproach=1.;
+        initialApproach=2.;
+        maximumApproach=5.;
+    }
 
     bool Valid() const {
         for (unsigned i=0;i<restHalfDepth.size();++i)

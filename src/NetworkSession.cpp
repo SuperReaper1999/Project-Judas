@@ -2,6 +2,8 @@
 #include "NetworkSession.h"
 #include "RuntimeWorld.h"
 #include "SceneSession.h"
+#include "WorldStreaming.h"
+#include "modding/ModRuntime.h"
 #include "ResourceManager.h"
 #include "SaveService.h"
 #include "CharacterMotor.h"
@@ -132,6 +134,8 @@ struct NetworkSession::Impl {
  bool starting=false;
  struct Identity{std::string value,error;};std::shared_ptr<Identity> identity;JobHandle identityJob;
  Baseline received;
+ bool admissionHeld=false;
+ uint64_t admissionRefusals=0;
  struct Remote{Baseline sent;double poseCredit=49152,wireCredit=122880,refill=0;size_t cursor=0;Peer peer;uint32_t socket=0;std::string secret;double absent=0,lastInput=-1;uint64_t sequence=0;std::map<std::string,float> input;glm::dvec3 interest{0};double radius=1e12;};
  std::set<uint32_t> rejectedSockets;
  std::map<std::string,Remote> peers;std::map<uint32_t,std::string> sockets;std::map<uint32_t,double> pending;
@@ -179,10 +183,29 @@ struct NetworkSession::Impl {
  uint64_t snapshots=0,rejected=0;std::set<EntityId> published;
  explicit Impl(RuntimeWorld& w):world(w){}
  void Gate(bool value){if(auto c=world.SceneControl())c->networkActive=value;}
+ // Region handles are local to one residency history. Only a persistent
+ // authored ID has the same meaning on both sides of a composed session.
+ bool ReplicaRoot(EntityId id)const{
+  auto c=world.SceneControl();
+  if(!c)return false;
+  if(!c->ComposedProject())return true;
+  auto* stream=c->StreamingIfLoaded();
+  return stream&&id<kRuntimeEntityIdBase&&stream->Owner(id)=="root";
+ }
  bool ValidOptions(const Options& o,bool host,std::string& e){
   if(o.address.empty()||o.address.size()>15||o.port>65535||(!host&&!o.port)||o.maxPeers<1||o.maxPeers>24||o.snapshotHz<1||o.snapshotHz>30||o.name.size()>64||o.controls.size()>32){e="Invalid network options (IPv4, port, 1..24 peers, 1..30 Hz, 32 controls)";return false;}
   std::set<std::string> controls;for(auto& name:o.controls)if(name.empty()||name.size()>64||!controls.insert(name).second){e="Control names must be distinct nonempty strings up to 64 bytes";return false;}
-  auto c=world.SceneControl();auto* r=world.Resources();if(!c||c->ComposedProject()||c->ProjectConfig().ModSession()||!r||!r->Assets()||!r->Jobs()){e="Networking requires a modern, single-scene, unmodded project with resources/jobs";return false;}
+  auto c=world.SceneControl();auto* r=world.Resources();
+  if(!c||!r||!r->Assets()||!r->Jobs()){e="Networking requires a project with resources/jobs";return false;}
+  const auto mods=c->ProjectConfig().ModSession();
+  if(c->ComposedProject()){
+   if(o.address!="127.0.0.1"||(host&&!launch.dedicated)){
+    e="Composed sessions require dedicated loopback hosting and loopback clients";return false;
+   }
+   if(mods)for(const auto& selection:mods->snapshot.resolution.ordered)
+    if(selection.package->manifest.executable){e="Composed networking requires data-only mods";return false;}
+   if(!c->Streaming(world,e))return false;
+  }else if(mods){e="Single-scene networking requires an unmodded project";return false;}
   if(host)for(auto& name:o.controls){auto* entry=c->ProjectConfig().Settings().input.Find(name);if(!entry||entry->vector){e="Network controls must name project scalar actions/axes";return false;}}
   if(world.Scripts()&&world.Scripts()->HasReloaded()){e="Stop and Play after script reload before opening a content-checked session";return false;}
   if(c->OperationInProgress()){e="Wait for pending scene/save operations before opening a session";return false;}return true;
@@ -201,6 +224,12 @@ struct NetworkSession::Impl {
  bool InputValue(const Json& j,std::map<std::string,float>& out){if(!j.is_object()||j.size()>32)return false;for(auto it=j.begin();it!=j.end();++it){if(std::find(options.controls.begin(),options.controls.end(),it.key())==options.controls.end()||!it.value().is_number())return false;double v=it.value().get<double>();auto* entry=world.SceneControl()->ProjectConfig().Settings().input.Find(it.key());if(!std::isfinite(v)||v< -1||v>1||!entry||entry->vector||(!entry->axis&&v!=0&&v!=1))return false;out[it.key()]=float(v);}return true;}
  void Welcome(uint32_t socket,const Json& j){
   std::string hash,name,secret;if(!Text(j,"content",hash,64)||hash!=content||!Text(j,"name",name,64)||!Text(j,"token",secret,160)||j.value("version",0)!=2){Reject(socket,"Protocol/content mismatch or invalid hello");return;}
+  // Check before consuming a reservation or allocating a new player.
+  if(admissionHeld){
+   ++admissionRefusals;
+   Reject(socket,"Admission closed");
+   return;
+  }
   Remote* remote=nullptr;for(auto& pair:peers)if(!secret.empty()&&pair.second.secret==secret&&!pair.second.peer.connected&&now-pair.second.absent<15)remote=&pair.second;
   if(!remote){if(peers.size()>=options.maxPeers){Reject(socket,"Session peer/reservation capacity reached");return;}Remote r;r.peer.id=std::to_string(nextPeer++);r.peer.name=name;r.secret=Token();std::string e;auto* player=world.Players().CreateSessionPlayer(name,world.SceneControl()->ProjectConfig().Settings().input,e);if(!player){Reject(socket,e);return;}r.peer.player=player->id;remote=&peers.emplace(r.peer.id,std::move(r)).first->second;}
   remote->sent.clear();remote->poseCredit=49152;remote->wireCredit=122880;remote->refill=simulation;
@@ -255,6 +284,9 @@ struct NetworkSession::Impl {
    try{e.entity=std::stoull(entity);}catch(...){Reject(1,"Invalid entity key");return;}
    if(!wireIds.insert(e.entity).second){Reject(1,"Duplicate replicated root");return;}
    const bool runtime=e.entity>=kRuntimeEntityIdBase;
+   if(!ReplicaRoot(e.entity)){
+    Reject(1,"Composed snapshots require authored roots");return;
+   }
    if(runtime){
     if(!StageSpawn(row,e,incoming,pending)){Reject(1,"Invalid runtime prefab replica");return;}
    }else if(row.contains("prefab")||spawned.count(e.id)||!Supported(world.RuntimeDefinition(e.entity))){
@@ -341,11 +373,32 @@ struct NetworkSession::Impl {
     r.samples.clear(); // Present the root and joints from the same tick.
     r.articulated=true;
    }
-   Sample sample;sample.pose=world.RuntimeDefinition(pair.first)->transform;sample.absolute=world.Settings().worldOrigin+glm::dvec3(pair.second.position);sample.pose.position=pair.second.position;sample.pose.rotation=pair.second.rotation;sample.received=now;r.samples.push_back(sample);while(r.samples.size()>16)r.samples.pop_front();r.relevant=true;world.SetEntityState(pair.first,pair.second);world.SetRenderVisible(pair.first,true,r.visible);
+   // Only presentation history is disposable. Decode every ordered delta
+   // above, but keep just the final endpoint for each client timestamp.
+   constexpr double maxInterpolationGap = .25;
+   constexpr size_t maxSamples = 16;
+   auto& history = r.samples;
+   if(!history.empty() && now - history.back().received > maxInterpolationGap)
+    history.clear();
+   Sample sample;
+   sample.pose = world.RuntimeDefinition(pair.first)->transform;
+   sample.absolute = world.Settings().worldOrigin + glm::dvec3(pair.second.position);
+   sample.pose.position = pair.second.position;
+   sample.pose.rotation = pair.second.rotation;
+   sample.received = now;
+   if(!history.empty() && history.back().received == now){
+    history.back() = sample;
+   }else{
+    if(history.size() >= maxSamples) history.pop_front();
+    history.push_back(sample);
+   }
+   r.relevant=true;
+   world.SetEntityState(pair.first,pair.second);world.SetRenderVisible(pair.first,true,r.visible);
   }
   for(auto& pair:replicas)if(!pair.second.relevant){
    if(pair.second.articulated)world.RemovePoseContribution(pair.first,pair.second.live?LivePose:ReplicaPose);
    pair.second.articulated=false;
+   pair.second.samples.clear(); // Re-entry must start at the new baseline.
    world.SetRenderVisible(pair.first,true,false);
   }
   entries=std::move(next);peers=std::move(nextPeers);tick=remoteTick;lastReceive=now;++snapshots;
@@ -518,6 +571,8 @@ const std::string& NetworkSession::Mode()const{return p->mode;}
 const std::string& NetworkSession::Status()const{return p->status;}
 const std::string& NetworkSession::Error()const{return p->error;}
 const std::string& NetworkSession::PeerId()const{return p->peerId;}
+void NetworkSession::SetAdmissionHold(bool held){p->admissionHeld=p->launch.dedicated&&held;}
+uint64_t NetworkSession::AdmissionRefusals()const{return p->admissionRefusals;}
 void NetworkSession::SetLaunch(std::string mode,std::string address,unsigned port,bool dedicated){p->launch={std::move(mode),std::move(address),port,dedicated};}
 const NetworkSession::Launch& NetworkSession::LaunchOptions()const{return p->launch;}
 std::vector<NetworkSession::Peer> NetworkSession::Peers()const{std::vector<Peer> out;if(p->mode=="host")out.push_back({"host",p->options.name,true,0});for(auto& pair:p->peers)out.push_back(pair.second.peer);return out;}
@@ -526,6 +581,9 @@ std::vector<NetworkSession::Entry> NetworkSession::Entries()const{std::vector<En
 bool NetworkSession::Replicate(EntityId entity,const std::string& owner,const std::string& state,std::string& id,std::string& e){
  EntityPhysicalState initial;
  if(p->mode!="host"){e="Only a host can register authoritative replication";return false;}
+ if(!p->ReplicaRoot(entity)){
+  e="Composed replication requires an authored persistent root";return false;
+ }
  if(const auto* issue=RepresentationIssue(p->world.RuntimeDefinition(entity),p->world.SpawnedPrefab(entity)!=nullptr)){e="Cannot replicate entity "+std::to_string(entity)+": "+issue;return false;}
  if(!p->world.GetEntityState(entity,initial)){e="Replication requires an entity with physical/transform state";return false;}
  if(p->entries.size()>=64||(!p->published.count(entity)&&p->published.size()>=64)){e="Session replication limit is 64 retained roots";return false;}

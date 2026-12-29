@@ -5,6 +5,8 @@
 #include <set>
 class SceneSession;class RuntimeWorld;class ResourceManager;class InteractivePlay;
 class Project;class AssetDatabase;
+// Canonical active package requirements shared by capture and offline preflight.
+std::string ModSaveContext(const Project&);
 // Existing content identity, normalized for packaging-only settings. A package's
 // exclusion report retains hashes, never loadable assets or simulation state.
 bool ComputeSaveContentFingerprint(const Project&,const AssetDatabase&,

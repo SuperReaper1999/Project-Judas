@@ -40,10 +40,13 @@ static double Rms(const Bytes &a, const Bytes &b) {
   }
   return std::sqrt(v / a.size());
 }
+#include "CookedColourResidency.inl"
 int main(int argc, char **argv) {
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
   auto root =
       std::filesystem::absolute(argc > 1 ? argv[1] : ".cache/m93/checks");
+  if (argc == 3 && std::string(argv[2]) == "--colour-720") return CheckColourResidency(root, 720);
+  if (argc == 3 && std::string(argv[2]) == "--colour-1080") return CheckColourResidency(root, 1080);
   std::filesystem::create_directories(root / "Assets");
   std::string error;
   AssetCookSettings settings;

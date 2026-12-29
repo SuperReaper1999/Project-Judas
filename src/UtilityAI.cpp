@@ -2,6 +2,7 @@
 #include "../third_party/nlohmann/json.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -13,6 +14,11 @@
 namespace {
 using Json = nlohmann::json;
 constexpr std::size_t kMaximumCandidates = 256;
+
+UtilityDecisionStamp NewObservation() {
+    static std::atomic<std::uint64_t> next{1};
+    return {next.fetch_add(1, std::memory_order_relaxed), 0, 0};
+}
 
 void Require(bool condition, const std::string& message) {
     if (!condition) throw std::invalid_argument("Utility AI: " + message);
@@ -338,7 +344,7 @@ struct UtilityAgent::Impl {
 };
 
 UtilityAgent::UtilityAgent(const std::string& definitionJson)
-    : m(std::make_unique<Impl>(
+    : stamp(NewObservation()), m(std::make_unique<Impl>(
           std::make_shared<const Impl::Definition>(Normalize(Parse(definitionJson, 131072))))) {}
 UtilityAgent::~UtilityAgent() = default;
 std::string UtilityAgent::NormalizeDefinition(const std::string& definitionJson) {
@@ -356,7 +362,9 @@ std::string UtilityAgent::Tick(double dt, const std::string& candidatesJson) {
     if (!Due(dt)) {
         // No scorer/definition/diagnostic-tree copies on ordinary action ticks.
         m->AdvanceTime(dt);
-        return m->Inspect(false).dump();
+        auto result = m->Inspect(false).dump();
+        ++stamp.tick;
+        return result;
     }
     Impl next(*m, Impl::PendingDecision{});
     next.Tick(dt, candidates);
@@ -368,6 +376,7 @@ std::string UtilityAgent::Tick(double dt, const std::string& candidatesJson) {
     auto result = inspection.dump();
     rows.swap(next.diagnostics);
     *m = std::move(next);
+    stamp.evaluationTick = ++stamp.tick;
     return result;
 }
 void UtilityAgent::Finish(const std::string& status) {
@@ -417,4 +426,5 @@ void UtilityAgent::Restore(const std::string& snapshotJson) {
     if (!next.selected.is_null()) Require(next.cooldowns.at(next.selected.at("action").get<std::string>()) == 0, "active action cannot be cooling down");
     next.reason = "restored; observations refresh at next evaluation";
     *m = std::move(next);
+    stamp = NewObservation();
 }

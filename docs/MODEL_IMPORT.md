@@ -286,7 +286,43 @@ Moved, read-only packages use the normal writable save location. Authoring depen
 licenses/provenance remain in `third_party`; runtime notices include the archive
 JSON library. Asset rights apply to source **and** cooked derivatives.
 
-## Optional runtime cooking
+## Authored skinned LODs
+
+Import the full-detail glTF or GLB normally. Copy each lower-detail export and
+its dependencies into the project's `Sources/` tree. Add this top-level field
+to the existing `Imports/actor.judasimport` JSON, keeping its asset ID.
+
+```json
+"skinnedLods": [
+  {"source": "Sources/actor/mid.glb", "error": 0.006},
+  {"source": "Sources/actor/far.glb", "error": 0.018}
+]
+```
+
+Run `build/judas_model_import_cli --recipe /absolute/project/Imports/actor.judasimport`
+and check `--inspect` on the resulting `.judasmodel`. The reported levels include
+the base at zero error. To return to the ordinary import path, remove the field
+and reimport. Failed recipes leave the last published product in place.
+
+* Supply one to seven successively smaller triangle counts. Set strictly
+  increasing, finite positive object-space error estimates in normalized model
+  units. The renderer compares projected error to its ordinary pixel tolerance.
+  Verify the estimates in motion. Set `render.lod-multiplier 0` to force the base.
+* Export the same ordered node hierarchy, rest transforms, skin palette and
+  inverse binds. Keep all named parts and matching material keys and definitions.
+  Each part may drop influences but cannot introduce a different joint. Leave
+  `selectedParts` empty. Alternate clips and texture pixels are discarded.
+  Enable linear rendering in the scene to display imported material defaults.
+* The base provides all animation, materials and collision indices. Each lower
+  level has its own vertices, skin weights and render indices in the same product.
+  All levels are resident together. Combined limits are two million vertices
+  and six million indices, subject to the existing archive and parser budgets.
+  This workflow supplies authored geometry and does not estimate errors or
+  generate geometry. Use a player built with this support for level switching.
+
+For a generated two-material example and a relocated Linux player test, run
+`python3 tests/desktop_skinned_lods.py build /tmp/fresh-lod-test` with Pillow,
+NumPy, cbor2, a display, both graphics backends, the model CLI, player and exporter.
 
 ## Legacy material graphs and explicit dependency roles
 

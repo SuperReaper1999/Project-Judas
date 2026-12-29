@@ -4,6 +4,9 @@
  * Platform and hardware qualification are recorded separately in ALPHA_SUPPORT_MATRIX.md / WINDOWS.md.
  * Tooling only, no TS runtime. Ordinary returned objects are detached snapshots.
  */
+/** Queue a direct async function. Its promise must settle within this checkpoint. */
+declare function queueAsyncTask(task: () => Promise<unknown>): void;
+
 declare module "judas" {
   /** Optional native utility decisions; project scripts own sensing and action execution. */
   export interface UtilityConsideration {
@@ -47,7 +50,7 @@ declare module "judas" {
   }
   /** Store snapshot() explicitly in script state. No JS closures are serialized. */
   export class UtilityAgent<Context = Record<string, unknown>> {
-    constructor(definition: UtilityDefinition, handlers?: Record<string, UtilityActionHandler<Context>>, name?: string);
+    constructor(definition: UtilityDefinition, handlers?: Record<string, UtilityActionHandler<Context>>, name?: string, slotLimit?: 16 | 32);
     tick(dt: number, candidates: UtilityCandidate[] | ((context: Context) => UtilityCandidate[]), context?: Context): UtilityDecision;
     finish(status?: 'success' | 'failure' | 'cancelled', context?: Context): void;
     snapshot(): UtilitySnapshot;
@@ -1416,6 +1419,19 @@ declare module "judas" {
     /** Writes defaults for the next launch. The live session keeps its current choices. */
     resetSaved(): boolean;
   };
+  export type DocumentStart = { state: "pending" | "busy" | "inactive" | "unavailable" };
+  export type DocumentCreateStart = DocumentStart
+    | { state: "invalidArgument" | "invalidTitle" | "invalidUtf8" | "tooLarge" };
+  export type DocumentResult =
+    | { state: "written"; bytes: number }
+    | { state: "writeDenied" | "writeFailed" }
+    | { state: "ready"; text: string; bytes: number }
+    | { state: "idle" | "pending" | "cancelled" | "invalidUri" | "tooLarge" | "invalidUtf8" | "error" | "unavailable" | "inactive" };
+  export const documents: {
+    createText(text: string, title?: string): DocumentCreateStart;
+    openText(): DocumentStart;
+    take(): DocumentResult;
+  };
   export type PermissionName = "location" | "camera" | "microphone" | "notifications" | "internet" | "vibrate";
   export type AccessState = "unavailable" | "undeclared" | "notRequested" | "pending" | "granted" | "denied" | "revoked";
   export interface PermissionStatus {
@@ -1425,6 +1441,32 @@ declare module "judas" {
   export const permissions: {
     status(name: PermissionName): PermissionStatus;
     request(name: PermissionName): PermissionStatus;
+  };
+  export interface NotificationStatus {
+    readonly state: AccessState | "unsupported" | "inactive" | "blocked" | "disabled" |
+      "enabled" | "submitted" | "cancelled" | "throttled" | "invalid";
+  }
+  export const notifications: {
+    enable(): NotificationStatus;
+    status(): NotificationStatus;
+    disable(): NotificationStatus;
+    show(id: number, title: string, body: string): NotificationStatus;
+    cancel(id: number): NotificationStatus;
+  };
+  export type PhotoStatus = Exclude<AccessState, "granted"> | "inactive" | "busy";
+  export const photo: {
+    capture(): { readonly state: PhotoStatus };
+    read(): { readonly state: "idle" | "pending" | "cancelled" | "invalid" | "inactive" | "unavailable" | "revoked" }
+      | { readonly state: "ready"; readonly width: 16; readonly height: 16; readonly rgb: readonly number[] };
+  };
+  export type MicrophoneReading =
+    | { readonly state: "ready"; readonly rms: number }
+    | { readonly state: Exclude<AccessState, "granted"> | "inactive" | "confirming" |
+        "listening" | "stopped" | "expired" | "unsupported" | "error" };
+  export const microphone: {
+    offer(): MicrophoneReading;
+    read(): MicrophoneReading;
+    stop(): MicrophoneReading;
   };
   export interface GPSPosition {
     readonly latitude: number;
@@ -1476,7 +1518,12 @@ declare module "judas" {
     readonly entity: EntityId; readonly slot: string; readonly asset: string;
     readonly callback: string; readonly message: string; readonly truncated: boolean;
   }
-  export const scripts: { faults(): ScriptFault[] };
+  export const scripts: {
+    faults(): ScriptFault[];
+    /** Pure bounded data rule. Check the result type before using it. */
+    rule(expression: string, ...inputs: (number | boolean)[]): number | boolean |
+      "syntax" | "type" | "missing-input" | "limit" | "nonfinite" | "division-by-zero";
+  };
   export const saves: {
     readonly mode: "off" | "progress" | "world";
     readonly progressVersion: number;

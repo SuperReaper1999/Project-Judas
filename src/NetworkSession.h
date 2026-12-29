@@ -37,6 +37,9 @@ public:
  const std::string& PeerId()const;
  void SetLaunch(std::string mode,std::string address,unsigned port,bool dedicated);
  const Launch& LaunchOptions()const;
+ // Owner thread only. Dedicated process policy survives session recreation.
+ void SetAdmissionHold(bool held);
+ uint64_t AdmissionRefusals()const;
  std::vector<Peer> Peers()const;
  std::vector<Entry> Entries()const;
  // Owner-thread view, borrowed only until the next session mutation.

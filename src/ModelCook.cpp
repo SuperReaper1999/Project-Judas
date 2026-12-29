@@ -127,7 +127,128 @@ void RootPolicy(SkeletalAsset& a,AnimationClip& clip,const Json& settings,double
  clip.tracks.push_back(std::move(translation));clip.tracks.push_back(std::move(rotation));if(policy=="inPlace"){clip.motion.clear();clip.motionTimes.clear();}
 }
 void AddMotionRoot(Skeleton& s){Require(FindSkeletonJoint(s,"__JudasMotionRoot")<0,"source reserves normalized motion root name");int i=int(s.names.size());Require(size_t(i)<kModelNodeLimit,"model hierarchy resource bound");s.motionRoot=i;s.names.push_back("__JudasMotionRoot");s.parents.push_back(-1);s.rest.local.emplace_back();if(!s.affine.empty())s.affine.push_back(glm::mat4(1));for(int k=0;k<i;++k)if(s.parents[k]<0)s.parents[k]=i;s.order.insert(s.order.begin(),i);}
+
+// The base owns animation and materials. Require identical normalized palette
+// indices so every influence can use the same live pose without a remap.
+bool SameLodRig(const Skeleton& a, const Skeleton& b) {
+ if (a.names != b.names || a.parents != b.parents || a.motionRoot != b.motionRoot ||
+     a.affine != b.affine || a.skinNodes != b.skinNodes || a.inverseBind != b.inverseBind ||
+     a.rest.local.size() != b.rest.local.size()) return false;
+ for (size_t i = 0; i < a.rest.local.size(); ++i) {
+  const auto &x = a.rest.local[i], &y = b.rest.local[i];
+  if (x.translation != y.translation || x.scale != y.scale || x.rotation != y.rotation) return false;
+ }
+ return true;
+}
+
+// Multiple skins can coexist in one glTF palette. Identical skeletons alone
+// would still permit a part to switch to another skin in the alternate file.
+void CheckPartPalette(const MeshData& base, const MeshPrimitive& original,
+                      const MeshData& alt, const MeshPrimitive& replacement) {
+ std::vector<bool> allowed(base.skeletal->skeleton.skinNodes.size());
+ auto visit = [&](const MeshData& mesh, const MeshPrimitive& part, bool record) {
+  for (unsigned i=0; i<part.count; ++i) {
+   const auto& skin = mesh.skinVertices.at(mesh.indices.at(part.first+i));
+   auto joint = [&](unsigned index, float weight) {
+    if (weight<=0) return;
+    if (record) allowed.at(index)=true;
+    else if (!allowed.at(index)) throw std::runtime_error("skinned LOD introduces a joint on " + part.part);
+   };
+   for (int k=0; k<4; ++k) {
+    joint(skin.joints[k],skin.weights[k]);
+    joint(skin.joints1[k],skin.weights1[k]);
+   }
+  }
+ };
+ visit(base,original,true);
+ visit(alt,replacement,false);
+}
+
+void CookSkinnedLods(const fs::path& root, const Json& recipe, const Json& options,
+                     const ModelImportSettings& settings, ModelCookTask& task,
+                     MeshData& base, Json& inputs) {
+ const auto& levels = recipe.at("skinnedLods");
+ auto gltf = [](const fs::path& p) { return p.extension() == ".gltf" || p.extension() == ".glb"; };
+ Require(levels.is_array() && !levels.empty() && levels.size() <= 7, "expected 1 to 7 skinned LODs");
+ Require(base.skeletal && gltf(Relative(root,recipe.at("source"))) && !base.primitives.empty()
+         && !base.indices.empty() && base.lods.empty(), "skinned LODs require a skeletal glTF base");
+ Require(!options.contains("selectedParts") || options.at("selectedParts").empty(),
+         "skinned LODs require all parts");
+ base.lods.push_back({0,0,unsigned(base.indices.size()),base.primitives});
+ for (const auto& entry : levels) {
+  CheckCancelled(task);
+  Require(entry.is_object() && entry.size() == 2 && entry.at("error").is_number(),
+          "skinned LOD requires source and error");
+  const float error = entry.at("error");
+  Require(std::isfinite(error) && error > base.lods.back().error,
+          "skinned LOD error must be positive and strictly increasing");
+  auto name = entry.at("source").get<std::string>();
+  auto path = Relative(root,name);
+  Require(!fs::path(name).is_absolute() && gltf(path), "expected project-relative glTF LOD source");
+  inputs[name] = Hash(path);
+  MeshData alt;
+  ModelImportReport report;
+  std::string reason;
+  if (!ImportModelSource(path.string(),settings,alt,report,reason))
+   throw std::runtime_error("skinned LOD " + name + ": " + reason);
+  for (const auto& dependency : report.dependencies) {
+   auto rel = fs::weakly_canonical(dependency).lexically_relative(root);
+   Require(!rel.empty() && !rel.is_absolute() && *rel.begin() != "..", "LOD dependency outside project");
+   inputs[rel.generic_string()] = Hash(dependency);
+  }
+  Require(alt.skeletal && alt.sourceNodes == base.sourceNodes, "skinned LOD hierarchy mismatch: " + name);
+  ApplyAliases(alt,options);
+  auto rig = alt.skeletal->skeleton;
+  AddMotionRoot(rig);
+  Require(SameLodRig(base.skeletal->skeleton,rig), "skinned LOD bind or palette mismatch: " + name);
+  StableMaterials(alt,Json{{"materialKeys",base.materialKeys}});
+  Require(alt.materialKeys == base.materialKeys && alt.primitives.size() == base.primitives.size(),
+          "skinned LOD material or part count mismatch: " + name);
+  for (size_t i=0; i<base.materials.size(); ++i)
+   Require(SerializeMaterial(base.materials[i]) == SerializeMaterial(alt.materials.at(i)),
+           "skinned LOD material definition mismatch: " + name);
+  Require(alt.indices.size() < base.lods.back().count && !alt.indices.empty(),
+          "skinned LOD must reduce triangle count: " + name);
+  Require(base.vertices.size()+alt.vertices.size() <= 2000000 &&
+          base.indices.size()+base.lodIndices.size()+alt.indices.size() <= 6000000,
+          "combined skinned LOD geometry exceeds model bounds");
+  const unsigned offset = unsigned(base.vertices.size());
+  MeshLod level{error,unsigned(base.indices.size()+base.lodIndices.size()),0,{}};
+  std::map<std::string,MeshPrimitive> parts;
+  for (const auto& p : alt.primitives)
+   Require(parts.emplace(p.part,p).second,"duplicate skinned LOD part");
+  for (auto part : base.primitives) {
+   auto found = parts.find(part.part);
+   Require(found != parts.end() && found->second.material == part.material && found->second.node == part.node,
+           "skinned LOD part or material mismatch: " + part.part);
+   const auto& p = found->second;
+   Require(p.count && p.count%3 == 0 && size_t(p.first)+p.count <= alt.indices.size(),
+           "invalid skinned LOD part range");
+   CheckPartPalette(base,part,alt,p);
+   part.first = level.first + level.count;
+   part.count = p.count;
+   level.primitives.push_back(part);
+   level.count += p.count;
+   for (unsigned i=0; i<p.count; ++i) {
+    auto index = alt.indices[p.first+i];
+    if (index >= alt.vertices.size()) throw std::runtime_error("invalid skinned LOD vertex index");
+    base.lodIndices.push_back(offset+index);
+   }
+  }
+  Require(level.count == alt.indices.size(),"incomplete skinned LOD coverage");
+  base.vertices.insert(base.vertices.end(),alt.vertices.begin(),alt.vertices.end());
+  base.skinVertices.insert(base.skinVertices.end(),alt.skinVertices.begin(),alt.skinVertices.end());
+  base.vertexLocations.insert(base.vertexLocations.end(),alt.vertexLocations.begin(),alt.vertexLocations.end());
+  auto nextId = base.sourceVertexIds.empty() ? 0u :
+                *std::max_element(base.sourceVertexIds.begin(),base.sourceVertexIds.end())+1u;
+  for (auto id : alt.sourceVertexIds) base.sourceVertexIds.push_back(nextId+id);
+  base.lods.push_back(std::move(level));
+ }
+ task.report.vertices = base.vertices.size();
+}
+
 Json Report(const ModelCookTask& t,const MeshData& m,const Json& inputs,const std::string& recipeDigest){Json j={{"revision",Revision},{"recipeDigest",recipeDigest},{"inputs",inputs},{"sourceUnitMeters",t.report.sourceUnitMeters},{"vertices",m.vertices.size()},{"assetId",t.assetId},{"materialKeys",m.materialKeys},{"sourceBones",t.report.sourceBones},{"hierarchyNodes",t.report.hierarchyNodes},{"skinPaletteEntries",t.report.skinJoints},{"parts",Json::array()},{"clips",Json::array()},{"diagnostics",Json::array()}};
+ if(m.lods.size()>1)for(const auto& lod:m.lods)j["skinnedLods"].push_back({{"error",lod.error},{"triangles",lod.count/3}});
  for(size_t i=0;i<m.primitives.size();++i){
   const auto& p=m.primitives[i];
   const bool keyed=p.material>=0&&size_t(p.material)<m.materialKeys.size();
@@ -163,6 +284,7 @@ bool CookModelRecipe(const std::string& recipe,ModelCookTask& t){JUDAS_PROFILE_S
  if(!previous.empty()){
   bool same=previous.value("recipeDigest",std::string())==digest;
   for(auto it=previous.at("inputs").begin();it!=previous.at("inputs").end();++it){auto p=Relative(root,it.key());if(!fs::exists(p)||(inputs.contains(it.key())?inputs[it.key()]:Json(Hash(p)))!=it.value())same=false;}
+  if(j.contains("skinnedLods")&&!previous.contains("skinnedLods"))same=false;
   if(same){
    if(t.previewRequired&&!decoded){std::vector<uint8_t> bytes;Require(ReadWholeFile(t.output,bytes,error)&&DecodeModelArchive(bytes.data(),bytes.size(),accepted,error),error);++t.decodedProducts;decoded=true;}
    if(t.previewRequired)t.preview=std::make_shared<MeshData>(std::move(accepted));
@@ -241,10 +363,11 @@ bool CookModelRecipe(const std::string& recipe,ModelCookTask& t){JUDAS_PROFILE_S
   }else for(auto& clip:asset->clips)if(retargetPolicies.count(clip.name))RootPolicy(*asset,clip,retargetPolicies.at(clip.name),retargetRates.at(clip.name));
   std::set<std::string> finalNames;for(const auto& clip:asset->clips)Require(finalNames.insert(clip.name).second,"selected output clip name collision: "+clip.name);mesh.skeletal=asset;
  }else Require(!j.contains("motions")||j.at("motions").empty(),"motion operations require a skeletal target");
- mesh.importRecord=Json{{"recipe",fs::path(t.recipe).lexically_relative(root).generic_string()},{"revision",Revision},{"digest",digest},{"inputs",inputs}}.dump();
  if(previous.contains("joints")&&mesh.skeletal){std::set<std::string> keys;for(size_t i=0;i<mesh.skeletal->skeleton.names.size();++i)keys.insert(Key(mesh.skeletal->skeleton,int(i)));for(auto& key:previous["joints"])Require(keys.count(key.get<std::string>()),"required joint renamed/deleted: "+key.get<std::string>()+"; remap authored consumers explicitly before accepting a replacement");}
  if(!mesh.skeletal)ApplyAliases(mesh,options);
  StableMaterials(mesh,previous);SelectParts(mesh,options);SortParts(mesh,previous);JudasImport::InspectScale(source.string(),settings,mesh,t.report);
+ if(j.contains("skinnedLods"))CookSkinnedLods(root,j,options,settings,t,mesh,inputs);
+ mesh.importRecord=Json{{"recipe",fs::path(t.recipe).lexically_relative(root).generic_string()},{"revision",Revision},{"digest",digest},{"inputs",inputs}}.dump();
  auto manifest=Report(t,mesh,inputs,digest);auto record=Json::parse(mesh.importRecord);record["manifest"]=manifest;mesh.importRecord=record.dump();
  t.importRecord=mesh.importRecord;VerifyInputs(t,root,Json::parse(t.importRecord));
  t.progress=75;CheckCancelled(t);std::vector<uint8_t> bytes;Require(EncodeModelArchive(mesh,bytes,error),error);t.temporary=StagePath(t.output);Write(t.temporary,bytes.data(),bytes.size());auto report=Report(t,mesh,inputs,digest);t.outputHash=Hash(t.temporary);report["outputHash"]=t.outputHash;report["importRecord"]=t.importRecord;report["recordHash"]=SceneFingerprintSha256(t.importRecord);WriteJson(t.temporary+".report",report);CheckCancelled(t);t.preview=std::make_shared<MeshData>(std::move(mesh));t.success=true;t.progress=95;return true;

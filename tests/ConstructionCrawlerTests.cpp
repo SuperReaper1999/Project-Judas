@@ -297,13 +297,16 @@ void BeamRun(const Project& project, Scene scene, ResourceManager& resources,
     }
 }
 
-void DriveHaul(Yard& y, int tick) {
+void DriveHaul(Yard& y, int tick, bool rough = false) {
     y.input.BeginFrame();
     y.input.SetPhysical("key:W", tick >= 61 && tick <= 450);
     y.input.SetPhysical("key:S", (tick >= 531 && tick <= 630) || (tick >= 956 && tick <= 1095));
     y.input.SetPhysical("key:D", tick >= 721 && tick <= 860);
     y.input.SetPhysical("key:Up", tick >= 956 && tick <= 1095);
-    y.input.SetPhysical("key:M", tick == 950);
+    // Reverse the loaded vehicle using both independent levers. Return to
+    // mixed controls before probing the two unsupported stationary pivots.
+    y.input.SetPhysical("key:Down", rough && tick >= 531 && tick <= 630);
+    y.input.SetPhysical("key:M", tick == 950 || (rough && (tick == 531 || tick == 640)));
     y.input.SetPhysical("key:Space", (tick > 450 && tick < 531) || (tick > 630 && tick < 721) ||
                          (tick > 860 && tick < 956) || tick > 1095);
     y.input.BeginFixedStep();
@@ -323,30 +326,97 @@ float BeltPhase(Yard& y, int bank) {
     return u;
 }
 
+// Move every supporting body out of reach, retaining the six rollers, belt
+// stations and full payload. Unsupported rows must not transmit any impulse.
+void UnsupportedYard(const Project& project, Scene scene, ResourceManager& resources) {
+    for (auto& o : scene.Objects())
+        if (o.body && o.id != Chassis) o.transform.position.y -= 3;
+    Yard drop(project, resources, scene);
+    const float start = Read(drop).pos.y;
+    for (int tick = 61; tick <= 72; ++tick) {
+        DriveHaul(drop, tick);
+        for (int id = 10; id < 16; ++id) {
+            const auto& w = drop.world.RuntimeWheel(id)->state;
+            Check(!w.contact && w.normalForce == 0 && w.longitudinalImpulse == 0 &&
+                  w.lateralImpulse == 0, "unsupported crawler generated ground reaction");
+        }
+    }
+    const auto end = Read(drop);
+    std::cout << "unsupported_drop_m=" << start-end.pos.y << " unsupported_z_m=" << end.pos.z << std::endl;
+    Check(start-end.pos.y > .17f && std::abs(end.pos.z) < .001f, "suspended crawler held or propelled");
+}
+
 void HaulCourse(const Project& project, const Scene& scene, ResourceManager& resources,
-                const std::filesystem::path& slots) {
+                const std::filesystem::path& slots, bool rough) {
+    if (rough) {
+        const auto* cargo = scene.Find(99);
+        const auto* truck = scene.Find(Chassis);
+        Check(cargo && cargo->parent == Chassis && cargo->render && !cargo->body &&
+              truck && truck->body && truck->body->mass == 1050, "expected 200 kg secured load");
+        UnsupportedYard(project, scene, resources);
+    }
+    int hits[6]{};
+    float restLoad = 0, maxRoll = 0, maxSpeed = 0, maxDrift = 0;
+    int roughSaveTick = 0;
     Yard live(project, resources, scene);
     std::unique_ptr<Yard> cold;
     Sample forward{}, stopped{}, reverse{}, beforeTurn{}, mixed{}, levers{};
     float beamLoad = 0, maxHeight = 0, maxColdDistance = 0, maxColdPhase = 0;
     int rampTicks[3]{}, minLoaded = 6, minBank = 3, partialSupportTicks = 0;
+    // Keep the first brake at the end of the rough section. Pull onto
+    // the level apron before the reverse and skid turns. A loaded pivot
+    // straddling the last step is outside this route's operating envelope.
     for (int tick = 1; tick <= 1190; ++tick) {
-        DriveHaul(live, tick);
+        if (rough && tick == 531) {
+            for (int extra = 0; extra < 260; ++extra) {
+                DriveHaul(live, extra < 180 ? 100 : 500);
+                Check(live.world.Physics().ReadBodyContactSample(live.body, live.contacts) && live.contacts.empty(),
+                      "chassis struck the runout");
+            }
+            stopped = Read(live);
+            Check(stopped.pos.z < -19 && stopped.speed < .03f, "failed to stop on level apron");
+            std::cout << "apron_stop_z_m=" << stopped.pos.z << std::endl;
+        }
+        DriveHaul(live, tick, rough);
+        if (rough && (tick == 860 || tick == 1095)) {
+            const int sign = tick == 860 ? 1 : -1;
+            const auto& torque = live.drive->state.sourceTorque;
+            Check(torque[0]*sign > 100 && torque[1]*sign < -100, "missing opposed motor torque");
+            std::cout << "pivot_request_tick=" << tick << " motor_Nm=" << torque[0] << ',' << torque[1] << std::endl;
+        }
         const auto current = Read(live);
         float phases[2] = {BeltPhase(live, 0), BeltPhase(live, 1)};
         bool supportedOn[3]{};
+        bool onBlock[6]{};
+        if (rough && tick <= 450) {
+            const auto up = live.world.Physics().GetTransform(live.body).rotation * glm::vec3(0,1,0);
+            maxRoll = std::max(maxRoll, glm::degrees(std::abs(std::atan2(up.x, up.y))));
+            maxSpeed = std::max(maxSpeed, current.speed);
+            maxDrift = std::max(maxDrift, std::abs(current.pos.x));
+        }
         int loaded[2]{};
         for (int id = 10; id < 16; ++id) {
             const auto& wheel = *live.world.RuntimeWheel(id);
             const auto& w = wheel.state;
             Check(wheel.command.steeringAngle == 0, "crawler roller steered unexpectedly");
-            if (tick == 450 || tick == 630 || tick == 860 || tick == 1095) {
+            if (tick == 450 || tick == 630 || (!rough && (tick == 860 || tick == 1095))) {
                 const int bankSign = id < 13 ? 1 : -1;
                 const int sign = tick == 450 ? 1 : tick == 630 ? -1 : tick == 860 ? bankSign : -bankSign;
                 Check(sign * w.angularVelocity > 1, "roller spin failed to follow its own drive bank");
             }
             if (tick == 60) Check(w.contact && w.normalForce > 0, "unloaded row at the starting bars");
             if (!w.contact || w.normalForce <= 0) continue;
+            if (tick == 60) restLoad += w.normalForce;
+            if (rough && tick <= 450) {
+                for (int n = 0; n < 6; ++n) {
+                    if (w.body.id != live.world.RuntimeBody(93+n).id) continue;
+                    const auto& slab = *scene.Find(93+n);
+                    const auto d = glm::abs(w.point - slab.transform.position);
+                    Check(glm::all(glm::lessThanEqual(d, slab.body->halfExtents + glm::vec3(.003f))),
+                          "witness outside rough slab");
+                    onBlock[n] = true;
+                }
+            }
             ++loaded[(id - 10) / 3];
             if (tick == 60 && wheel.settings.beltSampleOffset != 0) {
                 Check(w.body.id == live.world.RuntimeBody(wheel.settings.mount.z < 0 ? 88 : 89).id &&
@@ -356,6 +426,7 @@ void HaulCourse(const Project& project, const Scene& scene, ResourceManager& res
             for (int section = 0; section < 3; ++section)
                 supportedOn[section] |= w.body.id == live.world.RuntimeBody(90 + section).id;
         }
+        for (int n = 0; n < 6; ++n) hits[n] += onBlock[n];
         minBank = std::min({minBank, loaded[0], loaded[1]});
         minLoaded = std::min(minLoaded, loaded[0]+loaded[1]);
         partialSupportTicks += (loaded[0]+loaded[1] < 6);
@@ -364,17 +435,28 @@ void HaulCourse(const Project& project, const Scene& scene, ResourceManager& res
         for (int section = 0; section < 3; ++section) rampTicks[section] += supportedOn[section];
         maxHeight = std::max(maxHeight, current.pos.y);
         if (tick == 450) forward = current;
-        if (tick == 530) stopped = current;
+        if (tick == 530) {
+            stopped = current;
+            if (rough) {
+                std::cout << "first_stop_mps=" << stopped.speed << std::endl;
+                Check(stopped.speed < .03f, "failed to brake after crossbar");
+            }
+        }
         if (tick == 630) reverse = current;
         if (tick == 720) beforeTurn = current;
         if (tick == 860) mixed = current;
         if (tick == 1095) levers = current;
         if (cold) {
-            DriveHaul(*cold, tick);
+            DriveHaul(*cold, tick, rough);
             maxColdDistance = std::max(maxColdDistance, glm::distance(current.pos, Read(*cold).pos));
             for (int bank = 0; bank < 2; ++bank)
                 maxColdPhase = std::max(maxColdPhase, std::abs(std::remainder(BeltPhase(*cold,bank)-phases[bank],1.f)));
         }
+        if (rough && !roughSaveTick && onBlock[1]) {
+            roughSaveTick = tick;
+            cold = LoadPivot(live, project, scene, resources, slots);
+        }
+        if (roughSaveTick && tick == roughSaveTick + 90) cold.reset();
         if (tick == 1015) cold = LoadPivot(live, project, scene, resources, slots);
     }
     const auto yaw = mixed.heading - beforeTurn.heading, recovery = levers.heading - mixed.heading;
@@ -384,10 +466,26 @@ void HaulCourse(const Project& project, const Scene& scene, ResourceManager& res
               << " drive_turn_deg=" << yaw << " lever_turn_deg=" << recovery << " final_mps=" << Read(live).speed
               << " min_loaded_rows=" << minLoaded << " min_loaded_per_bank=" << minBank
               << " partial_support_ticks=" << partialSupportTicks << " cold_max_position_m=" << maxColdDistance << " cold_max_phase_cycles=" << maxColdPhase << std::endl;
+    if (rough) {
+        std::cout << "rest_N=" << restLoad << " peak_roll_deg=" << maxRoll << " peak_mps=" << maxSpeed
+                  << " lane_drift_m=" << maxDrift << " rough_save_tick=" << roughSaveTick << " loaded_ticks_by_block=";
+        for (int count : hits) std::cout << count << ' ';
+        std::cout << std::endl;
+        Check(std::abs(restLoad-1050*9.81f) < 100 && maxRoll > .5f && maxRoll < 8 && maxSpeed < 2.6f &&
+              maxDrift < .6f && roughSaveTick && *std::min_element(hits,hits+6) >= 5,
+              "loaded rough route missed weight, uneven ground, speed or lane bounds");
+    }
     Check(minBank >= 1 && minLoaded >= 4 && beamLoad > 6000 && rampTicks[0] > 60 && rampTicks[1] > 40 && rampTicks[2] > 60 &&
           maxHeight > .66f && forward.pos.z < -13 && stopped.speed < .03f, "missed course or first brake");
-    Check(reverse.pos.z-stopped.pos.z > 3 && reverse.speed > 2.1f && yaw > 44 && yaw < 65 &&
-          recovery < -44 && recovery > -65 && Read(live).speed < .03f, "drive, reverse or independent levers failed");
+    Check(reverse.pos.z-stopped.pos.z > 3 && reverse.speed > 2.1f && Read(live).speed < .03f,
+          "reverse or final brake failed");
+    if (rough) {
+        Check(std::abs(yaw) < 5 && std::abs(recovery) < 5,
+              "loaded pivot response changed, review unsupported case");
+        std::cout << "loaded_stationary_pivot=UNSUPPORTED" << std::endl;
+    } else {
+        Check(yaw > 44 && yaw < 65 && recovery < -44 && recovery > -65, "drive or independent pivot failed");
+    }
     Check(maxColdDistance < .06f && maxColdPhase < .06f, "cold pose or belt phase diverged");
 }
 
@@ -395,9 +493,10 @@ void HaulCourse(const Project& project, const Scene& scene, ResourceManager& res
 
 int main(int argc, char** argv) {
     try {
+        const bool rough = argc == 4 && std::string(argv[3]) == "--rough";
         const bool haul = argc == 4 && std::string(argv[3]) == "--haul";
-        Check(argc == 3 || haul || (argc == 4 && std::string(argv[3]) == "--belts"),
-              "supply a crawler project, a checkpoint directory and optionally --belts or --haul");
+        Check(argc == 3 || rough || haul || (argc == 4 && std::string(argv[3]) == "--belts"),
+              "supply a crawler project, a checkpoint directory and optionally --belts, --haul or --rough");
         Project project;
         Scene scene;
         std::string error;
@@ -409,14 +508,14 @@ int main(int argc, char** argv) {
             wheels += o.wheel.has_value();
             Check(!o.joint, "unexpected chassis support joint");
         }
-        Check(bodies == (haul ? 7 : 2) && wheels == 6, "unexpected crawler body or wheel count");
+        Check(bodies == (rough ? 13 : haul ? 7 : 2) && wheels == 6, "unexpected crawler body or wheel count");
         AssetDatabase assets;
         assets.Scan(project.RootDir(), project.AssetsDir());
         JobSystem jobs(2);
         ResourceManager resources(nullptr, &assets, &jobs);
         std::filesystem::create_directories(argv[2]);
-        if (haul) {
-            HaulCourse(project, scene, resources, argv[2]);
+        if (haul || rough) {
+            HaulCourse(project, scene, resources, argv[2], rough);
             return 0;
         }
         if (argc == 4) {

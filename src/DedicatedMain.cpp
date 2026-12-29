@@ -15,10 +15,13 @@
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "SceneSession.h"
+#include "WorldStreaming.h"
+#include "modding/ModRuntime.h"
 #include "Simulation.h"
 #include "SimulationTiming.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -33,6 +36,14 @@
 
 namespace {
 volatile std::sig_atomic_t stopRequested = 0;
+
+#ifdef __linux__
+// A process signal may run on a worker. Only publish the desired state here.
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> holdRequested{false};
+void RequestHold(int) { holdRequested.store(true, std::memory_order_relaxed); }
+void RequestResume(int) { holdRequested.store(false, std::memory_order_relaxed); }
+#endif
 
 #ifdef SIGUSR2
 volatile std::sig_atomic_t statusRequested = 0;
@@ -66,10 +77,11 @@ double ParseDuration(const char* text) {
 }
 
 struct Slots {
-    std::string checkpoint, restore;
+    std::string checkpoint, restore, regionLoadout;
     unsigned interval = 300;
     bool saveOnStop = false;
     unsigned statusSeconds = 0;
+    bool admissionControl = false;
 };
 
 int RunDedicated(const std::string& projectPath, unsigned port, double duration, const Slots& slots) {
@@ -78,10 +90,21 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     Project project;
     std::string error;
     if (!project.Load(projectPath, error)) throw std::runtime_error("Project: " + error);
-    if (!project.Settings().worldManifest.empty())
-        throw std::runtime_error("dedicated hosting of composed/streamed worlds is not supported yet");
-    if (!project.Settings().modContract.empty() || project.ModSession())
-        throw std::runtime_error("dedicated hosting of mod-enabled projects is not supported yet");
+    const bool streamed = !project.Settings().worldManifest.empty();
+    if (streamed != !slots.regionLoadout.empty())
+        throw std::runtime_error("world manifest and --stream-regions base|SIGNATURE must be supplied together");
+    if (streamed) {
+        if (!JudasMods::PrepareSession(project, false, error)) throw std::runtime_error(error);
+        const auto mods = project.ModSession();
+        const std::string actual = mods ? mods->snapshot.resolution.signature : "base";
+        if (actual != slots.regionLoadout)
+            throw std::runtime_error("dedicated region loadout mismatch, resolved " + actual);
+        if (mods) for (const auto& selection : mods->snapshot.resolution.ordered)
+            if (selection.package->manifest.executable)
+                throw std::runtime_error("dedicated regions require data-only mods");
+    } else if (!project.Settings().modContract.empty() || project.ModSession()) {
+        throw std::runtime_error("dedicated hosting of mod-enabled projects requires a streamed world");
+    }
     if (project.StartupScenePath().empty())
         throw std::runtime_error("dedicated hosting requires an authored startup scene");
 
@@ -89,7 +112,8 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     if (!LoadSceneFromFile(project.StartupScenePath(), scene, error))
         throw std::runtime_error("Scene: " + error);
     AssetDatabase assets;
-    assets.Scan(project.RootDir(), project.AssetsDir());
+    if (project.ModSession()) assets = project.ModSession()->assets;
+    else assets.Scan(project.RootDir(), project.AssetsDir());
     for (const auto& problem : assets.Problems())
         std::fprintf(stderr, "Asset problem: %s: %s\n", problem.path.c_str(), problem.message.c_str());
 
@@ -142,7 +166,10 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         recovered = service->Status(id)->recovered;
     }
     auto& world = *owner;
-    world.Network().SetLaunch("host", "0.0.0.0", port, true);
+    // Restore publishes its own coordinator. Never start one on the discarded world.
+    if (streamed && !control->Streaming(world, error))
+        throw std::runtime_error("Dedicated world manifest: " + error);
+    world.Network().SetLaunch("host", streamed ? "127.0.0.1" : "0.0.0.0", port, true);
     InputSystem input;
     if (!input.SetMap(project.Settings().input, error))
         throw std::runtime_error("Input: " + error);
@@ -185,6 +212,11 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 queued = 0;
                 pending = request("save", slots.checkpoint);
             }
+            // The frozen simulation cannot complete a partial install/unload.
+            // Drain any immutable image already in flight, refuse new capture.
+            if (stopping && pending && service->Status(pending)->state == "queued" &&
+                streamed && !control->StreamingIfLoaded()->SaveReady())
+                throw std::runtime_error("streaming transaction pending at shutdown");
             if (pending && advance(pending, (writing & Final) != 0)) {
                 ++commits;
                 lastCommit = Clock::now();
@@ -211,6 +243,15 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     // A mistaken status request must not terminate an initialized quiet host.
     std::signal(SIGUSR2, slots.statusSeconds ? RequestStatus : SIG_IGN);
 #endif
+    bool admissionHeld = false;
+#ifdef __linux__
+    if (slots.admissionControl) {
+        if (std::signal(SIGRTMIN, RequestHold) == SIG_ERR ||
+            std::signal(SIGRTMIN + 1, RequestResume) == SIG_ERR)
+            throw std::runtime_error("cannot register admission signals");
+        std::printf("Dedicated admission enabled holdSignal=%d resumeSignal=%d\n", SIGRTMIN, SIGRTMIN + 1);
+    }
+#endif
     std::signal(SIGINT, RequestStop);
     std::signal(SIGTERM, RequestStop);
     std::printf("Judas dedicated initialized: project=%s port=%u fixedHz=60 duration=%.3f\n",
@@ -235,13 +276,19 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         const auto stats = net ? net->Stats() : NetworkSession::Statistics{};
         const auto& transport = stats.transport;
         size_t connected = 0;
+        Json roster = Json::array();
         if (net && net->Mode() == "host") {
-            for (const auto& peer : net->Peers())
-                if (peer.connected && peer.id != "host") ++connected;
+            // Host options cap peers (including reservations) at 24.
+            for (const auto& peer : net->Peers()) {
+                if (peer.id == "host") continue;
+                if (peer.connected) ++connected;
+                if (slots.admissionControl)
+                    roster.push_back({{"id", peer.id}, {"connected", peer.connected}});
+            }
         }
         const double window = std::chrono::duration<double>(sample - lastReport).count();
         const auto* active = pending ? service->Status(pending) : nullptr;
-        const Json status = {
+        Json status = {
             {"schema", 1}, {"requested", requested},
             {"uptimeSeconds", std::chrono::duration<double>(sample - started).count()},
             {"fixedSteps", steps}, {"windowSeconds", window},
@@ -266,6 +313,12 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
                 {"restore", slots.restore.empty() ? "none" : recovered ? "previous" : "primary"}
             }}
         };
+        if (slots.admissionControl) {
+            status["admission"] = {
+                {"held", admissionHeld}, {"reason", admissionHeld ? Json("maintenance") : Json(nullptr)},
+                {"refusals", net ? net->AdmissionRefusals() : 0}, {"roster", std::move(roster)}
+            };
+        }
         std::printf("Dedicated status %s\n", status.dump().c_str());
         std::fflush(stdout);
         lastReport = sample;
@@ -281,6 +334,12 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         const auto frameSeconds = std::min(delta, double(SimulationTiming::kMaxFrameDeltaTime));
         input.BeginFrame();
         resources.Pump();
+#ifdef __linux__
+        if (slots.admissionControl) {
+            admissionHeld = holdRequested.load(std::memory_order_relaxed);
+            world.Network().SetAdmissionHold(admissionHeld);
+        }
+#endif
         world.PumpNetwork(elapsed);
         world.UpdateScripts(&input, static_cast<float>(frameSeconds));
         accumulator += frameSeconds;
@@ -296,6 +355,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
         }
         // Owner-thread boundary after completed fixed updates. Only immutable
         // chunks cross to the storage worker. No socket state is serialized.
+        if (streamed) control->AdvanceStreaming(world, false);
         if (!slots.checkpoint.empty()) {
             if (auto* net = world.NetworkIfLoaded()) {
                 const auto count = net->HostDisconnectCount();
@@ -383,6 +443,9 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
     }
     world.EndScripts();
     world.Destroy();
+    service.reset();
+    owner.reset();
+    control.reset(); // release region jobs and resource leases before shutdown
     resources.Shutdown();
     jobs.Shutdown();
     std::printf("Judas dedicated stopped: fixedSteps=%llu discardedCatchupSeconds=%.6f\n",
@@ -394,7 +457,7 @@ int RunDedicated(const std::string& projectPath, unsigned port, double duration,
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "server")) return 0;
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT [--save-on-stop]] [--autosave-seconds N] [--restore SLOT] [--status-seconds N]\n");
+        std::fprintf(stderr, "Usage: judas_server project.judasproj [port=27999] [seconds=0] [--checkpoint SLOT [--save-on-stop]] [--autosave-seconds N] [--restore SLOT] [--status-seconds N [--admission-control]] [--stream-regions base|SIGNATURE]\n");
         return 1;
     }
     try {
@@ -406,6 +469,19 @@ int main(int argc, char** argv) {
         bool configured = false, statusConfigured = false;
         while (i < argc) {
             std::string option = argv[i++];
+            if (option == "--stream-regions") {
+                if (!slots.regionLoadout.empty() || i == argc || !*argv[i])
+                    throw std::invalid_argument("provide --stream-regions base|SIGNATURE once");
+                slots.regionLoadout = argv[i++];
+                continue;
+            }
+#ifdef __linux__
+            if (option == "--admission-control") {
+                if (slots.admissionControl) throw std::invalid_argument("repeated --admission-control");
+                slots.admissionControl = true;
+                continue;
+            }
+#endif
             if (option == "--status-seconds") {
                 if (statusConfigured || i == argc)
                     throw std::invalid_argument("provide --status-seconds N once");
@@ -439,6 +515,8 @@ int main(int argc, char** argv) {
 #endif
             else throw std::invalid_argument("unknown or repeated dedicated option: " + option);
         }
+        if (slots.admissionControl && !slots.statusSeconds)
+            throw std::invalid_argument("--admission-control requires positive --status-seconds");
         if (slots.saveOnStop && slots.checkpoint.empty())
             throw std::invalid_argument("--save-on-stop requires --checkpoint SLOT");
         if (configured && slots.checkpoint.empty())

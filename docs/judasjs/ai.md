@@ -68,18 +68,25 @@ Number. Candidate facts are finite numbers. Use `eligible:false` with a concise
 `reason` for project conditions such as an empty pantry or unreachable cover.
 
 Definition limits: 64 actions, 32 considerations per action. Evaluation limits:
-256 candidates, 128 facts per candidate, 16 agents per owning script slot and
+256 candidates, 128 facts per candidate, 16 agents per owning script slot by default and
 4,096 agents per script session. These are rejection bounds, not performance
 guarantees. Snapshots include normalized definitions; the existing 64 KiB total
 script-state limit still applies. Large definitions/multiple agents may need
 separate owning scripts or smaller configurations. Invalid definitions and oversized or
 malformed inputs throw; no hidden candidate truncation is promised.
 
+For a larger group, pass the primitive number `32` as the fourth argument on
+each creation, including when recreating agents before restore. Only `16` and
+`32` are accepted. All live agents in the slot count together. An ordinary
+creation still fails when 16 or more are live. This does not change sensor
+limits, schedule work, or change the snapshot format. See the
+[Orchard fixture](../../tests/orchard/README.md) for a bounded example.
+
 ## Agent methods
 
 | Member | Contract |
 | --- | --- |
-| `new UtilityAgent(definition, handlers={}, name='NPC AI')` | Validate and create a native agent for this script owner. |
+| `new UtilityAgent(definition, handlers={}, name='NPC AI', slotLimit=16)` | Validate and create a native agent for this script owner. |
 | `tick(dt, candidatesOrFunction, context={})` | Advance simulation time, evaluate when due, dispatch action lifecycle and return the current decision result. |
 | `finish(status, context?)` | Report `success`, `failure` or `cancelled`; supported from an action update. |
 | `snapshot()` | Detached JSON containing native continuation state. Store it explicitly in project `state`. |

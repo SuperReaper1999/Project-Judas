@@ -392,6 +392,54 @@ void DrawEditorBuildExportPanel(EditorPanelState& state, EditorRequests& request
             requests.exportProject = true;
         ImGui::EndDisabled();
     }
+#if defined(__linux__)
+    if (ImGui::CollapsingHeader("Android package")) {
+        auto& android = state.android;
+        if (state.androidProject != state.project->ProjectFile()) {
+            state.androidProject = state.project->ProjectFile();
+            android = {};
+        }
+        const bool busy = state.androidJob && state.androidJob->Running();
+        ImGui::BeginDisabled(busy);
+        ImGui::TextWrapped("Requires a matching Release source build, JUDAS_ENGINE_ROOT, ANDROID_HOME and JDK 17+. See docs/ANDROID.md.");
+        if (ImGui::RadioButton("APK (development signed)", !android.bundle)) android.bundle = false;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("AAB (unsigned)", android.bundle)) android.bundle = true;
+        auto field = [](const char* label, std::string& value) {
+            char text[4096];
+            CopyToBuffer(value, text, sizeof(text));
+            ImGui::TextUnformatted(label);
+            ImGui::PushID(label);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputText("##path", text, sizeof(text))) value = text;
+            ImGui::PopID();
+        };
+        if (android.bundle) {
+            ImGui::TextWrapped("Arm64 development bundle, one base module. No signing, Play distribution or asset delivery.");
+            field("Trusted local bundletool-all JAR (absolute path)", android.bundletool);
+        } else {
+            ImGui::TextWrapped("Arm64 and x86_64. Uses the development key in the build cache. Existing APK and receipts will be replaced.");
+        }
+        field(android.bundle ? "New absolute .aab path outside project" : "Absolute .apk path outside project", android.output);
+        const bool ready = !android.output.empty() && (!android.bundle || !android.bundletool.empty());
+        ImGui::BeginDisabled(!ready);
+        if (ImGui::Button(android.bundle ? "Build unsigned AAB" : "Build development APK") && editing && ready && !busy) {
+            requests.exportProject = requests.exportAndroid = true;
+            requests.android = android;
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        if (auto job = state.androidJob) {
+            ImGui::TextWrapped("%s: %s", job->Status().c_str(), state.androidJobOutput.c_str());
+            if (busy && ImGui::Button("Cancel Android build")) job->Stop();
+            if (ImGui::Button("Copy Android log path")) ImGui::SetClipboardText(job->Log().c_str());
+            if (ImGui::TreeNode("Android build output")) {
+                ImGui::TextUnformatted(job->Output().c_str());
+                ImGui::TreePop();
+            }
+        }
+    }
+#endif
     if (state.experimentalBrowserSupport) {
         ImGui::SeparatorText("Browser (Experimental)");
         if (ImGui::Button("Build for browser...") && editing) {

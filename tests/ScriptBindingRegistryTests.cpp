@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include <cstdio>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -270,6 +271,50 @@ int main() {
         Check(states.Empty(), "lifecycle guard releases after nested retirement");
     }
     const auto &installed = BindingRegistry::Default();
+    {
+        Session session;
+        auto rule = [&](std::string text, std::vector<JSValue> inputs = {}) {
+            inputs.insert(inputs.begin(), {JSValue("scriptRule"), JSValue(std::move(text))});
+            return installed.Dispatch(session.context, "scriptRule", int(inputs.size()), inputs.data());
+        };
+        auto rejects = [&](std::string text, const char *reason, std::vector<JSValue> inputs = {}) {
+            auto result = rule(text, std::move(inputs));
+            Check(JS_IsString(result) && result.text() == reason, reason);
+        };
+        auto price = rule(" 20 / 2 / 5 + 3 * (4 - 1) - -$0\n", {JSValue(0.5)});
+        Check(JS_IsNumber(price) && price.number == 11.5, "left associativity and precedence");
+        auto eligible = rule("!false && $0 >= 2 && $1 || false", {JSValue(2.0), JSValue(true)});
+        Check(JS_IsBool(eligible) && eligible.truth(), "typed meal rule");
+        auto closed = rule("false || true && 1 != 1");
+        Check(JS_IsBool(closed) && !closed.truth(), "false is a valid result");
+        for (auto text : {"", " ", "()", "1 +", "1 2", "1)", "(1", "1.0", "1e3", "$", "$00",
+                          "globalThis", "import('x')", "constructor", "f()", "1;2", "true = false",
+                          "1 /*x*/", "1 === 1", "NaN", "Infinity", "true.x", "true[0]"})
+            rejects(text, "syntax");
+        rejects(std::string("1\0+2", 4), "syntax");
+        rejects("$7", "missing-input");
+        rejects("$0", "type", {JS_NewObject(session.js)});
+        rejects("true + 1", "type");
+        rejects("1 == true", "type");
+        rejects("false && 1", "type");
+        rejects("1 / -0", "division-by-zero");
+        rejects("true || (1 / 0 > 1)", "division-by-zero");
+        rejects("1", "nonfinite", {JSValue(std::numeric_limits<double>::quiet_NaN())});
+        rejects("$0 * 2", "nonfinite", {JSValue(std::numeric_limits<double>::max())});
+        rejects("1000000000", "limit");
+        rejects(std::string(512, ' ') + "1", "limit");
+        rejects(std::string(25, '!') + "true", "limit");
+        rejects(std::string(25, '(') + "1" + std::string(25, ')'), "limit");
+        rejects("$0", "limit", std::vector<JSValue>(9, JSValue(true)));
+        std::string chain = "0";
+        for (int i = 0; i < 64; ++i) chain += "+1";
+        rejects(chain + "+1", "limit");
+        Check(rule(chain).number == 64 && rule(std::string(511, ' ') + "1").number == 1 &&
+                  rule(std::string(24, '!') + "true").truth() &&
+                  rule("$7", std::vector<JSValue>(8, JSValue(42.0))).number == 42 &&
+                  !session.TakeException(),
+              "inclusive bounds and clean recovery after errors");
+    }
     Check(installed.Has("particleInfo") && installed.Has("navConfigure") &&
               installed.Has("audioSettings") && installed.Has("scriptState"),
           "catalogue installs real native modules through the shared registry");

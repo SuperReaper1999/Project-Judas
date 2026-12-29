@@ -84,9 +84,30 @@ export const settings = {
     save: () => call("settingsSave"),
     resetSaved: () => call("settingsResetSaved")
 };
+export const documents = {
+    createText: (text, title = "Note.txt") => call("documentCreateText", text, title),
+    openText: () => call("documentOpenText"),
+    take: () => call("documentTake")
+};
+export const notifications = {
+    enable: () => call("notificationEnable"),
+    status: () => call("notificationStatus"),
+    disable: () => call("notificationDisable"),
+    show: (id, title, body) => call("notificationShow", id, title, body),
+    cancel: id => call("notificationCancel", id)
+};
 export const permissions = {
     status: name => call("permissionStatus", name),
     request: name => call("permissionRequest", name)
+};
+export const photo = {
+    capture: () => call("photoCapture"),
+    read: () => call("photoRead")
+};
+export const microphone = {
+    offer: () => call("micOffer"),
+    read: () => call("micRead"),
+    stop: () => call("micStop")
 };
 export const gps = {
     start: (options = {}) => call("gpsStart", options.estimates),

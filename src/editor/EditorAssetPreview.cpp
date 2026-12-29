@@ -106,6 +106,7 @@ void EditorAssetPreview::DrawModelImportPreview(EditorContext &context, float de
         return;
     renderer.SetCamera(glm::lookAt(eye, center, glm::vec3(0, 1, 0)),
                        glm::perspective(glm::radians(55.f), 600.f / 360, .01f, std::max(100.f, radius * 10)));
+    renderer.SetRectAreaLight(nullptr);
     renderer.SetLighting(glm::normalize(glm::vec3(1, 2, 3)), {1.8f, 1.8f, 1.8f}, {.35f, .35f, .35f});
     renderer.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false, {.035f, .045f, .065f});
     renderer.SetDynamicLights({});
@@ -156,6 +157,8 @@ void EditorAssetPreview::RefreshAssetDemand(EditorContext &context) {
     std::vector<std::string> wanted;
     if (!context.document.GetScene().Settings().roomProbeAsset.empty())
         wanted.push_back(context.document.GetScene().Settings().roomProbeAsset);
+    if (!context.document.GetScene().Settings().secondRoom.roomProbeAsset.empty())
+        wanted.push_back(context.document.GetScene().Settings().secondRoom.roomProbeAsset);
     if (!context.document.GetScene().Settings().environmentAsset.empty())
         wanted.push_back(context.document.GetScene().Settings().environmentAsset);
     if (!context.document.GetScene().Settings().appearanceResetState.empty()) {

@@ -3,6 +3,7 @@
 #include <optional>
 #pragma once
 #include "Scene.h"
+#include "UtilityAI.h"
 #include "PhysicsWorld.h"
 #include <memory>
 #include <string>
@@ -10,7 +11,7 @@
 class RuntimeWorld;
 class AssetDatabase;
 class InputSystem;
-struct ScriptAIInspection { SceneObjectId entity=0; std::uint64_t slot=0; std::string name,json; };
+struct ScriptAIInspection { SceneObjectId entity=0; std::uint64_t slot=0; std::string name,json; UtilityDecisionStamp stamp{}; };
 struct ScriptStateRecord { SceneObjectId entity=0;std::uint64_t slot=0;std::string json="{}"; };
 enum class ScriptFieldSource { Automatic, Properties, Instance, State, Hidden };
 struct ScriptProperty {

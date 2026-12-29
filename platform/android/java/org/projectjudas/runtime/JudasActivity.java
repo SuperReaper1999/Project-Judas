@@ -25,7 +25,24 @@ public final class JudasActivity extends SDLActivity {
 
     private android.media.AudioFocusRequest audioFocus;
     private final JudasAccess access = new JudasAccess(this);
+    private final JudasDocuments documents = new JudasDocuments();
+    @Override protected void onActivityResult(int code, int outcome, android.content.Intent data) {
+        if (!documents.onResult(code, outcome, data, getApplicationContext().getContentResolver()) &&
+            !access.photo.result(code, outcome, data))
+            super.onActivityResult(code, outcome, data);
+    }
+    @Override protected void onDestroy() {
+        access.foreground(false);
+        documents.destroy();
+        access.photo.destroy();
+        super.onDestroy();
+    }
+    public String judasCreateText(byte[] text, byte[] title) {
+        return documents.create(this, text, title);
+    }
     public String judasAccess(String action, String name) {
+        if ("documentOpenText".equals(action)) return documents.open(this);
+        if ("documentTake".equals(action)) return documents.take();
         return access.call(action, name);
     }
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] grants) {
@@ -63,6 +80,7 @@ public final class JudasActivity extends SDLActivity {
     }
     private static native void nativeAudioFocus(boolean focused);
     @Override protected void onResume() {
+        documents.foreground(true);
         access.foreground(true);
         super.onResume();
         enableVibration(true);
@@ -75,7 +93,12 @@ public final class JudasActivity extends SDLActivity {
             .setOnAudioFocusChangeListener(change -> nativeAudioFocus(change==android.media.AudioManager.AUDIOFOCUS_GAIN)).build();
         nativeAudioFocus(manager.requestAudioFocus(audioFocus)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
     }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        if (!focused) access.lostFocus();
+        super.onWindowFocusChanged(focused);
+    }
     @Override protected void onPause() {
+        documents.foreground(false);
         access.foreground(false);
         enableVibration(false);
         nativeAudioFocus(false);

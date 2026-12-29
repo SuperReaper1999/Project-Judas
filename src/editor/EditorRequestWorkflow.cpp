@@ -20,6 +20,7 @@
 #include "EditorWidgets.h"
 #include "EngineHost.h"
 #include "EnginePaths.h"
+#include "BuildIdentity.h"
 #include "InteractivePlay.h"
 #include "ModAuthoring.h"
 #include "ModelCook.h"
@@ -199,7 +200,33 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
         fileBrowser.Open(EditorFileBrowser::Target::BrowserExport, EditorFileBrowser::Mode::Directory,
                          context.panels.browserExport->destination);
     }
-    if (r.exportProject && r.preparePatch) {
+    if (r.exportProject && r.exportAndroid) {
+        auto& panels = context.panels;
+        const auto bin = fs::path(EngineExecutableDir());
+        const char* configured = std::getenv("JUDAS_ENGINE_ROOT");
+        const fs::path root = configured ? configured : "";
+        std::error_code ec;
+        const auto temp = fs::temp_directory_path(ec);
+        if (panels.androidJob && panels.androidJob->Running()) {
+            panels.status = "An Android export is already running.";
+        } else if (ec || temp.empty()) {
+            panels.status = "Cannot locate a temporary folder for the build log.";
+        } else if (!root.is_absolute() || !fs::is_regular_file(root / "tools/build_android.py", ec)) {
+            panels.status = "Set JUDAS_ENGINE_ROOT to the absolute matching engine source directory.";
+        } else if (!fs::path(r.android.output).is_absolute() ||
+                   (r.android.bundle && !fs::path(r.android.bundletool).is_absolute())) {
+            panels.status = "Use absolute Android output and bundletool paths.";
+        } else {
+            const auto log = temp / ("judas-android-" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".log");
+            panels.androidJob = std::make_shared<ToolJob>();
+            panels.androidJobOutput = r.android.output;
+            const auto args = r.android.Arguments(root, bin, context.project.ProjectFile(), GetBuildIdentity().channel);
+            const bool started = panels.androidJob->Start("/usr/bin/python3", args, log);
+            panels.status = started ? "Android export started. See Build & Export." : panels.androidJob->Status();
+        }
+        panels.runProjectInfo = panels.androidJob && panels.androidJob->Running() ? "" : panels.status;
+    } else if (r.exportProject && r.preparePatch) {
         // Never discover executable Python in a project or the working directory.
         const auto bin = fs::path(EngineExecutableDir());
         auto helper = bin / "tools/game_patch.py";

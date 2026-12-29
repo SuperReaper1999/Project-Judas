@@ -1,3 +1,4 @@
+#include "SaveArchive.h"
 #include "WorldStreaming.h"
 #include "editor/RegionRequests.h"
 #include "RuntimeWorld.h"
@@ -19,11 +20,115 @@ int checks=0,failures=0;
 void check(bool ok,const char* name){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",name);}
 Scene source(){Scene s;s.SetNextId(20);SceneObject floor;floor.id=1;floor.body=SceneBodyComponent{};floor.body->halfExtents={4,.5f,4};floor.transform.position={0,-.5f,0};s.Objects().push_back(floor);SceneObject box;box.id=2;box.body=SceneBodyComponent{};box.body->motion=SceneBodyMotion::Dynamic;box.transform.position={0,.5f,0};s.Objects().push_back(box);SceneObject gravity;gravity.id=3;gravity.gravity=SceneGravityComponent{};gravity.gravity->kind=SceneGravityKind::Uniform;gravity.gravity->regionShape=SceneRegionShape::Box;gravity.gravity->regionHalfExtents={4,4,4};s.Objects().push_back(gravity);return s;}
 bool pump(WorldStreaming& stream,const std::function<bool()>& done,int max=4000){for(int i=0;i<max;++i){stream.Advance(false);if(done())return true;std::this_thread::sleep_for(1ms);}return false;}
+void listenerOwnership(Project project, AssetDatabase& assets, ResourceManager& resources) {
+    std::string error;
+    const auto path = project.Resolve("Assets/listener.judasworld");
+    std::ofstream(path) << "JudasWorld 1\nregion \"park\" \"Scenes/a.judas\" "
+        "0 0 0 0 0 0 1 4 4 4 0 \"snapshot\" 65536 \"\"\n";
+    const auto script = project.Resolve("Assets/listener.js");
+    std::ofstream(script) << R"JS(import {scenes,session} from 'judas';
+export default class {
+    constructor({entity}) { this.entity = entity; }
+    start() {
+        try { scenes.adopt(this.entity, 'park'); }
+        catch (e) { session.set('listenerRejected', e.name === 'TypeError' &&
+            e.message.includes('Audio listener') && scenes.owner(this.entity) === 'root'); }
+    }
+})JS";
+    AssetRecord manifestAsset, scriptAsset;
+    WorldManifest manifest;
+    if (!assets.Track(path, manifestAsset, error) || !assets.Track(script, scriptAsset, error) ||
+        !LoadWorldManifest(path, manifest, error)) { check(false, error.c_str()); return; }
+    project.Settings().worldManifest = manifestAsset.id;
+    Scene root;
+    auto& listener = root.CreateObject("Park visitor");
+    const auto listenerId = listener.id;
+    listener.audioListener.emplace();
+    listener.scripts = {{1, scriptAsset.id, true, "{}"}};
+    auto& spare = root.CreateObject("Disabled listener");
+    const auto spareId = spare.id;
+    spare.audioListener.emplace().enabled = false;
+    const auto parcel = root.CreateObject("Parcel").id;
+    auto session = std::make_shared<SceneSession>(project, project.StartupScenePath());
+    RuntimeWorld world;
+    world.SetSceneControl(session);
+    if (!world.Build(root, &resources, error)) { check(false, error.c_str()); return; }
+    auto* stream = session->Streaming(world, error);
+    if (!stream) { check(false, error.c_str()); return; }
+    const auto lease = stream->Request("park", false, error);
+    if (!lease || !pump(*stream, [&]{ return stream->Stats().active == 1; })) {
+        check(false, "listener fixture activation"); return;
+    }
+    const auto key = stream->PersistentKey(listenerId);
+    world.StartScripts(nullptr);
+    check(session->Get("listenerRejected") == "true" && stream->ResolvePersistentKey(key) == listenerId,
+          "scenes.adopt throws TypeError before moving the root listener");
+    check(!stream->Adopt(spareId, "park", error) && error.find("Audio listener") != std::string::npos &&
+          stream->Owner(spareId) == "root", "disabled listener remains session-owned");
+    const auto parcelKey = stream->PersistentKey(parcel);
+    check(stream->Adopt(parcel, "park", error), "ordinary parcel can enter park");
+    const auto definition = *world.RuntimeDefinition(parcel);
+    auto invalid = definition;
+    invalid.audioListener.emplace().enabled = false;
+    auto rejectsListener = [&](const Scene& scene, const std::string& bytes) {
+        RuntimeWorld candidate;
+        if (!candidate.Build(scene, &resources, error)) return false;
+        WorldStreaming staging(candidate, resources, project, manifest);
+        SaveArchive input(bytes);
+        try { staging.Persist(input, stream->ArchiveVersion()); }
+        catch (const std::runtime_error& e) {
+            return std::string(e.what()).find("Audio listener") != std::string::npos;
+        }
+        return false;
+    };
+    SaveArchive active;
+    stream->Persist(active, stream->ArchiveVersion());
+    Scene historical = root;
+    *historical.Find(parcel) = invalid;
+    check(rejectsListener(historical, active.bytes), "active regional listener rejected during staging");
+    stream->Release(lease);
+    if (!pump(*stream, [&]{ return stream->Regions().front().state == "unloaded"; })) {
+        check(false, "park suspension"); return;
+    }
+    check(stream->ResolvePersistentKey(key) == listenerId && !stream->ResolvePersistentKey(parcelKey),
+          "unloading removes parcel but keeps listener");
+    SaveArchive suspended;
+    stream->Persist(suspended, stream->ArchiveVersion());
+    // Recreate a historical retained listener using the actual archive field encoding.
+    auto field = [](const SceneObject& object) {
+        std::string text;
+        WriteSceneObjectBlock(object, text);
+        SaveArchive encoded;
+        encoded(text);
+        return encoded.bytes;
+    };
+    const auto before = field(definition);
+    auto malformed = suspended.bytes;
+    const auto offset = malformed.find(before);
+    if (offset != std::string::npos) malformed.replace(offset, before.size(), field(invalid));
+    Scene cold = root;
+    cold.Objects().pop_back(); // the suspended parcel is absent from the live scene
+    check(offset != std::string::npos && rejectsListener(cold, malformed),
+          "suspended regional listener rejected during staging");
+    RuntimeWorld restored;
+    if (!restored.Build(cold, &resources, error)) { check(false, error.c_str()); return; }
+    WorldStreaming revisit(restored, resources, project, manifest);
+    SaveArchive input(suspended.bytes);
+    revisit.Persist(input, stream->ArchiveVersion());
+    input.Finish();
+    const auto demand = revisit.Request("park", false, error);
+    check(demand && pump(revisit, [&]{ return revisit.Stats().active == 1; }) &&
+          revisit.ResolvePersistentKey(key) == listenerId && revisit.Owner(listenerId) == "root" &&
+          restored.RuntimeDefinition(listenerId)->audioListener &&
+          revisit.Owner(revisit.ResolvePersistentKey(parcelKey)) == "park",
+          "cold archive restores root listener and adopted parcel on wake");
+}
 }
 int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";fs::remove_all(root);fs::create_directories(root);std::string error;
  Project p;check(Project::CreateNew(root.string(),"stream",p,error),"ordinary project");
  Scene s=source();check(SaveSceneToFile(s,(root/"Scenes/a.judas").string(),error),"source A");check(SaveSceneToFile(s,(root/"Scenes/b.judas").string(),error),"source B with same IDs");
  AssetDatabase db;db.Scan(p.RootDir(),p.AssetsDir());JobSystem jobs(2);ResourceManager resources(nullptr,&db,&jobs);
+ listenerOwnership(p,db,resources);
  Scene bootstrap;bootstrap.Settings().worldOrigin={1e12,1e12,1e12};RuntimeWorld world;check(world.Build(bootstrap,&resources,error),"one authoritative world");
  WorldManifest manifest;manifest.unitsPerFrame=1;manifest.installMilliseconds=10;WorldRegion a;a.id="a";a.scene="Scenes/a.judas";a.origin=bootstrap.Settings().worldOrigin;WorldRegion b=a;b.id="b";b.scene="Scenes/b.judas";b.origin.x+=8;manifest.regions={{"a",a},{"b",b}};
  check(ValidateWorldManifest(manifest,p,error),"registered scene sources");WorldStreaming stream(world,resources,p,manifest);

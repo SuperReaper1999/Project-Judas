@@ -109,8 +109,11 @@ void StepWorld(RuntimeWorld& world, const InputSystem& input,
         for (unsigned i=0; i<hullClock.plastic.restHalfDepth.size(); ++i)
             hullClock.plastic.restHalfDepth[i]=world.SharedFractureRestHalfDepth(3,i);
         const char* mode=std::getenv("JUDAS_CHALLENGER_HULL");
-        hullClock.material=mode && (std::strcmp(mode,"crumple")==0 || std::strcmp(mode,"reject")==0);
+        const bool parking=mode && std::strcmp(mode,"parking")==0;
+        if (parking || (mode && std::strcmp(mode,"parking-rigid")==0))
+            hullClock.plastic.UseParkingBuffer();
         hullClock.forceReject=mode && std::strcmp(mode,"reject")==0;
+        hullClock.material=parking || hullClock.forceReject || (mode && std::strcmp(mode,"crumple")==0);
         hullClock.trace=std::getenv("JUDAS_CHALLENGER_CLOCK_TRACE")!=nullptr;
         hullClock.advance=[&](float seconds,float interval){world.AdvanceChallengerHullClock(seconds,interval);};
         hullClock.stage=[&](const auto& solve){return world.StageChallengerHullClock(solve);};

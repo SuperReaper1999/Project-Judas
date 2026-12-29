@@ -31,3 +31,57 @@ for (const fault of scripts.faults()) {
 A faulty script cannot report its own fault from callbacks that no longer run.
 Use another healthy script or the editor. Keep save/quit UI in a small dedicated
 slot if it needs to remain available independently of gameplay failures.
+
+## Data rules
+
+`scripts.rule(expression, ...inputs)` evaluates a small formula supplied at
+runtime, for example by a scene's string property. It returns a finite number,
+a Boolean, or an error string. **Never test the result by truthiness.** An
+error string would pass that check. Compare a decision with `true` and validate
+prices against the game's own range and rounding rules before spending coins.
+
+```js
+import {scripts} from 'judas';
+
+export function canBuy(rule, open, stock, coins, price) {
+  return scripts.rule(rule, open, stock, coins, price) === true;
+}
+
+canBuy('$0 && $1 > 0 && $2 >= $3', true, 3, 5, 2); // true
+scripts.rule('($0 - $1) * $2', 3, 1, 2); // 4
+```
+
+Each call reads at most 512 bytes of formula text and eight positional inputs
+(`$0` through `$7`). Supply primitive finite numbers or Booleans. Every
+supplied input is checked, including unused ones. Literals are `true`, `false`
+and one to nine decimal digits. Pass fractional values as inputs or use
+division. Space, tab, CR and LF separate tokens. Parentheses group expressions.
+Operators from strongest to weakest are
+
+1. unary `!` and unary `-`
+2. `*` and `/`
+3. `+` and `-`
+4. `<`, `<=`, `>`, `>=`
+5. `==` and `!=` for two values of the same type
+6. `&&`
+7. `||`
+
+Binary operators associate left. Arithmetic and ordering require numbers.
+Logical operators require Booleans and evaluate both sides, so even
+`false && (1 / 0 > 0)` returns `"division-by-zero"`. There is no coercion,
+name lookup, property access, assignment, function call or script execution.
+The parser stops at the first error it detects. Calls share no evaluation state.
+
+| Error string | Meaning |
+| --- | --- |
+| `syntax` | Empty, incomplete, unsupported or trailing text |
+| `type` | Wrong argument or operand type |
+| `missing-input` | A single-digit slot has no supplied value |
+| `limit` | More than 512 bytes, eight inputs, nine digits in a literal, 64 unary and binary operators combined, or 24 nested parser calls below the root (groups, unary operands and binary right operands) |
+| `nonfinite` | Nonfinite number supplied or produced |
+| `division-by-zero` | Division by positive or negative zero |
+
+Run `python3 -B projects/native_delivery/Tests/prove_data_rule.py build NEW_EVIDENCE_DIR`
+against a Linux build with `judas` and `judas_export`. The fixture uses scene
+properties for a shop's price and purchase condition, then checks the same
+purchases and rejected inputs again after reloading the scene.

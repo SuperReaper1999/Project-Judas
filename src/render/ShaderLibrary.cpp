@@ -149,6 +149,10 @@ uniform mat4 uWaterInverseViewProjection;
 uniform vec3 uLightDirection;  // world-space, normalized, points FROM the surface TOWARD the light
 uniform vec3 uLightColor;
 uniform vec3 uAmbientColor;
+uniform vec3 uRectCentre;
+uniform vec3 uRectRadiance;
+uniform vec4 uRectRightWidth;
+uniform vec4 uRectNormalHeight;
 
 // Prescribed weather shares its cloud map and wind phase with the sky pass.
 // This is an inexpensive projected cloud shadow and artistic surface response,
@@ -440,15 +444,38 @@ vec2 reliefRay(inout vec3 n){
 uniform sampler2D uRoomMap;
 uniform vec4 uRoomCentre,uRoomHalfSize;
 uniform float uRoomLevels;
+#if JUDAS_ROOM_PROBE >= 2
+uniform sampler2D uRoomMapB;
+uniform vec4 uRoomCentreB,uRoomHalfSizeB;
+uniform float uRoomLevelsB;
+#endif
 #endif
 uniform float uEnvironmentIntensity,uEnvLevels;
 uniform mat3 uEnvironmentInverse;
 const float PI=3.14159265358979323846;
 vec3 decodeSRGB(vec3 c){return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}
 vec2 envUV(vec3 d){return vec2(atan(d.z,d.x)/(2.0*PI),acos(clamp(d.y,-1.0,1.0))/PI);}
+#ifdef JUDAS_ROOM_PROBE
+// RGB is premultiplied radiance, alpha is coverage inside the nearest face.
+vec4 sampleRoom(sampler2D panorama,vec4 centre,vec4 halfSize,float levels,vec3 ray,float rough){
+    if(levels<=0.0) return vec4(0.0);
+    vec3 p=vWorldPos-centre.xyz;
+    vec3 margin=halfSize.xyz-abs(p);
+    float edge=min(margin.x,min(margin.y,margin.z));
+    if(edge<=0.0) return vec4(0.0);
+    vec3 face=mix(-halfSize.xyz,halfSize.xyz,greaterThanEqual(ray,vec3(0.0)));
+    vec3 t=abs(face-p)/max(abs(ray),vec3(1e-8));
+    vec3 hit=p+ray*min(t.x,min(t.y,t.z));
+    float weight=centre.w>0.0?smoothstep(0.0,centre.w,edge):1.0;
+    vec3 localSpec=textureLod(panorama,envUV(normalize(hit)),rough*(levels-1.0)).rgb;
+    return vec4(localSpec*halfSize.w*weight,weight);
+}
+#endif
 vec3 BRDF(vec3 base,float metal,float rough,vec3 n,vec3 v,vec3 l){
  float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.0001);if(nl<=0.0)return vec3(0.0);
- vec3 h=normalize(v+l);float nh=max(dot(n,h),0.0),vh=max(dot(v,h),0.0);
+ // Nearly coincident directions can round above one. Keep the Fresnel
+ // pow base nonnegative and the GGX half-angle cosine in range.
+ vec3 h=normalize(v+l);float nh=clamp(dot(n,h),0.0,1.0),vh=clamp(dot(v,h),0.0,1.0);
  float a=max(rough*rough,0.0025),a2=a*a,den=nh*nh*(a2-1.0)+1.0;
  float D=a2/(PI*den*den);
  float visibility=0.5/max(nl*sqrt(nv*nv*(1.0-a2)+a2)+nv*sqrt(nl*nl*(1.0-a2)+a2),0.000001);
@@ -466,11 +493,48 @@ vec3 SurfaceReflectance(vec3 base,float metal,float rough,vec3 n,vec3 v,vec3 l){
     float broad=pow(max(0.0,1.0-aniso*aniso),mix(50.0,7.0,rough));
     return base*(.23+.27*sqrt(max(0.0,1.0-tf*tf)))*normalLight+vec3(.10*broad*normalLight);
 }
+// Integral of projected area / squared distance over a cell, evaluated
+// at a corner relative to the receiver projected onto the emitter plane.
+float rectCorner(vec2 p,float h){
+    return atan(p.x*p.y,h*sqrt(dot(p,p)+h*h));
+}
+
+vec3 rectDirect(vec3 base,float metal,float rough,vec3 n,vec3 v){
+    vec3 centre=uRectCentre-vWorldPos;
+    vec3 facing=uRectNormalHeight.xyz;
+    float h=-dot(centre,facing);
+    if(h<=0.00001)return vec3(0.0);
+    vec3 right=uRectRightWidth.xyz,up=cross(facing,right);
+    vec2 origin=vec2(dot(centre,right),dot(centre,up));
+    const int steps=5;
+    vec2 cell=vec2(uRectRightWidth.w,uRectNormalHeight.w)/float(steps);
+    vec3 sum=vec3(0.0);
+    for(int y=0;y<steps;++y)for(int x=0;x<steps;++x){
+        vec2 offset=(vec2(x,y)+0.5-0.5*float(steps))*cell;
+        vec3 to=centre+right*offset.x+up*offset.y;
+        if(dot(n,to)<=0.0)continue;
+        float d2=dot(to,to);
+        if(d2<=1.e-12)continue;
+        float invD=inversesqrt(d2);
+        // Midpoint solid angle in the far field avoids cancellation.
+        // Close cells use their actual solid angle to bound grazing/contact
+        // response. The BRDF (including N.L) is sampled once per cell.
+        float omega=cell.x*cell.y*h*invD/d2;
+        if(d2<16.0*dot(cell,cell)){
+            vec2 lo=origin+offset-0.5*cell,hi=lo+cell;
+            omega=max(0.0,rectCorner(hi,h)+rectCorner(lo,h)
+                          -rectCorner(vec2(lo.x,hi.y),h)-rectCorner(vec2(hi.x,lo.y),h));
+        }
+        sum+=omega*SurfaceReflectance(base,metal,rough,n,v,to*invD);
+    }
+    return sum*uRectRadiance;
+}
 vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,float sunDiffuse,float dirShadow){
  // BRDF returns zero here. Avoid projecting and filtering the shadow when
  // sunlight cannot contribute. The receiver derivatives are captured in main.
  vec3 result=sunDiffuse==0.0?vec3(0.0):
      SurfaceReflectance(base,metal,rough,n,v,uLightDirection)*uLightColor*dirShadow;
+ if(uRectRightWidth.w>0.0)result+=rectDirect(base,metal,rough,n,v);
  ivec2 tileInfo=uHasDynamicLights?lightTile():ivec2(0);vec4 tileHeader=uHasDynamicLights?lightTexel(1+tileInfo.x):vec4(0);
  for(int item=0;item<int(tileHeader.y);++item){int record=tileInfo.y+int(lightTexel(int(tileHeader.x)+item).x)*4;
  vec4 lp=lightTexel(record),lc=lightTexel(record+1),ld=lightTexel(record+2),ls=lightTexel(record+3);
@@ -490,18 +554,14 @@ vec3 pbrLight(vec3 base,float metal,float rough,vec3 n,vec3 v,float sunDiffuse,f
     spec=textureLod(uEnvSpecular,envUV(uEnvironmentInverse*reflection),rough*(uEnvLevels-1.0)).rgb*uEnvironmentIntensity;
  }
 #ifdef JUDAS_ROOM_PROBE
- if(uRoomLevels>0.0 && !uTerrain){
-    vec3 p=vWorldPos-uRoomCentre.xyz;
-    vec3 margin=uRoomHalfSize.xyz-abs(p);
-    float edge=min(margin.x,min(margin.y,margin.z));
-    if(edge>0.0){
-       // Exit distance to the first wall along the reflected ray.
-       vec3 face=mix(-uRoomHalfSize.xyz,uRoomHalfSize.xyz,greaterThanEqual(reflection,vec3(0.0)));
-       vec3 t=abs(face-p)/max(abs(reflection),vec3(1e-8));
-       vec3 hit=p+reflection*min(t.x,min(t.y,t.z));
-       float weight=uRoomCentre.w>0.0?smoothstep(0.0,uRoomCentre.w,edge):1.0;
-       vec3 localSpec=textureLod(uRoomMap,envUV(normalize(hit)),rough*(uRoomLevels-1.0)).rgb;
-       spec=mix(spec,localSpec*uRoomHalfSize.w,weight);
+ if(!uTerrain){
+    vec4 rooms=sampleRoom(uRoomMap,uRoomCentre,uRoomHalfSize,uRoomLevels,reflection,rough);
+#if JUDAS_ROOM_PROBE >= 2
+    rooms+=sampleRoom(uRoomMapB,uRoomCentreB,uRoomHalfSizeB,uRoomLevelsB,reflection,rough);
+#endif
+    // Preserve global light in uncovered regions. Normalize overlapping interiors.
+    if(rooms.a>0.0){
+       spec=spec*max(0.0,1.0-rooms.a)+rooms.rgb/max(1.0,rooms.a);
        useSpec=true;
     }
  }
@@ -746,6 +806,48 @@ void main() {
     if(!uModern&&uMaterialModel!=0){vec3 c=max(FragColor.rgb,vec3(0.0));if(uMaterialModel==1)c/=1.0+dot(c,vec3(.2126,.7152,.0722));FragColor.rgb=mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(vec3(.0031308),c));}
 }
 )";
+
+// Keep the public portable source byte-identical across profiles. A desktop
+// renderer explicitly requests the probe-capable source before UBO rewriting.
+const char *MeshFragmentSource(bool diffuse) {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    if (diffuse) {
+        static const std::string variant = [] {
+            std::string text(kFragmentShaderSource);
+            const auto declarations = text.find("#ifdef JUDAS_ROOM_PROBE\nuniform sampler2D uRoomMap;");
+            const auto lighting = text.find("#ifdef JUDAS_ROOM_PROBE\n if(!uTerrain){");
+            if (declarations == std::string::npos || lighting == std::string::npos || declarations >= lighting)
+                return std::string{};
+            // Insert backwards so both positions refer to the canonical bytes.
+            text.insert(lighting, R"glsl(#ifdef JUDAS_DIFFUSE_PROBE
+ if(uBounceEnabled && !uTerrain && !uHairShading){
+    vec3 margin=uBounceHalfSize-abs(vWorldPos-uBounceCentre.xyz);
+    float edge=min(margin.x,min(margin.y,margin.z));
+    if(edge>0.0){
+       float weight=uBounceCentre.w>0.0?smoothstep(0.0,uBounceCentre.w,edge):1.0;
+       vec3 pos=max(n,vec3(0.0)),neg=min(n,vec3(0.0));
+       vec3 bounce=uBouncePositive*(pos*pos)+uBounceNegative*(neg*neg);
+       ambient+=weight*bounce*base*(1.0-metal)*(vec3(1.0)-f0);
+    }
+ }
+#endif
+)glsl");
+            text.insert(declarations, R"glsl(#ifdef JUDAS_DIFFUSE_PROBE
+uniform bool uBounceEnabled;
+uniform vec4 uBounceCentre;
+uniform vec3 uBounceHalfSize;
+uniform mat3 uBouncePositive,uBounceNegative;
+#endif
+)glsl");
+            return text;
+        }();
+        return variant.c_str();
+    }
+#else
+    (void)diffuse;
+#endif
+    return kFragmentShaderSource;
+}
 
 const char *const kShadowVertexShaderSource = R"(#version 330 core
 layout(location = 0) in vec3 aLocalPos;

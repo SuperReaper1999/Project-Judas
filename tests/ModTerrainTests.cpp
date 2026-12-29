@@ -87,7 +87,7 @@ std::string Slot(const std::string& op, SceneSession& session, ResourceManager& 
 }
 
 void PlayTerrain(Project& game, const Package& package, Store& store, const std::string& scenePath,
-                 EntityId owner, const AssetId& asset, bool useBaseMap = false) {
+                 EntityId owner, const AssetId& asset, bool useBaseMap = false, float initial = 3) {
     std::string error;
     Check(PrepareSession(game, false, error) && game.ModSession(), error);
     const auto& assets = game.ModSession()->assets;
@@ -118,27 +118,28 @@ void PlayTerrain(Project& game, const Package& package, Store& store, const std:
         Check(world->LiveTerrain().Surface(owner, {0, height(), 0}, brush, error), error);
         Check(world->LiveTerrain().Wait(owner, error), error);
     };
-    Check(std::abs(height() - 3) < .001f, "installed source height");
+    Check(std::abs(height() - initial) < .001f, "installed source height");
     sculpt();
-    Check(std::abs(height() - 4) < .001f, "raised terrain collision");
+    Check(std::abs(height() - (initial + 1)) < .001f, "raised terrain collision");
     InteractivePlay play;
     error = Slot("save", *session, resources, world, play);
     Check(error.empty(), error);
     sculpt();
-    Check(std::abs(height() - 5) < .001f, "second terrain edit");
+    Check(std::abs(height() - (initial + 2)) < .001f, "second terrain edit");
     error = Slot("load", *session, resources, world, play);
     Check(error.empty(), error);
-    Check(std::abs(height() - 4) < .001f && world->RuntimeDefinition(owner)->landscape->asset == asset,
+    Check(std::abs(height() - (initial + 1)) < .001f && world->RuntimeDefinition(owner)->landscape->asset == asset,
           "slot lost edited height or qualified identity");
     Check(Read(record->path) == package.files.at(package.manifest.assets.front().path),
           "runtime modified installed terrain bytes");
     Check(store.Disable(package.manifest.id, error), error);
     Check(!store.Remove(package.manifest.id, package.manifest.version, package.hash, error),
           "removed a leased version");
-    Check(std::abs(height() - 4) < .001f, "disabled loadout changed the running session");
+    Check(std::abs(height() - (initial + 1)) < .001f, "disabled loadout changed the running session");
     play.End();
-    std::cout << "Collision metres: authored 3, edited 4, edited again 5, restored 4. "
-                 "Disabled session retained its terrain lease.\n";
+    std::cout << "Collision metres: authored " << initial << ", edited " << initial + 1
+              << ", edited again " << initial + 2 << ", restored " << height() << ". "
+              << "Disabled session retained its terrain lease.\n";
 }
 
 void CheckDependent(const Project& game, const Contract& contract, Store& store,
@@ -351,18 +352,36 @@ void Run(const fs::path& root, const std::string& unique, const std::string& doc
           "removed mod slot admission: " + error);
     std::cout << "Removed version. Base session rejected the saved loadout before replacing its world.\n";
 }
+void RejectMeadowSave(Project& game, const AssetDatabase& assets, const Scene& meadow) {
+    std::string error;
+    JobSystem jobs(2);
+    ResourceManager resources(nullptr, &assets, &jobs);
+    auto session = std::make_shared<SceneSession>(game, game.StartupScenePath());
+    auto world = std::make_unique<RuntimeWorld>();
+    world->ConfigureProject(game.Settings());
+    world->SetSceneControl(session);
+    Check(world->Build(meadow, &resources, error), error);
+    auto* prior = world.get();
+    InteractivePlay play;
+    error = Slot("load", *session, resources, world, play);
+    Check(error.find("mod loadout/contract mismatch") != std::string::npos && prior == world.get(),
+          "incompatible terrain slot admission: " + error);
+    const auto hit = world->Physics().Raycast({0,12,0}, {0,-1,0}, 24);
+    Check(hit.hit && std::abs(hit.point.y - 3) < .001f, "rejected save changed collision");
+}
+
 void RunReplacement(const fs::path& root, const std::string& unique, const std::string& docs,
-                    bool leaveInstalled) {
+                    bool leaveInstalled, bool heights = false) {
     std::string error;
     Project game, mod;
     Check(Project::CreateNew((root/"game").string(), "Meadow " + unique, game, error), error);
-    auto source = TerrainV2::Create(33, 33, 1);
+    auto source = TerrainV2::Create(heights ? 81 : 33, 33, 1);
     std::fill(source.heights.begin(), source.heights.end(), 3.f);
     source.heights.front() = 3.25f;
     source.weights.front() = {.75f,.25f,0,0};
     source.layerColours[0] = {.05f,.65f,.08f};
     source.layerSurfaces[0] = "grass";
-    source.edits.push_back({TerrainV2::Edit::Kind::Remove, {12,3,12}, 1.25f});
+    if (!heights) source.edits.push_back({TerrainV2::Edit::Kind::Remove, {12,3,12}, 1.25f});
     auto original = Encode(source);
     auto terrainPath = game.Resolve("Assets/meadow.judasterrain");
     Write(terrainPath, original);
@@ -370,6 +389,12 @@ void RunReplacement(const fs::path& root, const std::string& unique, const std::
     base.Scan(game.RootDir(), game.AssetsDir());
     AssetRecord target;
     Check(base.Track(terrainPath, target, error), error);
+    AssetRecord neighbor;
+    const auto neighborPath = game.Resolve("Assets/neighbor.judasterrain");
+    if (heights) {
+        Write(neighborPath, original);
+        Check(base.Track(neighborPath, neighbor, error), error);
+    }
     game.Settings().startupScene = "Scenes/meadow.judas";
     Scene meadow;
     auto& field = meadow.CreateObject("Meadow");
@@ -394,6 +419,11 @@ export default class {
         probe.transform.position = {-6,8,-3};
         probe.body.emplace().motion = SceneBodyMotion::Dynamic;
         probe.body->initialLinearVelocity = {1,0,0};
+        if (heights) {
+            auto& gravity = meadow.CreateObject("Probe gravity").gravity.emplace();
+            gravity.kind = SceneGravityKind::Uniform;
+            gravity.regionRadius = 32;
+        }
     }
     Check(SaveSceneToFile(meadow, game.StartupScenePath(), error), error);
     const auto mapBytes = Read(game.StartupScenePath());
@@ -405,9 +435,10 @@ export default class {
     contract.registries = RegistryIdentity(game);
     contract.additions = {"scene","terrain"};
     auto revision = SceneFingerprintSha256(original);
-    contract.replacements["meadow"] = {{"terrain",target.id},revision,{{"terrain","appearance-only"}}};
+    contract.replacements["meadow"] = {{"terrain",target.id},revision,{{"terrain",heights ? "interior-heights" : "appearance-only"}}};
     game.Settings().modContract = ToJSON(contract).dump();
     Check(game.Save(error), error);
+    const auto projectBytes = Read(game.ProjectFile());
     const auto kit = (root/"kit").string();
     Check(ExportKit(game, kit, docs, error), error);
     Check(NewModProject(kit, (root/"mod").string(), "autumn", mod, error), error);
@@ -416,9 +447,21 @@ export default class {
     Check(ParseManifest(Read(draftPath), draft, error, true), error);
     AssetDatabase author;
     Check(OpenAuthorAssets(mod, author, error), error);
-    auto replacement = source;
-    replacement.layerColours[0] = {.9f,.08f,.32f};
-    replacement.materialDetail.roughness[0] = .5f;
+    TerrainV2::Source replacement;
+    Check(TerrainV2::LoadAsset(mod.Resolve("Kit/Assets/meadow.judasterrain"), replacement, error), error);
+    Check(Encode(replacement) == original, "kit did not preserve the pinned source");
+    if (heights) {
+        Check(!fs::exists(mod.Resolve("Kit/Assets/neighbor.judasterrain")), "kit leaked unrelated terrain");
+        // A raised plateau across the centre, with a second change on the
+        // first column of the short final page (global x=64).
+        for (unsigned z = 10; z <= 22; ++z)
+            for (unsigned x = 32; x <= 48; ++x)
+                replacement.heights[z * source.samplesX + x] = 5;
+        replacement.heights[16 * source.samplesX + 64] = 2;
+    } else {
+        replacement.layerColours[0] = {.9f,.08f,.32f};
+        replacement.materialDetail.roughness[0] = .5f;
+    }
     const std::string path = "Assets/autumn.judasterrain";
     Write(mod.Resolve(path), Encode(replacement));
     AssetRecord provider;
@@ -445,6 +488,11 @@ export default class {
     TerrainV2::Source effective;
     Check(TerrainV2::LoadAsset(alias->path, effective, error), error);
     Check(Encode(effective) == Encode(replacement), "replacement appearance or source state lost");
+    if (heights) {
+        const auto* other = active->assets.Find(neighbor.id);
+        Check(other && other->owner.empty() && other->path == neighborPath && Read(other->path) == original,
+              "replacement captured an unrelated asset with identical bytes");
+    }
     if (leaveInstalled) return;
 
     WorldRegion region;
@@ -468,20 +516,54 @@ export default class {
     incompatible.spacing = .75f;
     reject(incompatible, "geometry");
     incompatible = replacement;
-    incompatible.edits.clear();
-    reject(incompatible, "authored edits");
+    if (heights) incompatible.edits.push_back({TerrainV2::Edit::Kind::Remove, {0,3,0}, 1});
+    else incompatible.edits.clear();
+    reject(incompatible, heights ? "volume edits" : "authored edits");
     incompatible = replacement;
     incompatible.layerSurfaces[0] = "stone";
     reject(incompatible, "surface labels");
     incompatible = replacement;
-    incompatible.weights.front() = {1,0,0,0};
-    reject(incompatible, "heights or weights");
+    incompatible.weights[16 * source.samplesX + 16] = {0,1,0,0};
+    reject(incompatible, "weights");
+    if (heights) {
+        incompatible = replacement;
+        incompatible.layerColours[0].x = .7f;
+        reject(incompatible, "materials");
+        incompatible = replacement;
+        incompatible.heights[16 * source.samplesX + 79] += 1;
+        reject(incompatible, "boundary heights");
+        incompatible = replacement;
+        incompatible.heights[32 * source.samplesX + 64] += 1;
+        reject(incompatible, "boundary heights");
+
+        auto staleRequest = package;
+        staleRequest.manifest.replacements.front().revision = std::string(64,'0');
+        RejectInstall(game, staleRequest, "revision/type mismatch");
+        auto malformed = contract;
+        malformed.replacements.at("meadow").interface["extra"] = true;
+        Check(!ParseContract(ToJSON(malformed).dump(), malformed, error), "accepted ambiguous terrain grant");
+
+        auto conflict = package;
+        auto& rival = conflict.manifest;
+        rival.id = "winter";
+        auto& asset = rival.assets.front();
+        asset.id = QualifiedAsset(rival.game, rival.id, asset.local);
+        rival.replacements.front().provider.value = asset.id;
+        std::string bytes;
+        Check(EncodePackage(conflict, bytes, error) && DecodePackage(bytes, conflict, error), error);
+        Check(InstallForGame(game, conflict, error), error);
+        Check(!store.Enable(contract, "winter", draft.version, conflict.hash, false, error) &&
+              error.find("replacement conflict") != std::string::npos, "competing terrain grant: " + error);
+        Check(store.Remove("winter", draft.version, conflict.hash, error), error);
+        std::cout << "Rejected competing terrain providers before selection.\n";
+    }
+    const std::string reason = heights ? "boundary heights" : "heights or weights";
     incompatible = replacement;
     incompatible.heights.front() += .5f;
-    reject(incompatible, "heights or weights");
+    reject(incompatible, reason);
     Write(mod.Resolve(path), Encode(incompatible));
     Package rejected;
-    Check(!AuthorPackage(mod, draft, rejected, error) && error.find("heights or weights") != std::string::npos,
+    Check(!AuthorPackage(mod, draft, rejected, error) && error.find(reason) != std::string::npos,
           "kit-bound publication accepted an incompatible source: " + error);
 
     auto foreign = package;
@@ -503,7 +585,7 @@ export default class {
     Write(badPath, Encode(incompatible));
     candidate.files.at(draft.id + ":" + path) = badPath.string();
     Check(!ComposeContent(game, contract, candidate, base, {}, previous, error) &&
-          error.find("heights or weights") != std::string::npos &&
+          error.find(reason) != std::string::npos &&
           previous.assets.Find(target.id) && previous.assets.Find(target.id)->path == owned->path &&
           previous.snapshot.files == active->snapshot.files, "failed composition altered previous view: " + error);
     previous = {};
@@ -511,30 +593,36 @@ export default class {
 
     auto stale = contract;
     stale.replacements["meadow"].revision = std::string(64,'0');
+    Check(!ComposeContent(game, stale, active->snapshot, base, {}, previous, error) &&
+          error.find("another base revision") != std::string::npos, "base hash preflight: " + error);
     game.Settings().modContract = ToJSON(stale).dump();
     Check(!PrepareSession(game, false, error) && game.ModSession().get() == active,
           "failed refresh discarded the prior effective session");
     game.Settings().modContract = ToJSON(contract).dump();
-    PlayTerrain(game, package, store, game.Settings().startupScene, owner, target.id, true);
+    PlayTerrain(game, package, store, game.Settings().startupScene, owner, target.id, true, heights ? 5 : 3);
     game.SetModSession({});
+    if (heights) {
+        // Even the same mod ID/version with different authorized heights
+        // must not inherit the first provider's saved sculpt.
+        auto alternate = package;
+        ReplacePayload(alternate, path, original);
+        Check(EncodePackage(alternate, bytes, error) && DecodePackage(bytes, alternate, error), error);
+        Check(InstallForGame(game, alternate, error), error);
+        Check(store.Enable(contract, draft.id, draft.version, alternate.hash, false, error), error);
+        Check(PrepareSession(game, false, error) && game.ModSession(), error);
+        RejectMeadowSave(game, game.ModSession()->assets, meadow);
+        game.SetModSession({});
+        Check(store.Disable(draft.id, error) && store.Remove(draft.id, draft.version, alternate.hash, error), error);
+        Check(Read(neighborPath) == original, "unrelated source changed");
+        std::cout << "Changed package hash rejected the saved edit and retained 3 m collision.\n";
+    }
     Check(store.Remove(draft.id, draft.version, package.hash, error), error);
     Check(PrepareSession(game, false, error) && !game.ModSession(), "provider still selected");
     base.Scan(game.RootDir(), game.AssetsDir());
     Check(base.Find(target.id) && base.Find(target.id)->owner.empty() && !base.Find(provider.id) &&
-          Read(terrainPath) == original && Read(game.StartupScenePath()) == mapBytes,
+          Read(game.ProjectFile()) == projectBytes && Read(terrainPath) == original && Read(game.StartupScenePath()) == mapBytes,
           "removal changed the base source or map");
-    JobSystem jobs(2);
-    ResourceManager resources(nullptr, &base, &jobs);
-    auto session = std::make_shared<SceneSession>(game, game.StartupScenePath());
-    auto world = std::make_unique<RuntimeWorld>();
-    world->ConfigureProject(game.Settings());
-    world->SetSceneControl(session);
-    Check(world->Build(meadow, &resources, error), error);
-    auto* prior = world.get();
-    InteractivePlay play;
-    error = Slot("load", *session, resources, world, play);
-    Check(error.find("mod loadout/contract mismatch") != std::string::npos && prior == world.get(),
-          "removed replacement slot admission: " + error);
+    RejectMeadowSave(game, base, meadow);
     std::cout << "Restored the base meadow and retained its original map and terrain bytes.\n";
 }
 } // namespace
@@ -542,19 +630,21 @@ export default class {
 int main(int argc, char** argv) {
     try {
         const auto unique = std::to_string(Clock::now().time_since_epoch().count());
-        const bool stage = argc == 4 && std::string(argv[2]) == "--stage-replacement";
-        Check(argc == 2 || stage, "usage: judas_mod_terrain_tests <docs-directory> [--stage-replacement new-directory]");
+        const bool heights = argc == 4 && std::string(argv[2]) == "--stage-heights";
+        const bool stage = heights || (argc == 4 && std::string(argv[2]) == "--stage-replacement");
+        Check(argc == 2 || stage, "usage: judas_mod_terrain_tests <docs-directory> [--stage-replacement|--stage-heights new-directory]");
         const auto root = stage ? fs::absolute(argv[3]) : fs::temp_directory_path()/("judas-mod-terrain-" + unique);
         Check(!fs::exists(root), "fixture path already exists");
 #if defined(__linux__) && !defined(__ANDROID__)
         Check(setenv("XDG_DATA_HOME", (root/"profile").c_str(), 1) == 0, "isolate profile");
 #endif
         if (stage) {
-            RunReplacement(root, unique, argv[1], true);
+            RunReplacement(root, unique, argv[1], true, heights);
             return 0;
         }
         Run(root/"addition", unique, argv[1]);
         RunReplacement(root/"replacement", unique, argv[1], false);
+        RunReplacement(root/"heights", unique + "-h", argv[1], false, true);
         fs::remove_all(root);
         return 0;
     } catch (const std::exception& e) {

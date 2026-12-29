@@ -65,10 +65,10 @@ void SkinShadowContracts(Renderer& r){
  Check(handle.IsValid(),"upload camera LOD fixture");
  r.BeginFrame(128,128);
  r.SetCamera(glm::mat4(1),glm::perspective(glm::radians(60.f),1.f,.1f,500.f));
- auto triangles=[&](float depth,float multiplier){
+ auto triangles=[&](float depth,float multiplier,const std::vector<glm::mat4>* pose=nullptr){
     r.SetMeshLodMultiplier(multiplier);
     auto before=r.Stats().triangles;
-    r.DrawMesh(handle,{-16,-16,-depth},{1,0,0,0},{1,1,1},{},{1,1,1},1);
+    r.DrawMesh(handle,{-16,-16,-depth},{1,0,0,0},{1,1,1},{},{1,1,1},1,pose);
     return r.Stats().triangles-before;
  };
  const auto full=data.indices.size()/3;
@@ -76,6 +76,21 @@ void SkinShadowContracts(Renderer& r){
  auto farCount=triangles(200,1);
  Check(farCount && farCount<full,"distant camera selects reduced skinned triangles");
  Check(triangles(200,0)==full,"zero multiplier forces full geometry");
+ // Reuse the palette address as an animation update would. Owner depths
+ // of 200 and 24 are on opposite sides of the rest-pose threshold.
+ std::vector<glm::mat4> pose(2,glm::mat4(1));
+ pose[1][3].z=198;
+ Check(triangles(200,1,&pose)==full,"one approaching joint protects nearby detail");
+ for(auto& joint:pose)joint[3].z=176;
+ Check(triangles(200,1,&pose)==full,"near pose on distant owner retains full geometry");
+ for(auto& joint:pose)joint[3].z=-176;
+ Check(triangles(24,1,&pose)==farCount,"distant pose on near owner selects reduced geometry");
+ Check(triangles(24,0,&pose)==full,"posed geometry respects the full-detail override");
+ for(auto& joint:pose)joint[3].x=1000;
+ Check(triangles(24,1,&pose)==0,"offscreen pose remains culled");
+ pose.resize(1);
+ pose[0]=glm::mat4(1);
+ Check(triangles(24,1,&pose)==0,"incomplete palette cannot submit geometry");
  r.SetMeshLodMultiplier(1);
  r.EndFrame();
  r.DestroyMesh(handle);

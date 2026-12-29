@@ -379,7 +379,7 @@ struct Context {
     static constexpr size_t maxJobs = 4096;
     // An engaged holding denotes a finalizer, including one registered
     // with undefined. Neither kind of job needs a JS allocation during GC.
-    struct Job { Value callback; std::optional<Value> holding; };
+    struct Job { Value callback; std::optional<Value> holding; bool asyncTask = false; };
     std::vector<Job> jobs;
     void drainJobs();
     void begin(unsigned budget = 0);

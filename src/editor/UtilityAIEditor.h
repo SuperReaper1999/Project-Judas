@@ -22,6 +22,7 @@ struct UtilityAIEditor {
     std::vector<std::string> undo;
     int action = 0, runtimeAgent = 0;
     bool followSelected=true;
+    std::uint64_t comparisonLifetime = 0;
 
     bool Dirty() const;
     bool Guard(EditorPanelState&) const;
@@ -30,5 +31,6 @@ struct UtilityAIEditor {
     bool Save(AssetDatabase&, std::string& error);
     void Remember();
     void Discard();
+    void LiveDecisions(const std::vector<ScriptAIInspection>& agents);
     void Panel(EditorPanelState&);
 };

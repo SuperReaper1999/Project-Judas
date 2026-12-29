@@ -39,6 +39,7 @@ class EditorAutomation {
     void RunPlanetBuildCheck(bool reopen);
     void RunSimulationChecks(EditorRequests &);
     void RunPlayCycle();
+    void RunDiffuseCheck(const std::string& prefix);
     void RunProcessCheck(const std::string &mode);
     void RunDropCheck(const std::string &mode);
     void RunMultiPluginCheck(const std::string &mode);

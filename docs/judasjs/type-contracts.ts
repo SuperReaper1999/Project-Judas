@@ -2,7 +2,11 @@
  * Positive calls must remain accepted; @ts-expect-error calls must remain errors.
  * Actual execution/value validation is covered by native tests and the cookbook.
  */
-import {world, physics, Entity, LocalPlayer, engine, settings} from 'judas';
+import {world, physics, Entity, LocalPlayer, engine, settings, scripts} from 'judas';
+
+queueAsyncTask(async () => { await Promise.resolve(1); });
+// @ts-expect-error A synchronous task cannot be awaited by the dispatcher.
+queueAsyncTask(() => 1);
 
 declare const owner: Entity;
 declare const player: LocalPlayer;
@@ -134,3 +138,14 @@ owner.terrain.setRoad(junction.slice(0, 5), 7, {junction:'T'});
 owner.terrain.setRoad(junction, 7, {junction:'X', neighbour:'51'});
 // @ts-expect-error The junction option accepts only the two supported layouts.
 owner.terrain.setRoad(junction, 7, {junction:'roundabout'});
+
+const meal = scripts.rule('$0 && $1 >= 2', true, 4);
+if (typeof meal === 'boolean') {
+  const eligible: boolean = meal;
+}
+// @ts-expect-error Rule errors and numbers must be handled.
+const unsafeDecision: boolean = scripts.rule('true');
+// @ts-expect-error Rule inputs are primitive numbers or booleans.
+scripts.rule('$0', {coins: 2});
+// @ts-expect-error An expression is required.
+scripts.rule();

@@ -81,6 +81,19 @@ void ResourceManager::TraceTask(const LoadTask& task, ResourceTracePoint point, 
     if (task.trace) task.trace(ResourceTraceEvent{point, task.id, task.path, task.generation, bytes});
 }
 
+// DecodeCookedTexture has already validated every level through 1x1.
+// Retain a complete suffix so both graphics backends upload from level zero.
+// Source images have no authored chain and keep their normal upload path.
+static void LimitCookedColour(TextureData& image, unsigned maxEdge) {
+    if (!maxEdge || image.levels.empty()) return;
+    auto first = std::find_if(image.levels.begin(), image.levels.end(), [maxEdge](const TextureMip& mip) {
+        return unsigned(std::max(mip.width, mip.height)) <= maxEdge;
+    });
+    image.levels.erase(image.levels.begin(), first);
+    image.width = image.levels.front().width;
+    image.height = image.levels.front().height;
+}
+
 // The CPU stage: file read + decode. Runs on a worker (async) or on the
 // caller (blocking). Touches only the task — never the manager.
 void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
@@ -122,7 +135,25 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
         if(task.succeeded&&task.mesh.materials.empty()&&task.mesh.lods.empty()&&!GenerateMeshTangents(task.mesh)){task.succeeded=false;task.error="could not generate mesh tangents";}
     } else if(task.type==AssetType::Material){
         task.material=std::make_shared<MaterialDefinition>();task.succeeded=ParseMaterial(std::string(bytes.begin(),bytes.end()),*task.material,task.error);
-        if(task.succeeded)for(auto& map:task.material->maps)if(!map.asset.empty()){auto path=task.texturePaths.find(map.asset);if(path==task.texturePaths.end()){task.succeeded=false;task.error="missing/wrong-type material texture "+map.asset;break;}std::vector<uint8_t> imageBytes;if(!ReadWholeFile(path->second,imageBytes,task.error,context,&cancelled)||!DecodeTextureFromMemory(imageBytes.data(),imageBytes.size(),path->second,map.embedded,task.error)){task.cancelled=cancelled;task.succeeded=false;break;}}
+        for (size_t slot = 0; task.succeeded && slot < task.material->maps.size(); ++slot) {
+            auto& map = task.material->maps[slot];
+            if (map.asset.empty()) continue;
+            const auto path = task.texturePaths.find(map.asset);
+            if (path == task.texturePaths.end()) {
+                task.succeeded = false;
+                task.error = "missing/wrong-type material texture " + map.asset;
+                break;
+            }
+            std::vector<uint8_t> imageBytes;
+            if (!ReadWholeFile(path->second, imageBytes, task.error, context, &cancelled) ||
+                !DecodeTextureFromMemory(imageBytes.data(), imageBytes.size(), path->second, map.embedded, task.error)) {
+                task.cancelled = cancelled;
+                task.succeeded = false;
+                break;
+            }
+            if ((slot == 0 || slot == 4) && task.material->model != MaterialModel::Legacy)
+                LimitCookedColour(map.embedded, task.cookedColourMaxEdge);
+        }
     } else if(task.type==AssetType::Environment){task.succeeded=DecodeEnvironment(bytes,task.environment,task.error);
     } else if(task.type==AssetType::SpriteSheet){task.spriteSheet=std::make_shared<SpriteSheet>();task.succeeded=ParseSpriteSheet(std::string(bytes.begin(),bytes.end()),*task.spriteSheet,task.error);
         if(task.succeeded){auto image=task.texturePaths.find(task.spriteSheet->texture);TextureData decoded;std::vector<uint8_t> imageBytes;
@@ -196,6 +227,7 @@ ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expe
     task->path = path;
     task->generation = entry.generation;
     task->priority=priority;
+    task->cookedColourMaxEdge = m_cookedColourMaxEdge;
     std::error_code sizeError;auto size=std::filesystem::file_size(path,sizeError);
     task->admissionBytes=sizeError?1:std::max<std::uint64_t>(1,size>std::numeric_limits<std::uint64_t>::max()/8?std::numeric_limits<std::uint64_t>::max():size*8);
     if(std::filesystem::path(path).extension()==".judasmesh"){
@@ -274,8 +306,23 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
                 part.sourceMaterialKey=task->mesh.materialKeys[part.material];
         entry.skeletal=task->mesh.skeletal;entry.meshMaterials=std::move(task->mesh.materials);entry.meshPrimitives=std::move(task->mesh.primitives);for(auto& m:entry.meshMaterials)for(auto& map:m.maps){map.embedded=TextureData{};std::vector<uint8_t>().swap(map.encodedImage);}
     } else if(task->type==AssetType::Material){
-        if(m_renderer)entry.material=m_renderer->CreateMaterial(*task->material);
-        entry.bytes=sizeof(MaterialDefinition);for(auto& map:task->material->maps){entry.bytes+=EstimateTextureBytes(map.embedded)+map.encodedImage.size();map.embedded=TextureData{};std::vector<uint8_t>().swap(map.encodedImage);}entry.materialDefinition=task->material;
+        entry.bytes = sizeof(MaterialDefinition);
+        if (m_renderer) {
+            entry.material = m_renderer->CreateMaterial(*task->material);
+            if (!entry.material.IsValid()) {
+                entry.bytes = 0;
+                Fail(entry, "material upload failed");
+                return;
+            }
+            // Charge the uploaded format immediately, including BC expansion.
+            entry.bytes += m_renderer->MaterialResidentBytes(entry.material);
+        }
+        for (auto& map : task->material->maps) {
+            if (!m_renderer) entry.bytes += EstimateTextureBytes(map.embedded) + map.encodedImage.size();
+            map.embedded = {};
+            std::vector<uint8_t>().swap(map.encodedImage);
+        }
+        entry.materialDefinition = task->material;
     } else if(task->type==AssetType::Environment){if(m_renderer)entry.environment=m_renderer->CreateEnvironment(task->environment);entry.bytes=0;for(auto& level:task->environment.specular)entry.bytes+=level.pixels.size()*6;entry.bytes+=task->environment.diffuse.pixels.size()*6+task->environment.brdf.size()*4;
     } else if(task->type==AssetType::SpriteSheet){entry.spriteSheet=task->spriteSheet;entry.bytes=EncodeSpriteSheet(*entry.spriteSheet).size();
     } else if(task->type==AssetType::PhysicalMaterial){entry.physicalMaterial=task->physicalMaterial;entry.bytes=sizeof(PhysicalMaterial)+entry.physicalMaterial->surface.size();
@@ -950,12 +997,16 @@ void ResourceManager::RefreshResidentBytes() {
                 m_stats.pinnedBytes += e.bytes;
         }
     for (auto &task : m_inFlight)
-        if (task->stage.load(std::memory_order_acquire) == 2 && task->succeeded)
+        if (task->stage.load(std::memory_order_acquire) == 2 && task->succeeded) {
+            if (task->type == AssetType::Material && task->material)
+                for (const auto& map : task->material->maps)
+                    m_stats.preparedBytes += TexturePayloadBytes(map.embedded);
             m_stats.preparedBytes += task->type == AssetType::Mesh
                                          ? EstimateMeshBytes(task->mesh)
                                      : task->type == AssetType::Texture
                                          ? TexturePayloadBytes(task->texture)
                                          : 0;
+        }
     m_stats.peakBytesResident =
         std::max(m_stats.peakBytesResident, m_stats.bytesResident);
 }

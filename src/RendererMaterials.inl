@@ -119,7 +119,7 @@ EnvironmentHandle Renderer::CreateEnvironment(const EnvironmentData& data){
  glBindTexture(GL_TEXTURE_2D,GLuint(previous));EnvironmentHandle handle{unsigned(m_environments.size())};m_environments.push_back(e);return handle;
 }
 void Renderer::DestroyEnvironment(EnvironmentHandle handle){if(!handle.IsValid()||handle.id>=m_environments.size())return;auto& e=m_environments[handle.id];if(!e.alive)return;glDeleteTextures(1,&e.specular);glDeleteTextures(1,&e.diffuse);glDeleteTextures(1,&e.brdf);e={};}
-void Renderer::SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour){glClearColor(colour.x,colour.y,colour.z,1);m_weatherBackground=colour;m_linearRendering=linear;m_exposure=exposure;m_environment=environment;m_environmentIntensity=intensity;m_environmentRotation=glm::normalize(rotation);m_environmentBackground=background;m_roomMap={};}
+void Renderer::SetSceneAppearance(bool linear,float exposure,EnvironmentHandle environment,float intensity,const glm::quat& rotation,bool background,const glm::vec3& colour){glClearColor(colour.x,colour.y,colour.z,1);m_weatherBackground=colour;m_linearRendering=linear;m_exposure=exposure;m_environment=environment;m_environmentIntensity=intensity;m_environmentRotation=glm::normalize(rotation);m_environmentBackground=background;m_rooms={};m_diffuseProbe.reset();}
 void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& binding,
                             TextureHandle generated, const glm::vec3&, float alpha, bool shadow, bool solid) {
  ++m_stats.materialApplications;
@@ -237,21 +237,40 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
    uniforms.Int(names[i-1],int(4+i)); uniforms.Int(present[i-1],texture.IsValid());
   }
   const GpuEnvironment* env=m_environment.IsValid()&&m_environment.id<m_environments.size()&&m_environments[m_environment.id].alive?&m_environments[m_environment.id]:nullptr;
-  const GpuEnvironment* room=nullptr;
+  const GpuEnvironment* brdfSource=env;
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-  if(m_capabilities.limits.fragmentTextureUnits>=19){
-   if(m_roomMap.IsValid()&&m_roomMap.id<m_environments.size()&&m_environments[m_roomMap.id].alive)
-    room=&m_environments[m_roomMap.id];
-   uniforms.Float("uRoomLevels",room?float(room->levels):0.f);
-   if(room){
-    glActiveTexture(GL_TEXTURE0+18);
-    glBindTexture(GL_TEXTURE_2D,room->specular);
-    glBindSampler(18,0);
-    uniforms.Int("uRoomMap",18);
-    uniforms.Vec4("uRoomCentre",glm::value_ptr(glm::vec4(m_roomCentre,m_roomBlend)));
-    uniforms.Vec4("uRoomHalfSize",glm::value_ptr(glm::vec4(m_roomHalfSize,m_roomIntensity)));
-   }
+  const bool bounce=m_linearRendering && m_diffuseProbe.has_value();
+  uniforms.Int("uBounceEnabled",bounce);
+  if(bounce){
+   const auto& d=*m_diffuseProbe;
+   uniforms.Vec4("uBounceCentre",glm::value_ptr(glm::vec4(d.centre,d.fade)));
+   uniforms.Vec3("uBounceHalfSize",glm::value_ptr(d.halfSize));
+   uniforms.Mat3("uBouncePositive",glm::value_ptr(glm::mat3(d.faces[0],d.faces[1],d.faces[2])));
+   uniforms.Mat3("uBounceNegative",glm::value_ptr(glm::mat3(d.faces[3],d.faces[4],d.faces[5])));
   }
+  auto bindRoom = [&](unsigned slot, const char* levels, const char* sampler,
+                      const char* centre, const char* halfSize) {
+   const auto& probe=m_rooms[slot];
+   const auto map=probe.map;
+   if(!map.IsValid() || map.id>=m_environments.size() || !m_environments[map.id].alive){
+    uniforms.Float(levels,0.f);
+    return;
+   }
+   const auto& room=m_environments[map.id];
+   if(!brdfSource) brdfSource=&room;
+   const unsigned unit=18+slot;
+   glActiveTexture(GL_TEXTURE0+unit);
+   glBindTexture(GL_TEXTURE_2D,room.specular);
+   glBindSampler(unit,0);
+   uniforms.Int(sampler,int(unit));
+   uniforms.Float(levels,float(room.levels));
+   uniforms.Vec4(centre,glm::value_ptr(glm::vec4(probe.centre,probe.blend)));
+   uniforms.Vec4(halfSize,glm::value_ptr(glm::vec4(probe.halfSize,probe.intensity)));
+  };
+  if(m_capabilities.limits.fragmentTextureUnits>=19)
+   bindRoom(0,"uRoomLevels","uRoomMap","uRoomCentre","uRoomHalfSize");
+  if(m_capabilities.limits.fragmentTextureUnits>=20)
+   bindRoom(1,"uRoomLevelsB","uRoomMapB","uRoomCentreB","uRoomHalfSizeB");
 #endif
   uniforms.Int("uEnvironmentEnabled",env!=nullptr);
   uniforms.Float("uEnvironmentIntensity",m_environmentIntensity);
@@ -259,7 +278,7 @@ void Renderer::BindMaterial(const GpuMaterial* gpu, const MaterialBinding& bindi
   const auto inverse=glm::mat3_cast(glm::conjugate(m_environmentRotation));
   uniforms.Mat3("uEnvironmentInverse",glm::value_ptr(inverse));
   const char* envNames[]={"uEnvDiffuse","uEnvSpecular","uBRDF"};
-  const GLuint textures[]={env?env->diffuse:0,env?env->specular:0,env?env->brdf:(room?room->brdf:0)};
+  const GLuint textures[]={env?env->diffuse:0,env?env->specular:0,brdfSource?brdfSource->brdf:0};
   for(unsigned i=0;i<3;++i){
    glActiveTexture(GL_TEXTURE0+9+i); glBindTexture(GL_TEXTURE_2D,textures[i]); glBindSampler(9+i,0);
    uniforms.Int(envNames[i],int(9+i));

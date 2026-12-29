@@ -33,6 +33,21 @@ export default class {
  },'test brain');}
  start(){this.make();
   let conversions=0,rejected=0;
+  const group=[];
+  const attempt=limit=>{
+    try{group.push(new UtilityAgent(definition,{},'worker',limit));return true;}
+    catch(e){return false;}
+  };
+  const invalid=[null,true,'32',17,31.5,33,{valueOf:()=>{conversions++;return 32;}}];
+  this.state.invalid=invalid.filter(limit=>!attempt(limit)).length;
+  // The original brain already occupies one place.
+  for(let i=1;i<16;i++)group.push(new UtilityAgent(definition));
+  this.state.defaultBound=!attempt(undefined);
+  for(let i=16;i<32;i++)group.push(new UtilityAgent(definition,{},'worker',32));
+  this.state.expandedBound=!attempt(32);
+  group.pop().dispose();
+  this.state.reused=!attempt(undefined)&&attempt(32);
+  for(const member of group)member.dispose();
   const hostile={valueOf:()=>{conversions++;this.brain.dispose();return .1;}};
   try{this.brain.tick(hostile,[]);}catch(e){rejected++;}
   // Use an independent agent: errors intentionally fail the active action.
@@ -88,6 +103,10 @@ export default class {
     const auto state=scripts->Capture();Check(state.size()==1,"one script owner captured");
     if(state.empty())return 2;
     const auto values=J::parse(state[0].json);std::cout<<"STATE "<<values.dump()<<'\n';
+    Check(values.value("invalid",0)==7,"invalid slot limits reject without coercion or allocation");
+    Check(values.value("defaultBound",false),"default creation rejects agent 17");
+    Check(values.value("expandedBound",false),"explicit larger group accepts 32 and rejects 33");
+    Check(values.value("reused",false),"disposal frees capacity without changing the default");
     Check(values.value("disposed",false),"disposal from action start leaves no running result or dangling owner");
     Check(values.value("completed",false),"update-to-finish returns the actual completed outcome");
     Check(values.value("snapshotIsolation",false),"AI snapshots preserve own key order and return independent mutable data");

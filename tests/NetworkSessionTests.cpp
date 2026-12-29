@@ -348,6 +348,74 @@ int ProcessClient(const fs::path& project, unsigned port, const fs::path& output
     return 0;
 }
 
+// Drive the real client's presentation clock independently of socket scheduling.
+// Only omit self-contained publications. Protocol 2 deltas require ordered TCP.
+void PresentationHistoryTests(Instance& client, NetworkTransport& service, uint32_t peer, double& now) {
+    auto& net = client.Net();
+    std::string error;
+    auto root = [](float x) {
+        return Json{{"id", "box"}, {"entity", "2"}, {"owner", "host"}, {"state", nullptr},
+                    {"p", {x, 1, 0}}, {"q", {0, 0, 0, 1}}, {"v", {0, 0, 0}}, {"w", {0, 0, 0}}};
+    };
+    auto send = [&](unsigned tick, Json row) {
+        Json entries = Json::array();
+        if (!row.is_null()) entries.push_back(std::move(row));
+        Json frame = {{"t", "snapshot"}, {"tick", tick}, {"entries", entries}, {"peers", Json::array()}};
+        Check(service.Send(peer, frame.dump(), false, error), "queue presentation tick " + std::to_string(tick));
+    };
+    auto advance = [&](double elapsed, unsigned accepted) {
+        now += elapsed;
+        // Retrying at the same timestamp makes a burst deterministic even if
+        // the OS splits it across reads. Bound the wait for a missing frame.
+        for (unsigned attempt = 0; attempt < 100; ++attempt) {
+            service.Poll(now);
+            client.world.PumpNetwork(now);
+            if (net.Stats().snapshots >= accepted || net.Status() != "connected") break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        Check(net.Status() == "connected" && net.Stats().snapshots == accepted && !net.Stats().rejected,
+              "accepted publication count " + std::to_string(accepted) + ": " + net.Error());
+    };
+    SceneTransform pose;
+    auto at = [&](float x) {
+        return net.Presentation(2, pose) && std::abs(pose.position.x - x) < .001f;
+    };
+
+    send(1, root(0));
+    advance(0, 1);
+    send(2, root(10));
+    advance(.2, 2);
+    Check(at(5), "ordinary 100 ms presentation delay interpolates between fresh samples");
+    advance(.5, 2);
+    Check(at(10) && net.Stats().snapshotAge >= .5, "silence holds the last endpoint without extrapolation");
+
+    // Omit tick 3. Deliver a late full tick and duplicate before a delta
+    // that must still inherit tick 4's position, all in one receive burst.
+    send(4, root(40));
+    send(2, root(-20));
+    send(4, root(-40));
+    send(5, Json{{"id", "box"}});
+    advance(0, 4);
+    Check(at(40), "stalled presentation restarts at fresh state despite late and duplicate publications");
+    send(6, root(50));
+    send(7, root(60));
+    advance(.2, 6);
+    Check(at(50), "equal-time burst interpolates to the newest endpoint only");
+
+    send(8, nullptr);
+    advance(.01, 7);
+    Check(!net.Presentation(2, pose), "absent authored root exposes no stale presentation");
+    send(9, root(90));
+    advance(.01, 8);
+    Check(at(90), "rapid interest re-entry presents the current root immediately");
+    send(10, root(100));
+    advance(.25, 9);
+    Check(at(96), "interpolation remains active at the inclusive 250 ms gap limit");
+    send(11, root(110));
+    advance(.251, 10);
+    Check(at(110), "gap beyond the limit starts a new history");
+}
+
 void HandshakeDeadlineTests(Content& content) {
     // Independent framed TCP endpoint: it speaks valid pings but deliberately
     // withholds the session welcome. Socket activity must not renew the session
@@ -406,6 +474,7 @@ void HandshakeDeadlineTests(Content& content) {
             for (unsigned i = 0; i < 45; ++i) pump(.05);
             Check(client.Net().Status() == "connected" && controlsReceived,
                   "completed handshake survives its old deadline and delivers actual controls");
+            PresentationHistoryTests(client, service, peer, now);
         } else {
             for (unsigned i = 0; i < 40 && client.Net().Status() != "disconnected"; ++i) pump(.05);
             Check(client.Net().Status() == "disconnected" &&
@@ -624,7 +693,41 @@ void RuntimeSpawnSession(const fs::path& root) {
 
 // Independent receiving process for test_dedicated_runtime_rig.py. Host-only
 // gameplay stays gated by the dedicated launch flag in the shared script.
-int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool empty) {
+// A fully admitted wire peer still has no operator privileges.
+int AttemptResume(unsigned port, const fs::path& trigger, const std::string& fingerprint) {
+    NetworkTransport wire;
+    std::string error;
+    Check(wire.Connect("127.0.0.1", port, {}, error), "connect operator negative fixture");
+    const auto start = std::chrono::steady_clock::now();
+    bool welcomed = false, sent = false;
+    for (;;) {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+        if (now > 30) throw std::runtime_error("resume attempt timed out");
+        wire.Poll(now);
+        for (const auto& event : wire.Events()) {
+            if (event.type == NetworkTransport::Event::Connected)
+                Check(wire.Send(1, Json{{"t","hello"},{"version",2},{"content",fingerprint},
+                                        {"name","Fixture"},{"token",""}}.dump(), false, error), "send valid hello");
+            if (event.type == NetworkTransport::Event::Message &&
+                Json::parse(event.data).value("t","") == "welcome") {
+                welcomed = true;
+                std::cout << "WIRE READY" << std::endl;
+            }
+            if (event.type == NetworkTransport::Event::Disconnected) {
+                Check(sent, "host closed wire peer after resume attempt");
+                return 0;
+            }
+        }
+        if (welcomed && !sent && fs::exists(trigger)) {
+            sent = wire.Send(1, Json{{"t","resume"}}.dump(), false, error);
+            Check(sent, "attempt remote resume");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    }
+}
+
+int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,const std::string& mode) {
+    const bool empty = mode == "empty";
     Project project;
     Scene scene;
     std::string error;
@@ -642,6 +745,12 @@ int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool e
     const bool built=world.Build(scene,&resources,error,&project.Settings().classification,&project.Settings().navigation);
     Check(built&&
           input.SetMap(project.Settings().input,error),"observer world "+error);
+    if (mode == "resume") {
+        std::string fingerprint;
+        Check(ComputeSaveContentFingerprint(project, assets, world.SceneControl()->Scenes(), fingerprint, error),
+              "compute fixture content identity");
+        return AttemptResume(port, signal, fingerprint);
+    }
     auto& net=world.Network();
     NetworkSession::Options options;
     options.address="127.0.0.1";
@@ -655,6 +764,16 @@ int RigObserver(const fs::path& file,unsigned port,const fs::path& signal,bool e
     const auto start=std::chrono::steady_clock::now();
     for(;;){
         double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+        if (mode == "retry" && !requested && net.Status() == "disconnected") {
+            Check(net.PeerId().empty() && net.Stats().snapshots == 0, "disconnected before welcome");
+            while (!fs::exists(signal)) {
+                if (std::chrono::steady_clock::now()-start > std::chrono::seconds(60))
+                    throw std::runtime_error("resume confirmation timed out");
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            }
+            requested = true; // In retry mode this file triggers rejoin, never gameplay input.
+            Check(net.Join(options,error), "same observer retries after resume");
+        }
         if(now>60||net.Status()=="error"||net.Status()=="disconnected")
             throw std::runtime_error("rig observer "+net.Status()+" "+net.Error());
         resources.Pump();
@@ -1092,7 +1211,7 @@ void SixteenPeerSession(const fs::path& root) {
 }
 
 int main(int argc, char** argv) {
-    if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],std::string(argv[5])=="empty");
+    if(argc==6&&std::string(argv[1])=="--rig-observer")return RigObserver(argv[2],std::stoul(argv[3]),argv[4],argv[5]);
     try {
         if (argc == 4 && std::string(argv[1]) == "--profile-scale") {
             const fs::path root = fs::absolute(argv[3]);
@@ -1273,6 +1392,7 @@ int main(int argc, char** argv) {
         Check(driver.Until([&] { return remote.Entries().size() == 2; }), "reconnected client receives fresh baseline");
         Check(remote.SetInterest({1000, 0, 0}, 1, error), "client sets explicit bounded absolute interest");
         Check(driver.Until([&] { return remote.Entries().empty(); }), "out-of-interest replicas leave client relevance set");
+        Check(!remote.Presentation(2, presented), "interest exit retires authored presentation history");
         Check(remote.SetInterest({0, 0, 0}, 100, error), "client returns interest to physical scene");
         Check(driver.Until([&] { return remote.Entries().size() == 2; }), "relevance return reconstructs authoritative baseline");
         Check(server.Forget(boxId, error), "host retires a network identity explicitly");

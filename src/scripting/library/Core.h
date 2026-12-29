@@ -9,7 +9,8 @@ export const engine = {
     }
 };
 export const scripts = {
-    faults: () => call("scriptFaults")
+    faults: () => call("scriptFaults"),
+    rule: (expression, ...inputs) => call("scriptRule", expression, ...inputs)
 };
 export const profiler = {
     scope: (label, callback) => call("profileScope", label, callback),

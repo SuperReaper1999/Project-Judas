@@ -12,14 +12,14 @@ export class UtilityAgent {
     #resume;
     #phase;
     #outcome;
-    constructor(definition, handlers = {}, name = "NPC AI") {
+    constructor(definition, handlers = {}, name = "NPC AI", slotLimit = 16) {
         this.#handlers = handlers;
         this.#selected = null;
         this.#context = {};
         this.#closed = false;
         this.#busy = false;
         this.#resume = false;
-        this.#handle = call("aiCreate", JSON.stringify(definition), name, () => this.#retire());
+        this.#handle = call("aiCreate", JSON.stringify(definition), name, () => this.#retire(), slotLimit);
     }
     #check() {
         if (this.#closed)

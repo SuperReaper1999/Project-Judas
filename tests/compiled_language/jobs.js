@@ -77,3 +77,20 @@ export function brands() {
     child.then(value=>events.push(value));
     return events;
 }
+
+export function dispatch() {
+    const events=[];
+    const run=async function() {
+        events.push(this===undefined);
+        queueAsyncTask(async ()=>{ events.push('nested'); });
+        events.push(await 7);
+    };
+    for (const bad of [null,()=>Promise.resolve(),async function*(){},run.bind(null),new Proxy(run,{})]) {
+        try { queueAsyncTask(bad); events.push(false); }
+        catch (error) { events.push(error instanceof TypeError); }
+    }
+    events.push(queueAsyncTask(run)===undefined);
+    queueMicrotask(()=>events.push('peer'));
+    events.push('sync');
+    return events;
+}

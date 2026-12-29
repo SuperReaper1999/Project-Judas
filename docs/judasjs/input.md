@@ -1,5 +1,90 @@
 # Input, time and logging
 
+## Import one Android text document
+
+Call `documents.openText()` from a player action. The Android system picker
+shows openable `text/*` documents. No manifest permission is needed. Judas
+reads only the selected `content://` URI and never requests a persistent grant.
+Treat the returned text as untrusted data and validate it before applying it.
+
+```js
+import { documents } from "judas";
+
+export function chooseNote() {
+    return documents.openText().state;
+}
+
+export function saveNote(text) {
+    return documents.createText(text, "Travel notes.txt").state;
+}
+
+export function checkNote() {
+    const result = documents.take();
+    if (result.state === "ready") return result.text;
+    return null;
+}
+```
+
+After `pending`, poll `documents.take()` during updates. The picker pauses
+play and reading runs on a worker. A second open returns `busy` until the
+terminal result has been taken. A successful result has `state: "ready"`,
+`text` (strict UTF-8, including any BOM) and `bytes` (0 to 65,536 inclusive).
+Back returns `cancelled`. Other terminal states are `invalidUri`, `tooLarge`,
+`invalidUtf8`, `error` (including provider failure or revoked access),
+`inactive` (lost foreground before launch) and `unavailable` (no picker).
+The next take returns `idle`. Opening while paused returns `inactive`.
+Activity destruction or process death discards the request and any result.
+On desktop and web both methods return `unavailable`.
+
+## Export one Android text document
+
+Call `saveNote(text)` above from a player action. On Android API 26 or
+newer, `documents.createText(text, title)` opens Create Document with MIME
+`text/plain`. The player chooses the provider and destination and can
+rename the suggestion or cancel. The default suggestion is `Note.txt`.
+Use a 1–60 character ASCII stem starting with a letter or digit, followed
+by letters, digits, spaces, underscores or hyphens, then lowercase `.txt`.
+The title is only a suggestion. No path or destination URI is accepted.
+
+A start returns `pending`, `busy`, `inactive` or `unavailable` as for import.
+Bad argument types return `invalidArgument`, unsafe suggestions return
+`invalidTitle`, unpaired surrogates return `invalidUtf8`, and more than
+65,536 UTF-8 bytes returns `tooLarge`. Empty text is valid. Desktop and
+web return `unavailable`. Only a pending request needs polling.
+
+Import and export share one slot. Use one update handler to poll
+`documents.take()` and dispatch by state. After export, `written` reports
+the exact byte count in `bytes` after the worker closes the stream.
+Back returns `cancelled`. Other outcomes include `invalidUri`, `writeDenied`
+(missing or revoked grant), `writeFailed` (including provider close errors),
+`error`, `inactive` and `unavailable`. Taking a terminal result frees the slot.
+The picker can pause the game. Destroying the Activity drops the result and
+requests cancellation. A provider may finish a write already in progress.
+Only the returned writable content URI is opened, once, in truncate mode.
+A failed or interrupted transfer may leave a partial document. There is
+no automatic retry, deletion, persistent grant or cloud sync guarantee.
+
+## Foreground microphone meter
+
+Import `microphone` and `permissions` from `judas`. Declare `microphone` in the APK.
+From a visible button, request only `permissions.request("microphone")` if needed.
+After a grant, have the player tap again to call `microphone.offer()`. It never
+asks for permissions or opens audio itself. A native button confirms each use
+within 15 seconds. Cancel or `microphone.stop()` dismisses the offer or stops input.
+Keep a non-mic control available. Never initiate from startup or resume.
+
+Poll `microphone.read()` while confirming or active. Only `ready` supplies
+`rms` (0–1 linear full scale, not calibrated loudness). `confirming` awaits
+a decision and `listening` awaits samples. Android may supply silence.
+The host reduces mono PCM16 immediately and clears its scratch buffer.
+No audio files, history, recognition or transmission. At most 250 nonblocking
+reads of 320 samples over five seconds. Repeated offers cannot extend a session.
+Pause, window focus loss and destruction cancel it. Resume requires fresh consent.
+Handle `inactive`, `expired`, `stopped`, permission states, unsupported formats
+(`unsupported`), device/start failures (`unavailable`) and read failures (`error`)
+by clearing the display. Desktop and web return `unavailable`.
+See [the meter behaviour](../../tests/android/meter/Meter.js) for an example.
+
 ## Android permissions and foreground GPS
 
 Import `permissions` and `gps` from `judas`. Choose the APK declarations in
@@ -328,3 +413,79 @@ else input.stopRumble();
 - `input.stopRumble()` cancels local pulses. Pause, loss of focus, Android backgrounding and world replacement also cancel pulses. The output is local to the running device. Browser runtimes and builds using SDL older than 2.0.18 report gamepad vibration unavailable.
 
 For headless tests use `HAPTICS both 0` in a [runtime harness script](../TEST_HARNESS.md). This simulates the two targets and records output without activating hardware.
+
+## Local game reminders
+
+Declare `notifications` in [Android permissions](../ANDROID.md#per-game-permissions).
+Offer a player-controlled switch. Call the following from its button handler.
+If the Android permission dialog opens, wait for the game to resume and the
+player to press Enable again. Never request access from an update loop.
+
+```js
+import {permissions, notifications} from 'judas';
+
+function enableReminders() {
+  const access = permissions.status('notifications');
+  if (access.state !== 'granted') return permissions.request('notifications');
+  return notifications.enable();
+}
+
+function checkpointSaved() {
+  return notifications.show(1, 'Checkpoint saved', 'You can resume at the camp.');
+}
+
+function clearCheckpoint() { return notifications.cancel(1); }
+function turnOffReminders() { return notifications.disable(); }
+```
+
+Each method returns an object with a `state`. Use `notifications.status()` to
+refresh the switch. Only `enable()` can open the game confirmation dialog.
+It requires a foreground Activity and a grant. While confirming, status is
+`pending`. Refusal, dismissal or pausing during confirmation leaves it
+`disabled`. An accepted choice is `enabled` until disabled, observed loss of
+access or Activity recreation. Pause suspends posting. A new confirmation
+attempt within 30 seconds returns `throttled`.
+
+- `show(id, title, body)` submits immediately to the low-importance Game
+  reminders channel. Use integer slots 1–4. Reusing a slot replaces its
+  reminder. Title and body allow 1–80 and 1–320 UTF-8 bytes respectively.
+  Use nonblank plain text without control characters or sensitive data.
+  Invalid IDs, types, ASCII controls, malformed Unicode and overlong text
+  throw a TypeError. The host can also return `invalid` for rejected input.
+- `submitted` means Android accepted the call. Display depends on OS policy
+  and player settings. A post is limited to once per five seconds across
+  slots (`throttled`). Reminders can remain after pause and request a
+  ten-minute timeout. There is no scheduling, remote push or tap action.
+- `cancel(id)` requests removal even after permission loss (`cancelled`,
+  including an empty slot). `disable()` clears consent and requests removal
+  of all four slots. Neither operation touches other notifications.
+- Valid calls on other platforms return `unsupported`. Android can return
+  `inactive`, `blocked` for app or channel settings, `unavailable` for a
+  service failure, or the permission states described above. On older
+  Android versions a player may need to re-enable notifications in Settings.
+  Keep a visible in-game fallback.
+## Camera thumbnail
+
+Import `photo` and `permissions` from `judas`. Enable Camera in the Android
+project settings. From an Enable button call `permissions.request("camera")`.
+After a grant, call `photo.capture()` from a separate player tap. The game
+asks for confirmation before launching the system still camera. Players can
+cancel either step. Never retry or open prompts from the frame loop.
+
+- Capture returns `{state}`. Only `pending` starts a request. Other outcomes
+  include `busy` (a permission prompt, capture or unread image), `inactive`,
+  `unavailable`, `undeclared`, `notRequested`, `denied` or `revoked`.
+- Poll `photo.read()` in `uiUpdate`. Wait through `pending` or `inactive`.
+  A terminal read consumes the result. Handle `cancelled`, `invalid`,
+  `unavailable`, `revoked` or `idle` without changing the UI. Desktop and
+  web return `unavailable`. Activity recreation loses the request.
+- `ready` supplies `width` and `height` (16 each) and `rgb`, 256 row-major
+  0xRRGGBB numbers from the center square, top left first. Read once while
+  resumed. Leaving again drops unread pixels. Keep pixels local and transient,
+  outside saves, logs and network messages.
+
+[PhotoSwatch.js](../../tests/android/PhotoSwatch.js) uses the center sample
+to set a panel background. The data is not a registered texture. Judas requests
+only the camera app's decoded thumbnail (at most 512 per side and 1 MiB,
+absent MIME or JPEG/PNG), ignores URIs and writes no photo file. Camera apps
+control their own retention and may omit the thumbnail.

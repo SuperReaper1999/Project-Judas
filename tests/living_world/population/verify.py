@@ -5,20 +5,25 @@ import math
 route='TAP A 90'
 
 
-def samples(text):
+def samples(text,count=3):
+    period=3 if count==3 else 4
     rows={}
     for line in text.splitlines():
         if not line.startswith('JS: SURVEY '):
             continue
         r=json.loads(line[11:])
         t=r['tick']
-        assert t not in rows and r['peak']<=5
+        assert t not in rows and r['peak']<=2*count-count//period and r['peakRemote']<=count
         towns=r['rows']
-        assert [a['id'] for a in towns]==['301','1301','2301']
+        assert [a['id'] for a in towns]==[str(1000*i+301) for i in range(count)]
         assert sum(a['v']['tick'] for a in towns)==r['body']+r['abstract']
         for i,a in enumerate(towns):
             v=a['v']
-            assert 0<=t-v['tick']<=2 and (a['near'] or abs(i*72-r['x'])>25)
+            assert 0<=t-v['tick']<period and (a['near'] or abs(i*72-r['x'])>25)
+            if a['near']:
+                assert v['tick']==t
+            else:
+                assert (v['tick']-1)%period==i%period
             resident,=v['people']
             sent=sum(x is not None for x in a['receipts'])
             assert v['stock']==1+resident['work']//90-resident['meals']-sent

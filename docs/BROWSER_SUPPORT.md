@@ -93,8 +93,9 @@ migration contracts still apply.
 - Only the ordinary save-service publication path has browser durability proof;
   regional streaming archives, mods, user filesystem pickers and other direct
   file-writing workflows are not independently qualified.
-- Native TCP hosting/joining is explicitly unavailable. A future WebSocket
-  transport/server endpoint is separate work.
+- Browsers cannot host or use direct TCP. A client-only
+  [loopback transport experiment](#loopback-transport-experiment)
+  is available with a separate local WebSocket bridge.
 - Responsive browser-owned canvas, optional fullscreen and bounded high-DPI rendering.
   Harness RESIZE still rejects: resize the page viewport instead. Touch has bounded
   Android phone/emulator qualification; physical controllers and every 3D effect
@@ -296,3 +297,61 @@ without hidden-time catch-up, and nonzero native PCM plus Web Audio suspend/resu
 The emulator host audio driver did not initialize, so audible speaker output remains
 unqualified. The original large emulator exceeded its contained memory budget;
 a smaller read-only session passed. See [exact scope, failures and evidence](BROWSER_SUPPORT.md).
+
+## Loopback transport experiment
+
+The Emscripten client can exercise the same framed transport interface on a
+single development machine. Browser export still requires the usual opt-in.
+A page with no matching query parameter cannot open this transport. Hosting
+from the browser remains unsupported.
+
+1. Use a disposable native host explicitly bound to `127.0.0.1:27999`. Never
+   use an all-interfaces bind for this experiment.
+2. Serve a trusted test page on `http://127.0.0.1:3100` with the normal
+   isolation headers. In a separate Python 3.11+ environment with
+   `websockets==16.0`, start the adapter from the repository root.
+
+   ```sh
+   python3 tools/browser_loopback.py --page-port 3100 --port 3101 --target 27999
+   ```
+
+3. Open `http://127.0.0.1:3100/?judasLoopback=3101`. The page must itself
+   call the ordinary client join with address `127.0.0.1` and port `3101`.
+   The query grants permission only. It never starts a game or initiates a join.
+   Stop the adapter with Ctrl+C.
+
+Only the exact HTTP origin and WebSocket Host and path
+`ws://127.0.0.1:3101/judas/v2` are accepted with these ports. The bridge
+opens one fixed upstream connection per admitted peer before upgrading.
+It handles up to eight simultaneous connections, disables compression and
+allows 12 seconds per frame in each direction. One binary message carries
+one native frame including its big-endian length. Payloads must contain
+1–65,536 bytes. The bridge rejects invalid framing. Protocol 2 payload
+validation, content identity, reconnect tokens and authority remain the
+responsibility of the native session and its client.
+
+Browser send and receive each process up to 32 messages and 65,540 wire
+bytes per poll, allowing an atomic maximum frame including its prefix.
+The configured byte rate must fit a full frame each second. The outbound
+byte budget includes WebSocket buffered bytes. The browser callback queue
+closes on invalid framing, more than 1,024 waiting frames or excess queued
+bytes. The browser itself may allocate a message before invoking a callback.
+These application bounds and Origin checks provide no authentication or
+public service protection. Use trusted local processes only.
+
+### Transport proof
+
+Use a fresh output directory, Emscripten 6.0.13 on PATH, g++, Python
+Playwright, Chromium and the bridge dependency. Run from the repository root.
+
+```sh
+python3 tools/workspace_storage.py run -- bash tests/browser/network_loopback.sh /usr/bin/chromium
+```
+
+The test compiles the actual transport for both platforms and uses the
+ordinary browser shell and Play button with a test main and no game assets.
+A native counter accepts a movement input, refuses a forged update and
+keeps its state across fresh connections. This test covers byte transport,
+disconnection and reconnection. It does not load a game, exercise
+`NetworkSession`, qualify matching content or prove session resumption,
+replication, LAN play or public deployment.

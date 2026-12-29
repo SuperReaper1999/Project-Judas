@@ -16,6 +16,7 @@
 namespace {void add(std::set<AssetId>& ids,const AssetId& id){if(!id.empty())ids.insert(id);}}
 void CollectSceneAssetReferences(const Scene& scene,std::set<AssetId>& ids){
  add(ids,scene.Settings().roomProbeAsset);
+ add(ids,scene.Settings().secondRoom.roomProbeAsset);
  add(ids,scene.Settings().environmentAsset);
  if(!scene.Settings().appearanceResetState.empty()){auto baseline=scene.Settings();std::string error;if(DecodeAppearanceState(baseline.appearanceResetState,baseline,error))add(ids,baseline.environmentAsset);}
  for(const auto& o:scene.Objects()){

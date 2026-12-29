@@ -481,6 +481,70 @@ void CheckSteering(const Project& project, const Scene& scene, ResourceManager& 
         Require(end.speed > 3 && end.speed < 3.25f, "steering stalled acceleration");
 }
 
+// Change the actual road material under a braking bike, then restore dry grip.
+// Keep W held to exercise brake priority through both transitions.
+void CheckSlickBrake(const Project& project, Scene scene, ResourceManager& resources, int sign, bool assist) {
+    auto& properties = scene.Find(Frame)->scripts.front().properties;
+    auto values = Json::parse(properties);
+    values["assist"] = assist;
+    properties = values.dump();
+    Ride ride(project, scene, resources, nullptr, std::make_shared<SceneSession>(project, project.Settings().startupScene));
+    std::string error;
+    if (!ride.input.SetMap(project.Settings().input, error)) throw std::runtime_error(error);
+    auto& physics = ride.world.Physics();
+    const auto road = ride.world.RuntimeBody(Road);
+    std::vector<PhysicsWorld::BodyContactSample> contacts;
+    constexpr int brake = 350, slick = 365, dry = 435, release = 455;
+    int locked = 0, saturated = 0;
+    float peakSlip = 0, entry = 0, exitSpeed = 0, heading = 0, peakLean = 0;
+    for (int i = 1; i <= release; ++i) {
+        if (i == slick || i == dry)
+            Require(physics.SetPhysicalMaterial(road, "", i == slick ? .02f : .9f, .1f), "road change failed");
+        ride.input.BeginFrame();
+        ride.input.SetPhysical("key:W", true);
+        ride.input.SetPhysical(sign > 0 ? "key:D" : "key:A", i >= 300);
+        ride.input.SetPhysical("key:Space", i >= brake && i < release);
+        ride.input.BeginFixedStep();
+        ride.Step();
+        const auto s = Sample(ride);
+        const auto& rear = ride.rear->state;
+        const auto& command = ride.rear->command;
+        Require(Loaded(*ride.front) && Loaded(*ride.rear) && rear.body.id == road.id &&
+                ride.front->state.body.id == road.id, "lost road contact during braking");
+        Require(physics.ReadBodyContactSample(ride.body, contacts) && contacts.empty(), "frame supported brake test");
+        if (i < brake) continue;
+        if (i == release) {
+            Require(command.brakeTorque == 0 && command.driveTorque > 0, "brake failed to release");
+            break;
+        }
+        Require(command.driveTorque == 0, "throttle overrode brake");
+        if (!assist || i < slick || i == release - 1)
+            Require(command.brakeTorque == 24, "lost full unassisted or dry braking");
+        if (!assist) Require(ride.front->command.steeringAngle == 0, "unassisted steering");
+        if (i == slick) entry = s.speed;
+        if (i == dry) {
+            exitSpeed = s.speed;
+            heading = s.heading;
+        }
+        if (i >= slick && i < dry) {
+            peakLean = std::max(peakLean, std::abs(s.lean));
+            peakSlip = std::max(peakSlip, std::abs(rear.slipRatio));
+            if (std::abs(rear.slipRatio) > .9f) ++locked;
+            if (rear.gripUtilization > .99f) ++saturated;
+        }
+    }
+    std::cout << "direction=" << sign << " assist=" << assist << " locked_ticks=" << locked
+              << " saturated_ticks=" << saturated << " peak_slip=" << peakSlip << " entry_mps=" << entry
+              << " exit_mps=" << exitSpeed << " heading_deg=" << heading << " peak_lean_deg=" << peakLean << '\n';
+    Require(entry > 2.6f && saturated > 0, "missed running low-grip brake event");
+    if (!assist) Require(locked > 30, "full brake no longer locks on slick road");
+    else {
+        Require(!locked && peakSlip < .4f && saturated < 15, "assisted rear tyre skidded");
+        Require(exitSpeed < entry - .5f && exitSpeed > 1.5f, "insufficient controlled deceleration");
+        Require(heading * sign > 6 && peakLean < 4, "lost turn under braking");
+    }
+}
+
 constexpr SceneObjectId Descent = 30;
 constexpr int SteerStart = 600, Straighten = 900, BrakeStart = 1260, CrestSave = 700;
 
@@ -513,10 +577,15 @@ void CheckCrest(const Project& project, const Scene& scene, ResourceManager& res
     const auto approachN = glm::normalize(glm::vec3(0, 1, .03f));
     const auto descentN = glm::normalize(glm::vec3(-.015f, 1, -.03f));
     std::vector<PhysicsWorld::BodyContactSample> contacts;
+    // The upper end of the finite approach box is a convex ridge. At the
+    // ridge a circular tyre rests on the edge, not on either extended plane.
+    const auto ridge = glm::normalize(glm::vec3(0, .03f, -1)) * 12.f;
+    int frontEdges = 0, rearEdges = 0;
     int splitTicks = 0;
     float minLoad = 10000, bank = 0, turnHeading = 0;
     RoadSample brakeEntry{};
     for (int i = 1; i <= BrakeStart + 400; ++i) {
+        const auto frontStart = ride.front->state.center, rearStart = ride.rear->state.center;
         StepCrest(ride, i, sign);
         const auto s = Sample(ride);
         if (restored) StepCrest(*restored, i, sign);
@@ -526,8 +595,30 @@ void CheckCrest(const Project& project, const Scene& scene, ResourceManager& res
             const auto& state = wheel->state;
             Require(Loaded(*wheel) && (state.body.id == approach.id || state.body.id == descent.id),
                     "lost tyre load on graded road");
-            Require(glm::distance(state.normal, state.body.id == approach.id ? approachN : descentN) < .002f,
-                    "measured tyre normal disagrees with the road grade or crossfall");
+            const auto& n = state.normal;
+            const bool atRidge = std::abs(state.point.z - ridge.z) < .0001f &&
+                                 std::abs(state.point.y - ridge.y) < .0001f;
+            if (atRidge) {
+                const bool isFront = wheel == ride.front;
+                ++(isFront ? frontEdges : rearEdges);
+                // The last substep contact precedes visual publication. The
+                // radius along its normal must reach the swept wheel axis.
+                const auto start = isFront ? frontStart : rearStart;
+                const auto axle = state.rotation * glm::vec3(1, 0, 0);
+                const auto axis = state.point + wheel->settings.radius * n;
+                const auto delta = state.center - start;
+                const float t = glm::dot(axis - start, delta) / glm::dot(delta, delta);
+                const auto offset = axis - (start + t * delta);
+                const float lateral = glm::dot(offset, axle);
+                Require(t >= 0 && t <= 1 && std::abs(lateral) <= wheel->settings.width * .5f &&
+                        glm::length(offset - axle * lateral) < .001f &&
+                        std::abs(glm::length(n) - 1.f) < .0001f && std::abs(glm::dot(n, axle)) < .002f &&
+                        n.y > 0 && n.z >= descentN.z && n.z <= approachN.z,
+                        "invalid finite ridge contact");
+            } else {
+                Require(glm::distance(n, state.body.id == approach.id ? approachN : descentN) < .002f,
+                        "measured tyre normal disagrees with the road grade or crossfall");
+            }
             minLoad = std::min(minLoad, state.normalForce);
         }
         Require(ride.world.Physics().ReadBodyContactSample(ride.body, contacts) && contacts.empty(),
@@ -579,6 +670,7 @@ void CheckCrest(const Project& project, const Scene& scene, ResourceManager& res
                 std::abs(s.position.x - brakeEntry.position.x) < .25f, "left braking lane or lost rear brake");
         if (s.speed >= .15f) continue;
         const float distance = brakeEntry.position.z - s.position.z;
+        Require(frontEdges == 1 && rearEdges == 1, "expected one ridge sample per tyre");
         Require(splitTicks > 15 && minLoad > 150 && distance > 5.3f && distance < 6.4f,
                 "missed crest transition, tyre load or braking distance");
         std::cout << "direction=" << sign << " split_contact_ticks=" << splitTicks << " two_loaded_ticks=" << i
@@ -620,6 +712,8 @@ int main(int argc, char** argv) {
         }
         if (steering) {
             for (int sign : {-1, 1}) {
+                CheckSlickBrake(project, scene, resources, sign, false);
+                CheckSlickBrake(project, scene, resources, sign, true);
                 CheckSteering(project, scene, resources, sign, 1, 421);    // steer from rest
                 CheckSteering(project, scene, resources, sign, 1, 90);     // release W, keep steering
                 CheckSteering(project, scene, resources, sign, 300, 421);  // turn at cruise

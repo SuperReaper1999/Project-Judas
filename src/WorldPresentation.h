@@ -11,11 +11,15 @@
 class Renderer;
 class RuntimeWorld;
 class Scene;
+struct SceneSettings;
 class ResourceManager;
 struct SceneRenderComponent;
 struct MaterialBinding;
 struct MeshPrimitive;
 struct RenderTargetHandle;
+
+// Call after SetSceneAppearance clears the previous view's room maps.
+void BindRoomProbes(Renderer&, ResourceManager*, const SceneSettings&);
 
 // Resolves durable instance intent to borrowed immutable GPU resources. Pending
 // or failed texture replacements keep the inherited map until a valid publish.

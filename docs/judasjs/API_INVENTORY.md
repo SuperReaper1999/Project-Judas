@@ -388,6 +388,10 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `audio.setGroup` | `audioGroupSet` | [declaration](../judas.d.ts) | [reference](audio.md) |
 | `console` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
 | `console.log` | `log` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `documents` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `documents.createText` | `documentCreateText` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `documents.openText` | `documentOpenText` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `documents.take` | `documentTake` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `engine` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](engine.md) |
 | `engine.buildInfo` | `engineBuildInfo` | [declaration](../judas.d.ts) | [reference](engine.md) |
 | `entity` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](entities.md) |
@@ -423,6 +427,10 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `localization.reload` | `localeReload` | [declaration](../judas.d.ts) | [reference](localization.md) |
 | `localization.revision` | `localeInfo` | [declaration](../judas.d.ts) | [reference](localization.md) |
 | `localization.setLocale` | `localeChoose` | [declaration](../judas.d.ts) | [reference](localization.md) |
+| `microphone` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `microphone.offer` | `micOffer` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `microphone.read` | `micRead` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `microphone.stop` | `micStop` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `mods` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](mods.md) |
 | `mods.active` | `modCatalog` | [declaration](../judas.d.ts) | [reference](mods.md) |
 | `mods.contributions` | `modCatalog` | [declaration](../judas.d.ts) | [reference](mods.md) |
@@ -451,9 +459,18 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `network.setInterest` | `networkInterest` | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.stats` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
 | `network.status` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](network.md) |
+| `notifications` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `notifications.cancel` | `notificationCancel` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `notifications.disable` | `notificationDisable` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `notifications.enable` | `notificationEnable` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `notifications.show` | `notificationShow` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `notifications.status` | `notificationStatus` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `permissions` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
 | `permissions.request` | `permissionRequest` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `permissions.status` | `permissionStatus` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `photo` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](input.md) |
+| `photo.capture` | `photoCapture` | [declaration](../judas.d.ts) | [reference](input.md) |
+| `photo.read` | `photoRead` | [declaration](../judas.d.ts) | [reference](input.md) |
 | `physics` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.boxCast` | `cast` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.capsuleCast` | `cast` | [declaration](../judas.d.ts) | [reference](physics.md) |
@@ -512,6 +529,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `scenes.unloadRegion` | `regionUnload` | [declaration](../judas.d.ts) | [reference](streaming.md) |
 | `scripts` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](scripting-diagnostics.md) |
 | `scripts.faults` | `scriptFaults` | [declaration](../judas.d.ts) | [reference](scripting-diagnostics.md) |
+| `scripts.rule` | `scriptRule` | [declaration](../judas.d.ts) | [reference](scripting-diagnostics.md) |
 | `session` | JS wrapper/data | [declaration](../judas.d.ts) | [reference](scenes-state.md) |
 | `session.delete` | `sessionDelete` | [declaration](../judas.d.ts) | [reference](scenes-state.md) |
 | `session.get` | `sessionGet` | [declaration](../judas.d.ts) | [reference](scenes-state.md) |

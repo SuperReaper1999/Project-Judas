@@ -98,9 +98,9 @@ is neither withdrawn nor inherited by this changed source. See [Windows](WINDOWS
   Dedicated checkpoints restore before joins. Four remote identities are the
   default. Tests up to 24 used loopback. A separate earlier test with two local
   Z-Night clients exercised 30 animated infected on one GTX 970. Physical LAN and other GPUs
-  remain unqualified for this workload. Streamed or
-  mod-enabled dedicated roots, hostile public-Internet deployment and arbitrary
-  assembly replication are outside the current foundation.
+  remain unqualified for this workload. [Dedicated region streaming](NETWORKING.md#dedicated-streamed-worlds-on-linux-loopback)
+  is limited to Linux loopback, pinned base or data-only loadouts and authored
+  root replicas. Public hosting and arbitrary assembly replication remain outside scope.
 - Linux editor native detachment requires the SDL X11 video driver. Vulkan
   also requires [presentation fence support](VULKAN_INTEGRATION.md#detached-editor-windows).
   Native Wayland uses single-window docking. Scene/Game render at logical UI resolution.

@@ -393,11 +393,19 @@ Context::~Context() {
 }
 void Context::drainJobs() {
     struct Clear { std::vector<Job> &jobs; ~Clear() { jobs.clear(); } } clear{jobs};
+    List dispatched;
     for (size_t index=0;index<jobs.size();++index) {
         // A job can append to the vector and invalidate references.
         auto task=std::move(jobs[index]);
-        if (task.holding) invoke(task.callback,{},{*task.holding});
+        if (task.asyncTask) dispatched.push_back(invoke(task.callback,{},{}));
+        else if (task.holding) invoke(task.callback,{},{*task.holding});
         else invoke(task.callback,global,{});
+    }
+    // Inspect only after all continuations have run, in dispatch order.
+    // Never attach a reaction that could fault a different slot later.
+    if (!dispatched.empty()) {
+        const auto check=get({standard,V("checkAsyncTask")});
+        for (const auto &promise:dispatched) invoke(check,{},{promise});
     }
 }
 void Context::begin(unsigned budget) {

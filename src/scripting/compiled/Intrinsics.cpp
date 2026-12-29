@@ -116,6 +116,7 @@ void Context::install() {
         if (prototype) prototype->writable=prototype->configurable=false;
     }
     global.ptr->store("queueMicrotask",builtin("queueMicrotask"),false);
+    global.ptr->store("queueAsyncTask",builtin("queueAsyncTask"),false);
     standard=buildStandardLibrary(*this,{},{},{});
     // The engine wrapper calls through the same private namespace as the
     // lowering helpers. Aliasing the public global cannot expose this function.
@@ -358,11 +359,15 @@ V Context::dispatch(const std::string &name,const V &self,const List &a) {
         result.ptr->store("done",V(!more));
         return result;
     }
-    if (name=="queueMicrotask") {
+    if (name=="queueMicrotask"||name=="queueAsyncTask") {
         auto task=arg(a,0);
-        if (!callable(task)) fail("queueMicrotask requires a function");
+        const bool asyncTask=name=="queueAsyncTask";
+        if (asyncTask) {
+            if (!task.kind(Kind::Function)||task.ptr->flavor!=Flavor::Async)
+                fail("queueAsyncTask requires an async function");
+        } else if (!callable(task)) fail("queueMicrotask requires a function");
         if (jobs.size()>=maxJobs) throw Limit("microtask budget exceeded");
-        jobs.push_back({std::move(task),std::nullopt});
+        jobs.push_back({std::move(task),std::nullopt,asyncTask});
         return {};
     }
     if (name=="internal.constructible") return V(constructible(arg(a,0)));

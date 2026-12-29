@@ -40,8 +40,12 @@ Internet and vibration. An explicit empty list removes both.
 Use one location choice. Text projects use e.g. `android-permissions "preciseLocation"`
 or `android-permissions ""`. Named projects use an `androidPermissions` array.
 The runtime always calls the location permission `location`. Internet and
-vibration need no dialog. Camera, microphone and notification options expose
-permission state only. Notifications use the existing OS setting before API 33.
+vibration need no dialog. Camera enables [one-shot thumbnail capture](judasjs/input.md#camera-thumbnail).
+For [immediate local reminders](judasjs/input.md#local-game-reminders), declare
+`android-permissions "notifications"`. Android uses the existing system setting
+before API 33. Players also confirm the feature for the current game activity.
+For [foreground microphone levels](judasjs/input.md#foreground-microphone-meter),
+declare only `microphone` if that is the only capability needed.
 
 Touch play requires no location request. In the button that enables a feature,
 use [the permission and GPS methods](judasjs/input.md#android-permissions-and-foreground-gps).
@@ -134,9 +138,77 @@ python3 tools/build_android.py projects/my_game/my_game.judasproj \
 ```
 
 Keep the signing key and application ID to update an installed game. A changed key
-cannot update the old installation; uninstalling deletes private saves. App
-bundles/Play Store submission, asset delivery packs and Windows-host APK generation
-are not implemented by this workflow.
+cannot update the old installation; uninstalling deletes private saves. Windows-host APK
+generation is outside this workflow.
+
+### Linux editor and project export
+
+Launch a matching Release source build of the editor with `JUDAS_ENGINE_ROOT`
+set to the absolute checkout path, `ANDROID_HOME` and the JDK configured as
+above. The editor needs Python 3.11+ at `/usr/bin/python3`, CMake and Node
+on PATH, and sibling `judas_export` and `judas` binaries. Source and tool
+identities must match. The standalone desktop SDK lacks the Android build
+sources.
+
+In **Build & Export → Android package**, choose a format and an absolute
+output filename outside the project. Save pending changes when prompted.
+The editor uses the saved scene list, asset policy and Android permissions.
+It runs the build in the background. Keep the editor open. View the log or
+cancel the build in the same section.
+
+- **APK** is the default. It uses the development signing key in the cache
+  and builds arm64 and x86_64. Existing APK and receipt files are replaced.
+  Use the existing CLI signing options above for release APKs.
+- **AAB** needs a fresh `.aab` filename and the absolute path to a trusted
+  bundletool JAR (see below). It produces an unsigned, debuggable arm64
+  development bundle. The builder neither reads nor creates a signing key.
+  Signing options and the release preset are rejected. There is no Play
+  distribution or dynamic asset delivery.
+
+The same project command works without opening the editor:
+
+```sh
+python3 tools/build_android.py projects/native_delivery/Delivery.judasproj \
+  --format aab --bundletool /path/to/bundletool-all-1.18.3.jar \
+  --output .cache/android/Delivery.aab
+```
+
+Both formats run `judas_export --stage-content` and compile the script index
+from that snapshot. The bundle path verifies the unsigned intermediate and
+runs the same bundletool checks as the converter. It leaves the direct APK
+and its receipts alone. The output filesystem must support hard links.
+
+### Optional conversion of an existing signed APK
+
+Use the Linux APK builder above with `--abis arm64-v8a` to produce a single-ABI
+APK. The separate conversion step needs only that trusted local APK, the Python
+tools from this checkout, Java on PATH, Build Tools 36.0.0 and a local
+[Google bundletool all-in-one JAR](https://github.com/google/bundletool/releases/tag/1.18.3).
+The tested 1.18.3 JAR has SHA-256
+`a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29`.
+The normal APK workflow has no bundletool dependency.
+
+```sh
+python3 tools/build_android_bundle.py .cache/android/Delivery.apk \
+  --bundletool /path/to/bundletool-all-1.18.3.jar \
+  --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
+  --output .cache/android/Delivery.aab
+```
+
+Choose a fresh output name on a filesystem supporting hard links. Allow space
+for several copies of the APK and its unpacked contents. Run with a stable input.
+The command verifies the APK signature and Judas inventories, checks permissions
+against the embedded game project, converts resources to protobuf with AAPT2
+and builds one base module. It runs bundletool validation, checks the package
+and permission list, and compares SHA-256 for every asset, DEX and library before
+creating the output. The JSON report goes to stdout. Signature verification
+checks integrity and does not establish who supplied the APK.
+
+This path supports the current single-DEX arm64 APK layout. It preserves
+development flags and packaged scripts. It does not read signing keys, transfer
+the APK signature, sign the bundle, publish to Play or implement asset packs.
+Use the original APK for direct installation. Bundle validation alone does
+not test installation, runtime behavior or store eligibility.
 
 ### Build identity and reproducibility
 
@@ -196,6 +268,12 @@ GPU timestamps are explicitly unavailable on this ES 3 path; CPU/fixed/script
 measurements remain real. Emulator frame timings do not certify device performance.
 
 ## Input, lifecycle and storage
+
+Games can [import one UTF-8 document](judasjs/input.md#import-one-android-text-document)
+through the system picker. This reads up to 64 KiB into memory without changing
+private content or saves, exposing paths or adding storage permissions.
+The same picker API can [export a UTF-8 note](judasjs/input.md#export-one-android-text-document)
+with Create Document on API 26+, sharing the import slot and byte limit.
 
 - Standard Android InputDevice gamepads use the existing input logical bindings.
   Projects still author controls; no built-in mobile gameplay controller is added.
