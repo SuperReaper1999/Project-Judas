@@ -454,7 +454,7 @@ public:
     bool SetRuntimeView(const SceneTransform& pose,float fov,float nearPlane=.1f,float farPlane=500,const CameraLens& lens={});
     struct AnimationLayer {AnimationLayerSettings settings;AnimationPlayback playback;std::vector<int> mask;SkeletalPose reference;};
     struct AnimationStep {JointTransform motion;std::vector<AnimationEventHit> events;bool overflow=false;};
-    struct AnimationInstance {AnimationStep step;bool scriptAdvanced=false;EntityId owner=0;std::shared_ptr<const SkeletalAsset> asset;AnimationPlayback playback;PoseMixer mixer;SkeletalPose sourcePose,referencePose,solvedReferencePose,finalPose,previousFinalPose;std::optional<FullBodyIKRuntime> fullBodyIK;bool preparedM70=false;mutable std::vector<glm::mat4> presentedSkin;std::vector<glm::mat4> skin;std::vector<AnimationLayer> layers;std::map<std::string,PoseContribution> external;std::string error;std::vector<glm::mat4> previousWorld,recentWorld;float motionDt=0;};
+    struct AnimationInstance {AnimationStep step;bool scriptAdvanced=false;EntityId owner=0;std::shared_ptr<const SkeletalAsset> asset;AnimationPlayback playback;PoseMixer mixer;SkeletalPose sourcePose,referencePose,solvedReferencePose,finalPose,previousFinalPose;std::optional<FullBodyIKRuntime> fullBodyIK;bool preparedM70=false;mutable std::vector<glm::mat4> presentedSkin,sourceSkin;std::vector<glm::mat4> skin;std::vector<AnimationLayer> layers;std::map<std::string,PoseContribution> external;std::string error;std::vector<glm::mat4> previousWorld,recentWorld;float motionDt=0;};
     AnimationInstance* RuntimeAnimation(EntityId);
     bool JointPose(EntityId,const std::string& key,const std::string& space,float alpha,SceneTransform&);
     bool SetLimbIK(EntityId,const LimbIKSettings&,bool remove,std::string&);
@@ -465,6 +465,7 @@ public:
     void UpdateSockets();
     bool SetSocket(EntityId,const SceneSocketComponent&,bool remove,std::string&);
     const std::vector<glm::mat4>* AnimationSkin(EntityId,float alpha=1) const;
+    const std::vector<glm::mat4>* AnimationDrawSkin(EntityId,float alpha) const;
     void UpdateAnimations(float dt);
     void UpdateHair(float dt);
     void PrepareHair(Renderer&,float alpha,glm::vec3 eye) const;

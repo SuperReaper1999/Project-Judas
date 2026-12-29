@@ -288,7 +288,7 @@ void WorldPersistence::InstanceAnimation(RuntimeWorld& w,EntityId id,SaveArchive
   pose(a,v.sourcePose);pose(a,v.finalPose);std::string error;a.Require(ValidPose(skeleton,v.sourcePose,error)&&ValidPose(skeleton,v.finalPose,error),"invalid saved skeletal pose");
   auto external=count(a,v.external.size(),16);std::map<std::string,PoseContribution> contributions;
   for(uint32_t j=0;j<external;++j){std::string key;PoseContribution c;if(!a.reading){auto it=v.external.begin();std::advance(it,j);key=it->first;c=it->second;}a(key);contribution(a,c,skeleton);a.Require(contributions.emplace(key,std::move(c)).second,"duplicate pose producer");}
-  if(a.reading){v.external=std::move(contributions);v.skin=ResolveSkinMatrices(skeleton,v.finalPose);v.previousWorld.clear();v.recentWorld.clear();v.motionDt=0;v.step={};v.scriptAdvanced=false;v.previousFinalPose=v.finalPose;v.fullBodyIK.reset();v.preparedM70=false;
+  if(a.reading){v.external=std::move(contributions);v.skin=ResolveDrawSkin(*v.asset,v.finalPose);v.previousWorld.clear();v.recentWorld.clear();v.motionDt=0;v.step={};v.scriptAdvanced=false;v.previousFinalPose=v.finalPose;v.fullBodyIK.reset();v.preparedM70=false;
     // Durable target intent lives in the ordinary entity definition; recreate
     // only the mapping here, never an invented prior fixed sample or solve cache.
     const auto* definition=w.RuntimeDefinition(id);

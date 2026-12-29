@@ -24,13 +24,36 @@ struct AnimationTrack {int node=0;TrackPath path=TrackPath::Translation;TrackInt
 struct AnimationEvent {std::string id,name,data;float time=0;};
 struct AnimationEventHit {AnimationEvent event;std::string clip,source;double crossing=0;float weight=1;bool reverse=false;};
 struct AnimationClip {std::string name;float duration=0;std::vector<AnimationTrack> tracks;std::vector<AnimationEvent> events;bool loop=false;std::vector<float> motionTimes;std::vector<JointTransform> motion;};
-struct SkeletalAsset {Skeleton skeleton;std::vector<AnimationClip> clips;};
+struct SkeletalAsset {
+    Skeleton skeleton;
+    std::vector<AnimationClip> clips;
+    // Derived runtime mesh slots only. The archive and retarget signature
+    // always describe the full source skeleton. Empty means identity.
+    std::vector<unsigned> drawSlots, sourceToDraw;
+    size_t DrawPaletteSize() const {
+        return drawSlots.empty() ? skeleton.skinNodes.size() : drawSlots.size();
+    }
+};
 SkeletalPose SampleClip(const Skeleton&,const AnimationClip&,float time);
 std::vector<glm::mat4> ResolveJointMatrices(const Skeleton&,const SkeletalPose&);
 glm::mat4 ResolveJointMatrix(const Skeleton&,const SkeletalPose&,int joint);
 std::vector<glm::mat4> ResolveSkinMatrices(const Skeleton&,const SkeletalPose&);
 // Reuse one validated hierarchy evaluation for skinning and joint-motion data.
 std::vector<glm::mat4> ResolveSkinMatricesFromGlobals(const Skeleton&,const std::vector<glm::mat4>&);
+inline std::vector<glm::mat4> ResolveDrawSkinFromGlobals(const SkeletalAsset& asset,
+                                                         const std::vector<glm::mat4>& global) {
+    const auto& rig = asset.skeleton;
+    if (asset.drawSlots.empty() || global.size() != rig.parents.size())
+        return ResolveSkinMatricesFromGlobals(rig, global);
+    std::vector<glm::mat4> skin;
+    skin.reserve(asset.drawSlots.size());
+    for (unsigned slot : asset.drawSlots)
+        skin.push_back(global[rig.skinNodes[slot]] * rig.inverseBind[slot]);
+    return skin;
+}
+inline std::vector<glm::mat4> ResolveDrawSkin(const SkeletalAsset& asset, const SkeletalPose& pose) {
+    return ResolveDrawSkinFromGlobals(asset, ResolveJointMatrices(asset.skeleton, pose));
+}
 // Instance playback is one pose producer. RuntimeWorld composes copied pose
 // contributions; Renderer depends only on the final resolved pose, not this player.
 struct AnimationPlayback {

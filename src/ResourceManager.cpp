@@ -18,6 +18,7 @@
 #include "AsyncFile.h"
 #include "ModelLoader.h"
 #include "SkeletalAnimation.h"
+#include "render/DrawPalette.h"
 #include "RadialTerrain.h"
 #include "TextureLoader.h"
 
@@ -45,7 +46,7 @@ ResourceManager::~ResourceManager() {
 std::uint64_t ResourceManager::EstimateMeshBytes(const MeshData& data) {
     uint64_t bytes=static_cast<uint64_t>(data.vertices.size())*sizeof(MeshVertex)+static_cast<uint64_t>(data.skinVertices.size())*sizeof(MeshSkinVertex)+static_cast<uint64_t>(data.indices.size()+data.lodIndices.size())*sizeof(uint32_t);
     for(auto& material:data.materials)for(auto& map:material.maps)bytes+=EstimateTextureBytes(map.embedded)+map.encodedImage.size();
-    if(data.skeletal){const auto& s=data.skeletal->skeleton;bytes+=s.rest.local.size()*sizeof(JointTransform)+(s.parents.size()+s.order.size()+s.skinNodes.size())*sizeof(int)+s.inverseBind.size()*sizeof(glm::mat4);for(const auto& name:s.names)bytes+=name.size();for(const auto& clip:data.skeletal->clips){bytes+=clip.name.size();for(const auto& track:clip.tracks)bytes+=track.times.size()*sizeof(float)+track.values.size()*sizeof(glm::vec4);}}
+    if(data.skeletal){const auto& s=data.skeletal->skeleton;bytes+=(data.skeletal->drawSlots.size()+data.skeletal->sourceToDraw.size())*sizeof(unsigned)+s.rest.local.size()*sizeof(JointTransform)+(s.parents.size()+s.order.size()+s.skinNodes.size())*sizeof(int)+s.inverseBind.size()*sizeof(glm::mat4);for(const auto& name:s.names)bytes+=name.size();for(const auto& clip:data.skeletal->clips){bytes+=clip.name.size();for(const auto& track:clip.tracks)bytes+=track.times.size()*sizeof(float)+track.values.size()*sizeof(glm::vec4);}}
     return bytes;
 }
 
@@ -133,6 +134,7 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
     } else if (task.type == AssetType::Mesh) {
         task.succeeded = ParseModelMesh(reinterpret_cast<const char*>(bytes.data()), bytes.size(), task.path, task.mesh, task.error);
         if(task.succeeded&&task.mesh.materials.empty()&&task.mesh.lods.empty()&&!GenerateMeshTangents(task.mesh)){task.succeeded=false;task.error="could not generate mesh tangents";}
+        if (task.succeeded) JudasRender::PrepareDrawPalette(task.mesh);
     } else if(task.type==AssetType::Material){
         task.material=std::make_shared<MaterialDefinition>();task.succeeded=ParseMaterial(std::string(bytes.begin(),bytes.end()),*task.material,task.error);
         for (size_t slot = 0; task.succeeded && slot < task.material->maps.size(); ++slot) {

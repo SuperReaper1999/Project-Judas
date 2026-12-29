@@ -60,9 +60,20 @@ SkeletalPose RuntimeWorld::PresentedAnimationPose(EntityId id,float alpha)const{
  return BlendPoses(a.previousFinalPose,a.finalPose,std::clamp(alpha,0.f,1.f));
 }
 const std::vector<glm::mat4>* RuntimeWorld::AnimationSkin(EntityId id,float alpha)const{
+ const auto* draw=AnimationDrawSkin(id,alpha);
+ if(!draw||draw->empty())return draw;
+ const auto& a=m_animationInstances.at(id);
+ if(!a.asset||a.asset->sourceToDraw.empty())return draw;
+ // Source picking indexes the unmodified vertices. Expand only on request,
+ // leaving the shared draw sample intact for other presentation consumers.
+ a.sourceSkin.resize(a.asset->sourceToDraw.size());
+ for(size_t i=0;i<a.sourceSkin.size();++i)a.sourceSkin[i]=draw->at(a.asset->sourceToDraw[i]);
+ return &a.sourceSkin;
+}
+const std::vector<glm::mat4>* RuntimeWorld::AnimationDrawSkin(EntityId id,float alpha)const{
  auto it=m_animationInstances.find(id);if(it==m_animationInstances.end())return nullptr;const auto& a=it->second;
  if(alpha>=1||!a.preparedM70||!a.asset||a.previousFinalPose.local.size()!=a.finalPose.local.size())return &a.skin;
- a.presentedSkin=ResolveSkinMatrices(a.asset->skeleton,PresentedAnimationPose(id,alpha));return &a.presentedSkin;
+ a.presentedSkin=ResolveDrawSkin(*a.asset,PresentedAnimationPose(id,alpha));return &a.presentedSkin;
 }
 void RuntimeWorld::ResolveAnimationPose(AnimationInstance& instance,float dt,bool prepareSkin,std::vector<AnimationIKWork>* pendingIK){
  JUDAS_PROFILE_SCOPE("Final pose resolution");if(!instance.asset)return;
@@ -100,7 +111,7 @@ void RuntimeWorld::CompleteAnimationPose(AnimationInstance& instance,bool prepar
  std::vector<std::pair<std::string,const PoseContribution*>> physical;for(const auto& [key,c]:instance.external)if(c.order>=1000)physical.push_back({key,&c});
  std::stable_sort(physical.begin(),physical.end(),[](const auto& a,const auto& b){return std::tie(a.second->order,a.first)<std::tie(b.second->order,b.first);});
  for(const auto& source:physical)instance.finalPose=ResolvePose(skeleton,instance.finalPose,{*source.second});
- if(prepareSkin)instance.skin=ResolveSkinMatrices(skeleton,instance.finalPose);
+ if(prepareSkin)instance.skin=ResolveDrawSkin(*instance.asset,instance.finalPose);
 }
 void RuntimeWorld::PrepareAnimationReferences(float dt){
  // Prepare world-dependent inputs on the owner. Only independent root poses
@@ -169,7 +180,7 @@ void RuntimeWorld::UpdateAnimations(float dt) {
   const auto& instance = *publication.instance;
   const auto& skeleton = instance.asset->skeleton;
   publication.world = ResolveJointMatrices(skeleton, instance.finalPose);
-  publication.skin = ResolveSkinMatricesFromGlobals(skeleton, publication.world);
+  publication.skin = ResolveDrawSkinFromGlobals(*instance.asset, publication.world);
   for (auto& matrix : publication.world) matrix = publication.model * matrix;
  };
  const auto publish = [dt](PosePublication& publication) {

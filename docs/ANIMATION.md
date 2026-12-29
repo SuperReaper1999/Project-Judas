@@ -21,6 +21,15 @@ resource validation can impose a smaller usable envelope. Do not use the removed
 48-joint/single-mesh import restrictions. Supported formats, affine transforms,
 external dependencies and material import are specified in [Model import](MODEL_IMPORT.md).
 
+During mesh loading, large skins outside the structural palette limit can share
+draw slots when both the hierarchy node and every inverse-bind byte agree.
+The loader remaps all eight influence indices on the private upload copy.
+Weights, joint order, source palettes, retarget signatures and saved poses stay
+in source space. Resource-backed mesh draws use `ResolveDrawSkin` or
+`RuntimeWorld::AnimationDrawSkin` with the matching asset generation. Source
+tools such as editor picking use `ResolveSkinMatrices` or
+`RuntimeWorld::AnimationSkin`. Raw meshes retain their original slot layout.
+
 STEP, LINEAR and CUBICSPLINE playback use the normal sampler. Rotation sampling
 normalizes quaternions. Renderer passes consume the resolved skin matrices; drawing
 main, shadow or camera views does not advance clips or move physical collision.

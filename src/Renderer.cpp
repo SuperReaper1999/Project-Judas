@@ -10,6 +10,7 @@
 #include "render/StructuralSkinState.h"
 #include "render/ShadowPrimitiveRange.h"
 #include "render/SkinnedShadow.h"
+#include "render/DrawPalette.h"
 #include "SkeletalAnimation.h"
 #include "Weather.h"
 #include "BasicWater.h"
@@ -925,6 +926,15 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
     JUDAS_PROFILE_SCOPE("Mesh geometry upload");
     if (data.skeletal) {
         const auto count=data.skeletal->skeleton.skinNodes.size();
+        const auto& remap=data.skeletal->sourceToDraw;
+        const auto& slots=data.skeletal->drawSlots;
+        if(!remap.empty() || !slots.empty()){
+            if(count<=JudasRender::kStructuralSectionLimit || remap.size()!=count || slots.empty() ||
+               slots.size()>=count)return {};
+            for(auto index:remap)if(index>=data.skeletal->DrawPaletteSize())return {};
+            for(unsigned i=0;i<slots.size();++i)
+                if(slots[i]>=count || remap[slots[i]]!=i)return {};
+        }
         GLint texels=0;
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
         glGetIntegerv(GL_MAX_TEXTURE_SIZE,&texels);texels*=4;
@@ -942,7 +952,7 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
     mesh.primitives=data.primitives;for(const auto& material:data.materials)mesh.materials.push_back(CreateMaterial(MaterialSettings(material)));
     mesh.alive = true;
     mesh.structuralEligible=data.skeletal&&data.skeletal->skeleton.skinNodes.size()<=JudasRender::kStructuralSectionLimit&&std::all_of(data.skinVertices.begin(),data.skinVertices.end(),[](const auto& v){return v.weights1==glm::vec4(0);});
-    if(data.skeletal){mesh.restSkin=ResolveSkinMatrices(data.skeletal->skeleton,data.skeletal->skeleton.rest);for(auto& part:data.primitives)if(part.count)mesh.partOrientation.push_back(data.skinVertices.at(data.indices.empty()?part.first:data.indices.at(part.first)));else mesh.partOrientation.emplace_back();}
+    if(data.skeletal){mesh.restSkin=ResolveDrawSkin(*data.skeletal,data.skeletal->skeleton.rest);for(auto& part:data.primitives)if(part.count)mesh.partOrientation.push_back(JudasRender::DrawVertex(data.skinVertices.at(data.indices.empty()?part.first:data.indices.at(part.first)),*data.skeletal));else mesh.partOrientation.emplace_back();}
     if(mesh.structuralEligible)mesh.structuralEligible=StructuralOrientations(data.skinVertices,data.indices,mesh.primitives,mesh.structuralOrientations);
     for(const auto& v:data.vertices)mesh.bounds.Include(v.position);
     mesh.vertexCount = static_cast<GLsizei>(data.vertices.size());
@@ -967,7 +977,21 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
         JudasRender::BindMeshAttributes();
         if(!data.skinVertices.empty()){
             glGenBuffers(1,&mesh.skinVbo);glBindBuffer(GL_ARRAY_BUFFER,mesh.skinVbo);
-            glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(data.skinVertices.size()*sizeof(MeshSkinVertex)),data.skinVertices.data(),GL_STATIC_DRAW);
+            const auto bytes=GLsizeiptr(data.skinVertices.size()*sizeof(MeshSkinVertex));
+            if(data.skeletal->sourceToDraw.empty()){
+                glBufferData(GL_ARRAY_BUFFER,bytes,data.skinVertices.data(),GL_STATIC_DRAW);
+            }else{
+                // Bound temporary storage independently of the mesh size.
+                glBufferData(GL_ARRAY_BUFFER,bytes,nullptr,GL_STATIC_DRAW);
+                std::array<MeshSkinVertex,512> chunk;
+                for(size_t first=0;first<data.skinVertices.size();first+=chunk.size()){
+                    const auto n=std::min(chunk.size(),data.skinVertices.size()-first);
+                    for(size_t i=0;i<n;++i)
+                        chunk[i]=JudasRender::DrawVertex(data.skinVertices[first+i],*data.skeletal);
+                    glBufferSubData(GL_ARRAY_BUFFER,GLintptr(first*sizeof(MeshSkinVertex)),
+                                    GLsizeiptr(n*sizeof(MeshSkinVertex)),chunk.data());
+                }
+            }
             glVertexAttribIPointer(3,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints)));glEnableVertexAttribArray(3);
             glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,weights)));glEnableVertexAttribArray(4);
             glVertexAttribIPointer(6,4,GL_UNSIGNED_INT,sizeof(MeshSkinVertex),reinterpret_cast<void*>(offsetof(MeshSkinVertex,joints1)));glEnableVertexAttribArray(6);

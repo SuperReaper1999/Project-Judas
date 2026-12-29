@@ -3,6 +3,9 @@
 #include "WorldPresentation.h"
 #include "SceneSerialization.h"
 #include "ModelLoader.h"
+#include "ModelArchive.h"
+#include "render/DrawPalette.h"
+#include <fstream>
 #include "SkeletalAnimation.h"
 #include "PoseComposition.h"
 #include "PerformanceProfiler.h"
@@ -71,6 +74,96 @@ int main(int argc,char** argv){fs::path out=argc>1?argv[1]:"/tmp/m66-runtime";fs
  world.Destroy();
  Check(!world.AnimationSkin(firstId)&&world.Build(scene,&resources,error),
        "Stop/rebuild releases model pose ownership and restores the same authored components");
+ world.Destroy();
+
+ // Exercise the actual loader and all eight indices with the last copy of a
+ // repeated skin. The two additional slots are distinct even at the same joint.
+ MeshData repeated;
+ const auto source=fixture/"Assets/models/multipart.judasmodel";
+ if(!LoadModelMesh(source.string(),repeated,error) || !repeated.skeletal) {
+     std::puts(error.c_str());
+     return 1;
+ }
+ auto rig=std::make_shared<SkeletalAsset>(*repeated.skeletal);
+ const auto original=repeated.skeletal->skeleton;
+ auto& skeleton=rig->skeleton;
+ constexpr unsigned copies=50;
+ for(unsigned i=1;i<copies;++i) {
+     skeleton.skinNodes.insert(skeleton.skinNodes.end(),original.skinNodes.begin(),original.skinNodes.end());
+     skeleton.inverseBind.insert(skeleton.inverseBind.end(),original.inverseBind.begin(),original.inverseBind.end());
+ }
+ const auto last=unsigned(skeleton.skinNodes.size()-original.skinNodes.size());
+ for(auto& vertex:repeated.skinVertices) {
+     vertex.joints+=last;
+     vertex.joints1=vertex.joints;
+     vertex.weights*=.5f;
+     vertex.weights1=vertex.weights;
+ }
+ for(float displacement:{17.f,18.f}) {
+     skeleton.skinNodes.push_back(original.skinNodes.front());
+     auto bind=original.inverseBind.front();
+     bind[3][0]+=displacement;
+     skeleton.inverseBind.push_back(bind);
+ }
+ repeated.skeletal=rig;
+ auto invalid=repeated;
+ invalid.skinVertices.back().joints1.w=unsigned(skeleton.skinNodes.size());
+ JudasRender::PrepareDrawPalette(invalid);
+ Check(invalid.skeletal==rig && invalid.skinVertices.front().joints==repeated.skinVertices.front().joints,
+       "invalid high influence cannot partially remap the mesh");
+ auto packed=repeated;
+ JudasRender::PrepareDrawPalette(packed);
+ const auto& slots=packed.skeletal->drawSlots;
+ Check(slots.size()>=2 && slots.size()<=original.skinNodes.size()+2 &&
+       slots[slots.size()-2]==last+original.skinNodes.size() && slots.back()==last+original.skinNodes.size()+1,
+       "distinct inverse binds survive and duplicate slots are shared");
+ if(failures)return 1;
+ const auto pose=SampleClip(skeleton,rig->clips.front(),.5f);
+ const auto reference=ResolveSkinMatrices(skeleton,pose);
+ const auto reduced=ResolveDrawSkin(*packed.skeletal,pose);
+ Check(!std::memcmp(repeated.skinVertices.data(),packed.skinVertices.data(),
+                    packed.skinVertices.size()*sizeof(MeshSkinVertex)),"LOD welding keeps original influence bytes");
+ bool exact=true;
+ for(size_t i=0;i<packed.skinVertices.size();++i) {
+     const auto v=JudasRender::DrawVertex(packed.skinVertices[i],*packed.skeletal);
+     const auto& raw=repeated.skinVertices[i];
+     for(int j=0;j<4;++j) {
+         exact &= reduced.at(v.joints[j])==reference.at(raw.joints[j]);
+         exact &= reduced.at(v.joints1[j])==reference.at(raw.joints1[j]);
+     }
+ }
+ Check(exact,"all eight influences resolve the same matrices");
+ std::vector<uint8_t> bytes;
+ if(!EncodeModelArchive(repeated,bytes,error)){std::puts(error.c_str());return 1;}
+ auto project=out/"repeated", assets=project/"Assets", path=assets/source.filename();
+ fs::create_directories(assets);
+ std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+ fs::copy_file(source.string()+".judasmeta",path.string()+".judasmeta",fs::copy_options::overwrite_existing);
+ host.OpenProjectAssets(project.string(),assets.string());
+ resources.AddRef(asset);resources.GetMesh(asset,error);resources.WaitForAll();
+ auto handle=resources.GetMesh(asset,error);
+ auto loaded=resources.TryGetSkeletal(asset);
+ Check(handle.IsValid()&&loaded&&loaded->drawSlots==slots&&loaded->skeleton.skinNodes==skeleton.skinNodes&&
+       loaded->skeleton.inverseBind==skeleton.inverseBind,"cold upload keeps complete source rig and draw map");
+ if(failures)return 1;
+ // BeginFrame selects the linear pass using the previous scene setting.
+ // Initialise it before either draw, including the first after the world pass.
+ r.SetSceneAppearance(true,1,{},1,{1,0,0,0},false,{0,0,0});
+ auto actual=frame(handle,&reduced);
+ auto rawMesh=r.CreateMesh(repeated);
+ auto expected=frame(rawMesh,&reference);
+ Check(rawMesh.IsValid() && centroid(expected)>=0,"unpacked reference has visible skinned geometry");
+ r.DestroyMesh(rawMesh);
+ Check(actual==expected,"compacted eight-influence pixels match raw upload");
+ Check(world.Build(scene,&resources,error),"repeated-palette world opens");
+ world.UpdateAnimations(.4f);
+ for(float alpha:{.35f,1.f}) {
+     const auto* sourceSkin=world.AnimationSkin(firstId,alpha);
+     const auto* drawSkin=world.AnimationDrawSkin(firstId,alpha);
+     bool same=sourceSkin&&drawSkin&&sourceSkin->size()==reference.size()&&drawSkin->size()==slots.size();
+     for(size_t i=0;same&&i<slots.size();++i) same=drawSkin->at(i)==sourceSkin->at(slots[i]);
+     Check(same,"source picking and draw palettes agree for the same presented pose");
+ }
  world.Destroy();host.Shutdown();
  printf("PERF cold_load_upload_ms=%.4f palette_entries=%zu\n",cold,moving.size());
  printf("SUMMARY checks=%u failures=%u\n",checks,failures);

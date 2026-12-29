@@ -27,7 +27,7 @@ PresentedObject SampleObject(const RuntimeWorld& world, SceneObjectId id, float 
     if (definition && definition->renderVisible &&
         (!definition->render || definition->render->visible) &&
         (!staticObject || (!definition->deformable && !world.HasRuntimeTerrain(id)))) {
-        result = {samplePose(), world.AnimationSkin(id, alpha), world.RenderLayerOf(id), true};
+        result = {samplePose(), world.AnimationDrawSkin(id, alpha), world.RenderLayerOf(id), true};
     }
     // The owner and its layer are fixed for this presentation sample. The
     // receiving view still owns distance, frustum, resource and LOD tests.

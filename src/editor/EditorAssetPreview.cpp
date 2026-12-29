@@ -66,7 +66,7 @@ void EditorAssetPreview::DrawModelImportPreview(EditorContext &context, float de
                     std::fmod(context.panels.modelPreviewTime + deltaSeconds, clip.duration);
             pose = SampleClip(asset->skeleton, clip, context.panels.modelPreviewTime);
         }
-        palette = ResolveSkinMatrices(asset->skeleton, pose);
+        palette = ResolveDrawSkin(*asset, pose);
         global = ResolveJointMatrices(asset->skeleton, pose);
     }
     // Fit from the immutable rest mesh once per accepted generation, not by
