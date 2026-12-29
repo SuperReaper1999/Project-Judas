@@ -51,6 +51,19 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
 
     auto ids = [&](const std::vector<EntityId> &values) {
         auto array = JS_NewArray(c);
+        // The fresh result has no own descriptors. With unmodified indexed
+        // prototypes each write simply appends a decimal ID. Preserve ordinary
+        // property dispatch for inherited setters, proxies and array limits.
+        if (values.size() <= JSContext::maxArray &&
+            array.ptr->prototype.ptr == c->arrayProto.ptr &&
+            c->arrayProto.ptr->prototype.ptr == c->objectProto.ptr &&
+            !c->objectProto.ptr->prototype.ptr && !c->arrayProto.ptr->indexed &&
+            !c->objectProto.ptr->indexed && c->arrayProto.ptr->items.empty()) {
+            array.ptr->items.reserve(values.size());
+            for (auto id : values)
+                array.ptr->items.emplace_back(std::to_string(id));
+            return array;
+        }
         uint32_t i = 0;
         for (auto id : values)
             JS_SetPropertyUint32(c, array, i++, JS_NewString(c, std::to_string(id).c_str()));

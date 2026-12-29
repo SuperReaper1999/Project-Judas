@@ -66,6 +66,17 @@ fixedUpdate(){this.entity.applyImpulse({x:1,y:0,z:0});this.entity.applyForce({x:
  this.state.velocity=this.entity.velocity;this.entity.angularVelocity={x:0,y:0,z:2};this.state.angular=this.entity.angularVelocity;
  this.entity.addTag('target');this.state.tag=this.entity.hasTag('target');this.state.query=world.queryTags(['target']).length;
  this.state.overlap=world.overlap({x:-2,y:-2,z:-2},{x:2,y:2,z:2},{includeLayers:['Default'],requiredTags:['target']}).length;
+ const lo={x:-2,y:-2,z:-2},hi={x:2,y:2,z:2};
+ const first=world.overlap(lo,hi),second=world.overlap(lo,hi);
+ first.length=0;
+ this.state.fresh=second.length===1&&second[0].id===this.entity.id;
+ try{world.overlap(lo,hi,{includeLayers:['not-a-layer']});}catch(e){this.state.badLayer=true;}
+ let writes=0;
+ Object.defineProperty(Array.prototype,'0',{configurable:true,set(value){
+    writes++;Object.defineProperty(this,'0',{value,writable:true,enumerable:true,configurable:true});
+ }});
+ try{this.state.inherited=world.overlap(lo,hi)[0].id===this.entity.id&&writes===1;}
+ finally{delete Array.prototype[0];}
  this.state.sweep=!!physics.capsuleCast({position:{x:-3,y:0,z:0},rotation:{x:0,y:0,z:0,w:1}},0.3,0.5,{x:1,y:0,z:0},5);
  this.entity.transform={position:{x:0,y:2,z:0}};this.state.position=this.entity.transform.position;this.state.input=input.pressed('interact');}
 })JS";
@@ -76,6 +87,8 @@ fixedUpdate(){this.entity.applyImpulse({x:1,y:0,z:0});this.entity.applyForce({x:
     auto nativeStates=nativeWorld.Scripts()->Capture();auto nativeText=nativeStates.empty()?"":nativeStates[0].json;std::printf("NATIVE %s\n",nativeText.c_str());
     Check(nativeWorld.Scripts()->Diagnostics().empty()&&nativeText.find("\"input\":true")!=std::string::npos,"fixed script receives latched short logical-input press");
     Check(nativeText.find("\"tag\":true")!=std::string::npos&&nativeText.find("\"query\":1")!=std::string::npos&&nativeText.find("\"overlap\":1")!=std::string::npos,"tags and filtered authoritative physics queries");
+    Check(nativeText.find("\"fresh\":true")!=std::string::npos&&nativeText.find("\"badLayer\":true")!=std::string::npos&&
+          nativeText.find("\"inherited\":true")!=std::string::npos,"independent overlap arrays, invalid layer rejection and inherited indexed setter");
     Check(nativeText.find("\"sweep\":true")!=std::string::npos,"explicit physics.capsuleCast hits a body in a scripted world");
     Check(nativeText.find("\"velocity\":{\"x\":1")!=std::string::npos&&nativeText.find("\"position\":{\"x\":0,\"y\":2")!=std::string::npos,"forces/impulse/velocity and immediate authoritative transform readback");nativeWorld.Destroy();
     std::ofstream(root/"Assets/runtime-controls.js")<<R"JS(
