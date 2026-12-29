@@ -38,6 +38,21 @@ int main() {
           "identical consecutive materials reuse uniforms; changed material publishes");
     GLint program=0; glGetIntegerv(GL_CURRENT_PROGRAM,&program);
     JudasRender::MaterialUniformCache cache;
+    // A changed final byte must survive both whole-packet and delta comparison.
+    char name[] = "u123456789012345678901234567890";
+    JudasRender::MaterialUniformBatch original, equivalent, renamed;
+    original.Int(name, 7);
+    equivalent.Int("u123456789012345678901234567890", 7);
+    name[30] = '1';
+    renamed.Int(name, 7);
+    Check(original.Same(equivalent) && !original.Same(renamed),
+          "full-length uniform names remain owned and compare through the final byte");
+    unsigned changedNames=0;
+    renamed.Publish([&](const char* key) {
+        if (std::strcmp(key, name)==0) ++changedNames;
+        return GLint(-1);
+    }, &original);
+    Check(changedNames==1,"equal integer values still resolve a changed uniform name");
     JudasRender::MaterialUniformBatch packet;
     packet.Int("uAlphaMode",0); packet.Float("uRoughness",.375f);
     const GLfloat colour[]={.2f,.3f,.4f,1},emission[]={.05f,.1f,.15f};

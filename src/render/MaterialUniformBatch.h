@@ -21,11 +21,7 @@ public:
     bool Same(const MaterialUniformBatch& other) const {
         if (m_count != other.m_count || m_values != other.m_values) return false;
         if (std::memcmp(m_data.data(), other.m_data.data(), m_values * sizeof(float))) return false;
-        for (unsigned i = 0; i < m_count; ++i) {
-            const auto& a = m_writes[i]; const auto& b = other.m_writes[i];
-            if (a.kind != b.kind || a.offset != b.offset || a.integer != b.integer || std::strcmp(a.name.data(), b.name.data())) return false;
-        }
-        return true;
+        return !std::memcmp(m_writes.data(), other.m_writes.data(), m_count * sizeof(Write));
     }
     // Visits every write as (name, kind, integer value, float values). Used by
     // backends that address shader parameters by index instead of GL location.
@@ -44,9 +40,11 @@ public:
                 const auto& old = prior->m_writes[i];
                 const unsigned end = i+1 < m_count ? m_writes[i+1].offset : m_values;
                 if (write.kind == old.kind && write.integer == old.integer &&
-                    !std::strcmp(write.name.data(), old.name.data()) &&
-                    !std::memcmp(m_data.data()+write.offset, prior->m_data.data()+old.offset,
-                                 (end-write.offset)*sizeof(GLfloat))) continue;
+                    !std::memcmp(write.name.data(), old.name.data(), write.name.size())) {
+                    if (write.kind == Kind::Integer) continue;
+                    if (!std::memcmp(m_data.data()+write.offset, prior->m_data.data()+old.offset,
+                                     (end-write.offset)*sizeof(GLfloat))) continue;
+                }
             }
             const auto uniform = location(write.name.data());
             const auto* value = m_data.data() + write.offset;
@@ -60,7 +58,10 @@ public:
         }
     }
 private:
-    struct Write { std::array<char,32> name{}; Kind kind{}; unsigned short offset=0; GLint integer=0; };
+    // Append-only writes keep the owned name suffix zero. Make the alignment
+    // byte explicit so the active prefix can be compared in a single pass.
+    struct Write { std::array<char,32> name{}; Kind kind{}; unsigned char reserved=0; unsigned short offset=0; GLint integer=0; };
+    static_assert(sizeof(Write) == 32 + 2 + sizeof(unsigned short) + sizeof(GLint));
     std::array<Write,64> m_writes{};
     std::array<GLfloat,96> m_data{};
     unsigned m_count=0,m_values=0;
