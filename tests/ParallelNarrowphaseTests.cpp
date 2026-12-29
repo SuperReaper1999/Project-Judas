@@ -4,6 +4,8 @@
 #include "JobSystem.h"
 #include "PerformanceProfiler.h"
 #include "CollisionAsset.h"
+#include "AssetDatabase.h"
+#include <filesystem>
 #include "ResourceManager.h"
 #include "RuntimeWorld.h"
 #include "WorldPersistence.h"
@@ -245,16 +247,66 @@ Scene SaveScene(){Scene scene;scene.Settings().name="parallel geometry persisten
     auto& ground=scene.CreateObject("support");ground.body=SceneBodyComponent{};ground.body->halfExtents={32,.25f,32};ground.body->restitution=0;ground.transform.position={0,-.25f,0};
     for(unsigned i=0;i<240;++i){const unsigned cell=i/2;auto& body=scene.CreateObject("ordinary physical instance");body.body=SceneBodyComponent{};body.body->motion=SceneBodyMotion::Dynamic;body.body->halfExtents=glm::vec3(.25f);body.body->radius=.25f;body.body->shape=i%3?SceneShape::Box:SceneShape::Sphere;body.body->restitution=0;body.transform.position={float(cell%10)*2+(i%2?.25f:-.25f),.25f,float(cell/10)*2};}return scene;
 }
-void PersistenceAndRuntimeWiring(JobSystem& jobs){
-    ResourceManager resources(nullptr,nullptr,&jobs);RuntimeWorld serial,parallel,cold,coldSerial;const auto scene=SaveScene();std::string error;
-    Require(serial.Build(scene,nullptr,error)&&parallel.Build(scene,&resources,error),"runtime build: "+error);
+// Independent resource managers ensure that even the serial cold control
+// must resolve the cooked asset by its saved identity.
+struct ScratchAssets {
+    std::filesystem::path root=std::filesystem::temp_directory_path()/("judas-contact-"+MintAssetId());
+    ScratchAssets(){Require(std::filesystem::create_directory(root),"unique scratch directory");}
+    ~ScratchAssets(){std::error_code ec;std::filesystem::remove_all(root,ec);}
+};
+Scene MeshScene(AssetDatabase& assets,const std::filesystem::path& root){
+    const auto dir=root/"Assets", file=dir/"floor.judascollision";
+    std::filesystem::create_directory(dir);
+    assets.Scan(root.string(),dir.string());
+    MeshData mesh;
+    for(auto p:{glm::vec3(-2,0,-2),glm::vec3(10,0,-2),glm::vec3(10,0,10),glm::vec3(-2,0,10)}){
+        MeshVertex v;v.position=p;mesh.vertices.push_back(v);
+    }
+    mesh.indices={0,2,1,0,3,2};
+    AssetRecord record;CollisionAsset cooked;std::string error;
+    Require(CookCollision(mesh,{},cooked,error)&&SaveCollisionAsset(file.string(),cooked,error)&&
+            assets.Track(file.string(),record,error),"cook and track support: "+error);
+    Scene scene;
+    auto& floor=scene.CreateObject("Resident floor");
+    floor.body=SceneBodyComponent{};
+    floor.body->shape=SceneShape::TriangleMesh;
+    floor.body->collisionAsset=record.id;
+    // Separated boxes make every eligible pair a mesh pair.
+    for(unsigned i=0;i<64;++i){
+        auto& box=scene.CreateObject("Crate");
+        box.body=SceneBodyComponent{};
+        box.body->motion=SceneBodyMotion::Dynamic;
+        box.body->halfExtents=glm::vec3(.25f);
+        box.body->restitution=0;
+        box.transform.position={float(i%8),.25f,float(i/8)};
+    }
+    return scene;
+}
+void CheckMeshPath(bool parallel){
+    const auto frames=PerformanceProfiler::Get().History();
+    Require(!frames.empty(),"mesh profiler frame");
+    const auto& scopes=frames.back().scopes;
+    const bool ran=std::any_of(scopes.begin(),scopes.end(),[](const auto& scope){
+        return scope.name=="Physics resident mesh recollision";
+    });
+    Check(ran==parallel&&Counter("Physics parallel initial manifolds")== (parallel?64:0)&&
+          Counter("Physics cooked triangles")>0,"resident initial and endpoint queries use expected lane path");
+}
+void PersistenceAndRuntimeWiring(JobSystem& jobs,bool mesh=false){
+    ScratchAssets scratch;AssetDatabase assets;
+    const auto scene=mesh?MeshScene(assets,scratch.root):SaveScene();
+    auto* db=mesh?&assets:nullptr;
+    ResourceManager resources(nullptr,db,&jobs),restored(nullptr,db,&jobs);
+    ResourceManager single(nullptr,db),restoredSingle(nullptr,db);
+    RuntimeWorld serial,parallel,cold,coldSerial;std::string error;
+    Require(serial.Build(scene,mesh?&single:nullptr,error)&&parallel.Build(scene,&resources,error),"runtime build: "+error);
     for(unsigned i=0;i<4;++i){Measured([&]{GravityStep(serial.Physics());});Measured([&]{GravityStep(parallel.Physics());});}
     Check(Counter("Physics initial geometry worker lanes")==4&&PhysicalState(serial.Physics())==PhysicalState(parallel.Physics()),"ordinary RuntimeWorld borrows its ResourceManager job service and preserves real contacts");
     std::map<std::string,SaveChunk> serialChunks,chunks;Require(WorldPersistence::Capture(serial,serialChunks,error)&&WorldPersistence::Capture(parallel,chunks,error),"runtime capture: "+error);
     bool same=serialChunks.size()==chunks.size();for(const auto& [key,value]:serialChunks){auto found=chunks.find(key);same&=found!=chunks.end()&&found->second.version==value.version&&found->second.data==value.data;}
     Check(same,"job service, worker scheduling and derived geometry scratch do not change physical save participants");
-    Scene saved;Require(WorldPersistence::SceneFrom(chunks,saved,error)&&cold.Build(saved,&resources,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(cold,error)&&WorldPersistence::Restore(cold,chunks,error),"cold restore: "+error);
-    Require(coldSerial.Build(saved,nullptr,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(coldSerial,error)&&WorldPersistence::Restore(coldSerial,chunks,error),"serial cold restore: "+error);
+    Scene saved;Require(WorldPersistence::SceneFrom(chunks,saved,error)&&cold.Build(saved,&restored,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(cold,error)&&WorldPersistence::Restore(cold,chunks,error),"cold restore: "+error);
+    Require(coldSerial.Build(saved,mesh?&restoredSingle:nullptr,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(coldSerial,error)&&WorldPersistence::Restore(coldSerial,chunks,error),"serial cold restore: "+error);
     Check(PhysicalState(parallel.Physics(),false)==PhysicalState(cold.Physics(),false)&&PhysicalState(coldSerial.Physics(),false)==PhysicalState(cold.Physics(),false),"fresh runtimes reconstruct actual saved physical endpoints independently of worker scratch");
     WorldPersistence::Published(coldSerial);WorldPersistence::Published(cold);
     // This jointless save format does not archive the contact solver's warm
@@ -267,8 +319,16 @@ void PersistenceAndRuntimeWiring(JobSystem& jobs){
     bool warmExact=true,coldExact=true,warmColdExact=true;
     for(unsigned i=0;i<4;++i){
         if(i==1)for(auto* instance:{&serial,&parallel,&coldSerial,&cold})instance->Physics().ApplyLinearImpulse(instance->RuntimeBody(moving),{.4f,.2f,.1f});
-        Measured([&]{GravityStep(serial.Physics());});Measured([&]{GravityStep(parallel.Physics());});
-        Measured([&]{GravityStep(coldSerial.Physics());});Measured([&]{GravityStep(cold.Physics());});
+        for(auto* instance:{&serial,&parallel,&coldSerial,&cold}){
+            Measured([&]{GravityStep(instance->Physics());});
+            if(mesh){
+                CheckMeshPath(instance==&parallel||instance==&cold);
+                const auto& events=instance->Physics().LastStepTouchEvents();
+                Check(std::count_if(events.begin(),events.end(),[](const auto& event){
+                    return event.impulseAvailable&&event.normalImpulse>0;
+                })>=32,"at least 32 loaded mesh contacts publish real impulse observations");
+            }
+        }
         warmExact&=PhysicalState(serial.Physics())==PhysicalState(parallel.Physics());
         coldExact&=PhysicalState(coldSerial.Physics())==PhysicalState(cold.Physics());
         warmColdExact&=PhysicalState(serial.Physics())==PhysicalState(coldSerial.Physics());
@@ -281,7 +341,7 @@ void PersistenceAndRuntimeWiring(JobSystem& jobs){
 }
 int main(){
     auto& profiler=PerformanceProfiler::Get();profiler.Enable(true);profiler.Clear();
-    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);
+    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);PersistenceAndRuntimeWiring(jobs,true);
         Check(profiler.Diagnostics().droppedEvents==0&&profiler.Diagnostics().truncatedFrames==0,"bounded batch profiling does not emit per-pair scope floods");}
     catch(const std::exception& error){Check(false,error.what());}
     profiler.Enable(false);std::printf("Parallel narrowphase: %u checks, %u failures\n",checks,failures);return failures?1:0;
