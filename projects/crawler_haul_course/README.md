@@ -61,3 +61,23 @@ first loaded contact on the right pad slab and during the independent pivot requ
 A powered free-fall control checks for false support and traction. This is one
 specific load and path on discrete contacts. Other loads, speeds, obstacles
 and arbitrary gaps remain unqualified.
+
+### Gravel Delivery • optional rolling-turn exercise
+
+From the repository root, generate a fresh editable game with
+`python3 -B projects/crawler_haul_course/delivery.py build/gravel-delivery`.
+Open `build/gravel-delivery/Delivery.judasproj` and press Play.
+
+The task is to stage a secured bag in the green bay, then reverse clear.
+Hold W over the slabs, brake with Space after the final crossbar and resume.
+While travelling forward, steer right with D at yellow, straighten at white
+and steer left with A at blue. Brake inside the green markings before the
+red edge. Reverse with S, then brake. K/L saves and loads. R resets.
+
+This game configuration uses one fixed 200 kg load on the 850 kg body,
+the original 640 N·m motors and a 2.3 m/s travel request. Turn while rolling
+on the level apron. The route does not require a stationary pivot. The HUD
+uses position cues, not automatic steering. On target means the chassis
+centre is within one metre per axis of the bay centre, speed below 0.03 m/s
+and at least four loaded rollers. The markings have no collision. There is
+no unloading simulation, variable payload or real equipment rating.
