@@ -2,6 +2,7 @@
 // submission and presentation. See VulkanBackend.h for the backend contract.
 #include "MeshWarmup.h"
 #include "VkCore.h"
+#include "SwapchainExtent.h"
 #include <thread>
 #include <chrono>
 #include <system_error>
@@ -853,14 +854,17 @@ void DestroySwapchain(Swapchain &swapchain) {
     swapchain = Swapchain{};
 }
 
+bool ExtentChanged(const Swapchain &chain, VkSurfaceKHR surface, int width, int height) {
+    return SurfaceExtentChanged(chain.extent, width, height, [&](VkSurfaceCapabilitiesKHR &caps) {
+        return vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->physical, surface, &caps);
+    });
+}
+
 VkResult BuildSwapchain(Swapchain &swapchain, VkSurfaceKHR surface, int width, int height, int swapInterval) {
     VkSurfaceCapabilitiesKHR caps{};
     auto result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->physical, surface, &caps);
     if (result != VK_SUCCESS) return result;
-    VkExtent2D extent = caps.currentExtent;
-    if (extent.width == UINT32_MAX) extent = {std::uint32_t(width), std::uint32_t(height)};
-    extent.width = std::clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-    extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+    const auto extent = SurfaceExtent(caps, width, height);
     if (!extent.width || !extent.height) return VK_NOT_READY;
 
     std::uint32_t count = 0;
@@ -1712,8 +1716,7 @@ bool PresentPlatformWindow(PlatformWindow &platform, std::uint32_t colorTexture,
         (SDL_GetWindowFlags(platform.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
         return true;
     auto &swapchain = platform.swapchain;
-    if (platform.dirty || swapchain.extent.width != std::uint32_t(width) ||
-        swapchain.extent.height != std::uint32_t(height)) {
+    if (platform.dirty || !swapchain.handle || ExtentChanged(swapchain, platform.surface, width, height)) {
         if (!FinishPresents(swapchain, false)) return true;
         const auto result = BuildSwapchain(swapchain, platform.surface, width, height, 0);
         platform.dirty = result != VK_SUCCESS;
@@ -1753,8 +1756,7 @@ void Present() {
     const bool canPresent = g->surface && width > 0 && height > 0 &&
                             !(SDL_GetWindowFlags(g->window) & SDL_WINDOW_MINIMIZED);
     if (canPresent && (g->swapchainDirty || !g->swapchain.handle ||
-                       g->swapchain.extent.width != std::uint32_t(width) ||
-                       g->swapchain.extent.height != std::uint32_t(height)))
+                       ExtentChanged(g->swapchain, g->surface, width, height)))
         CreateSwapchain();
     bool submitted = false;
     if (canPresent && g->swapchain.handle && !g->swapchainDirty) {

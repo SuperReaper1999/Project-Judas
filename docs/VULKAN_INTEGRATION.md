@@ -262,6 +262,14 @@ through a mixed scene, not sustained churn across an open world.
 
 ### Uncapped primary presentation
 
+For windowed measurements, record both the render size and the native surface
+size. A desktop can constrain a requested 1920×1080 window to a smaller area.
+If SDL still reports the requested size, Judas checks the current Vulkan
+surface limits before rebuilding the primary or detached swapchain. An unchanged
+effective extent avoids a device idle wait and rebuild on every frame. Resize,
+out-of-date and suboptimal handling still apply. Use `JUDAS_VULKAN_TRACE=1`
+to check the actual swapchain dimensions and recreation count.
+
 On the primary IMMEDIATE surface Judas requests five swapchain images, clamped
 to surface limits. This leaves spare images during scanout without changing the
 two-frame submission throttle. FIFO, mailbox and auxiliary surfaces keep their

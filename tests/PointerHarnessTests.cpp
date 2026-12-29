@@ -1,4 +1,7 @@
 #include "EngineHost.h"
+#ifdef JUDAS_VULKAN
+#include "vulkan/SwapchainExtent.h"
+#endif
 #include "InteractivePlay.h"
 #include "RuntimeWorld.h"
 #include "TestHarness.h"
@@ -9,8 +12,33 @@
 namespace {
 unsigned checks=0,failures=0;
 void Check(bool ok,const char* text){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",text);}
+#ifdef JUDAS_VULKAN
+void CheckSwapchainExtent(){
+    using JudasVulkan::detail::SurfaceExtentChanged;
+    VkSurfaceCapabilitiesKHR caps{};
+    caps.currentExtent={1920,998};
+    caps.minImageExtent={1,1};
+    caps.maxImageExtent={4096,4096};
+    unsigned queries=0;
+    const auto query=[&](VkSurfaceCapabilitiesKHR& out){++queries;out=caps;return VK_SUCCESS;};
+    const VkExtent2D current{1920,998};
+    Check(!SurfaceExtentChanged(current,1920,998,query)&&!queries,"matching drawable needs no surface query");
+    Check(!SurfaceExtentChanged(current,1920,1080,query)&&queries==1,"fixed native extent avoids rebuild loop");
+    caps.currentExtent={1920,1080};
+    Check(SurfaceExtentChanged(current,1920,1080,query),"native resize propagates even when SDL request is unchanged");
+    caps.currentExtent={UINT32_MAX,UINT32_MAX};
+    caps.maxImageExtent=current;
+    Check(!SurfaceExtentChanged(current,1920,1080,query),"variable surface honours size clamp");
+    Check(SurfaceExtentChanged(current,1280,720,query),"variable surface follows smaller drawable");
+    Check(SurfaceExtentChanged(current,1920,1080,[](auto&){return VK_ERROR_SURFACE_LOST_KHR;}),
+          "failed query delegates to existing rebuild error handling");
+}
+#endif
 }
 int main(int argc,char** argv){
+#ifdef JUDAS_VULKAN
+ CheckSwapchainExtent();
+#endif
  const auto output=std::filesystem::absolute(argc>1?argv[1]:"build/pointer-harness");std::filesystem::create_directories(output);
  EngineHost host;std::string error;Check(host.Init("Pointer harness regression",320,240,false,error),"native window starts");if(failures)return 1;
  auto& window=host.GetWindow();window.SetTestInputMode(true);window.SetTestPointer(80,60);window.QueueTestPhysical("mouse:Left",1);window.PollEvents();auto p=window.Input().Pointer();Check(p.x==.25f&&p.y==.25f&&p.down,"queued primary press synchronizes gameplay pointer");window.QueueTestPhysical("mouse:Left",0);window.PollEvents();Check(!window.Input().Pointer().down&&window.Input().Action("ui_click").released,"queued release synchronizes pointer and logical edge");
