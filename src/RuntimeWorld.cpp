@@ -919,9 +919,21 @@ EntityId RuntimeWorld::EntityIdOfBody(BodyHandle handle) const {
     for(const auto& [id,c]:m_characters)if(c.motor.observationBody.id==handle.id&&RuntimeDefinition(id))return id;
     unsigned layer=0;CategoryMask mask=0;
     if (!handle.IsValid() || !m_physics.GetCollisionFilter(handle,layer,mask)) return kInvalidSceneObjectId;
+    // Dense overlap queries repeatedly visit the same bodies in different orders.
+    // Hint only a row number, never a world pointer or an ownership result. Each
+    // live dynamic body belongs to one row. Recheck it after the world/generation
+    // and special-owner checks above, even across reloads and slot reuse.
+    static thread_local std::uint32_t rows[1024]{};
+    auto& hint = rows[handle.id % 1024];
+    const auto owns = [&](const EntityRecord& e) {
+        if (e.lifecycle == EntityLifecycle::Destroyed) return false;
+        const auto& body = m_dynamicBodies[e.slot];
+        return body.IsLive() && body.Handle().id == handle.id;
+    };
+    if (hint < m_entities.size() && owns(m_entities[hint])) return m_entities[hint].id;
     for (const EntityRecord& e : m_entities) {
-        if (e.lifecycle != EntityLifecycle::Destroyed && m_dynamicBodies[e.slot].IsLive() &&
-            m_dynamicBodies[e.slot].Handle().id == handle.id) {
+        if (owns(e)) {
+            hint = static_cast<std::uint32_t>(&e - m_entities.data());
             return e.id;
         }
     }

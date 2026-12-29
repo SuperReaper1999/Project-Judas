@@ -139,6 +139,11 @@ void SectionIdentity() {
     w.world.GetEntityState(id, settled);
     Check(glm::length(settled.linearVelocity) < 0.05f, "the crate settled on the ground");
     const BodyHandle firstHandle = w.world.DynamicBodies()[w.world.FindEntity(id)->slot].Handle();
+    Check(w.world.EntityIdOfBody(firstHandle) == id, "resolve live owner before unloading");
+    auto foreign = firstHandle;
+    ++foreign.world;
+    Check(w.world.EntityIdOfBody(foreign) == kInvalidSceneObjectId,
+          "a previously resolved row cannot validate another world's handle");
 
     Check(w.world.SetEntityFidelity(id, SimulationFidelity::Coarse, &error), "full -> coarse: " + error);
     Check(w.world.Physics().AliveBodyCount() == bodiesBefore - 1, "coarse: the physics body is gone");
