@@ -1602,9 +1602,11 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
                     glMultiDrawElementsIndirect(GL_TRIANGLES,GL_UNSIGNED_INT,
                         reinterpret_cast<const void*>(run.offset),GLsizei(run.commands),0);
                     triangles=run.triangles;
-                    ++m_stats.distantGroups;
-                    m_stats.distantCommands+=run.commands;
-                    m_stats.distantTriangles+=triangles;
+                    if(!shadow){
+                        ++m_stats.distantGroups;
+                        m_stats.distantCommands+=run.commands;
+                        m_stats.distantTriangles+=triangles;
+                    }
                 }else if(gpuMesh->baseVertex)
                     glDrawElementsInstancedBaseVertex(GL_TRIANGLES,GLsizei(count),GL_UNSIGNED_INT,
                                                        offset,GLsizei(m_activeInstances),gpuMesh->baseVertex);

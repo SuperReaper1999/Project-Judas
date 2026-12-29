@@ -345,6 +345,34 @@ void CheckDistantGroups(Renderer &r, TextureHandle white) {
         r.EndFrame();
         Check(outside && depth < .9f && r.Stats().drawCalls == 2 && r.Stats().distantGroups == 0,
               "off-camera page slices still write independent light-view depth");
+        if (!JudasVulkan::Active()) {
+            const auto renderDepth = [&](bool batch, bool mirror) {
+                Begin(r);
+                r.BeginShadowPass(0, glm::ortho(-5.f,5.f,-2.f,2.f,.1f,100.f) *
+                    glm::lookAt(glm::vec3(50,0,10),glm::vec3(50,0,0),glm::vec3(0,1,0)));
+                if (batch) r.BeginMeshBatch();
+                for (int i=0;i<4;++i)
+                    r.DrawMesh(mesh[i], {47.f+2*i,0,float(i)}, {1,0,0,0},
+                               {mirror && i==1 ? -1.f : 1.f,1,1}, {}, {1,1,1});
+                if (batch) r.EndMeshBatch();
+                glGetIntegerv(GL_VIEWPORT,viewport);
+                std::vector<float> row(viewport[2]);
+                glReadPixels(0,viewport[3]/2,viewport[2],1,GL_DEPTH_COMPONENT,GL_FLOAT,row.data());
+                r.EndShadowPass();
+                r.EndFrame();
+                return row;
+            };
+            for (bool mirror : {false,true}) {
+                const auto reference=renderDepth(false,mirror);
+                const auto observed=renderDepth(true,mirror);
+                bool covered=true;
+                for (unsigned i=1;i<=4;++i) covered &= reference[reference.size()*i/5]<.9f;
+                Check(covered && observed==reference && r.Stats().triangles==6 &&
+                      r.Stats().drawCalls==(grouped && !mirror ? 1u : 4u) &&
+                      !r.Stats().distantCommands,
+                      "shadow page depth matches four separate transforms and respects winding boundaries");
+            }
+        }
     }
     auto changed = triangle.vertices;
     changed[2].position.y = -.5f;

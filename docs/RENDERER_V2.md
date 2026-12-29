@@ -83,11 +83,21 @@ detail separately. Each command uses the original indices, transform and tint
 in queue order. A repeated mesh retains its instanced batch. The depth prepass
 and shadow charts still choose and submit their own objects.
 
+On modern OpenGL, a shadow chart can group four or more adjacent visible
+singletons on one shared geometry page. Each command retains its own index
+range, base vertex and transform. A light can see an object outside the
+camera, so camera distance and screen size do not filter this pass.
+The group requires matching winding, opaque untextured geometry and no
+material bindings. Short runs retain individual model uniforms. Setting
+`JUDAS_DISTANT_GROUPS=0` disables the shared pages for both passes.
+The camera's distant-group counters exclude shadow calls. Compare
+`shadowDraws` and `shadowTriangles` separately.
+
 Within each of those depth-only passes, modern OpenGL can combine adjacent
 instanced draws of the same rigid mesh across different opaque materials.
 The mesh must have no primitive ranges or LOD chain. The batches need the
 same winding and effective culling, one valid material binding each and
-no displacement. Masked surfaces, ordered draws and singletons stay separate.
+no displacement. This repeated-mesh path excludes masked surfaces, ordered draws and singletons.
 The renderer copies transforms and tints in submission order into reusable
 scratch space, limiting each combined upload to one stream page. Vulkan retains its normal submission path.
 

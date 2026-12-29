@@ -95,12 +95,12 @@ bool SmallFootprint(const VisualBounds& bounds, const glm::mat4& clip, float pix
            minPixels * nearest * nearest;
 }
 
-// Consume only adjacent, already-visible colour batches. No material sort,
+// Consume only adjacent, already-visible page batches. No material sort,
 // approximate depth or cached transforms. One command addresses one slice
 // and the corresponding unmodified instance, even at coplanar ties.
 template<typename Resolve>
-JudasRender::DistantRun PackDistantRun(const JudasRender::OpaqueBatch* batches, std::size_t limit,
-                                       const glm::mat4& clip, float pixels, float minDistance,
+JudasRender::DistantRun PackPageRun(const JudasRender::OpaqueBatch* batches, std::size_t limit,
+                                       const glm::mat4& clip, float pixels, float minDistance, bool shadow,
                                        std::vector<std::byte>& upload, Resolve resolve) {
     using namespace JudasRender;
     const auto& first=batches[0];
@@ -115,10 +115,11 @@ JudasRender::DistantRun PackDistantRun(const JudasRender::OpaqueBatch* batches, 
             break;
         const auto* mesh=resolve(batch.mesh);
         if (!mesh || mesh->geometryPage!=root->geometryPage || mesh->mutableVertices ||
-            !SmallFootprint(mesh->bounds,clip*batch.instances.front().model,pixels,minDistance))
+            (!shadow && !SmallFootprint(mesh->bounds,clip*batch.instances.front().model,pixels,minDistance)))
             break;
     }
-    if (count<2) return {};
+    // Short shadow runs are cheaper to keep on the model-uniform path.
+    if (count<(shadow ? 4u : 2u)) return {};
     const auto commandOffset=count*sizeof(MeshInstance);
     upload.resize(commandOffset + count*sizeof(IndexedCommand));
     unsigned triangles=0;
@@ -250,7 +251,17 @@ void Renderer::EndMeshBatch(){
   // Shadow vertices consume only the model matrix. For a singleton use
   // the existing uniform path, keeping the queued LOD, winding and mask.
   // The native Vulkan branch above owns a separate instance layout.
-  if(m_shadowPassActive && batch.instances.size()==1){
+  auto& run=m_render->distantRun;
+  // A packed page holds only immutable indexed geometry without materials,
+  // skins or LODs. Depth has no camera footprint threshold.
+  if(m_shadowPassActive && batches.size()-i>=4 && batch.instances.size()==1 && mesh->geometryPage &&
+     !m_render->orderedInstances && !m_terrainGrid && !m_terrainMaterial &&
+     !batch.texture.IsValid() && !JudasVulkan::Active()){
+      const auto limit=std::min<std::size_t>(m_render->geometry.DrawLimit(),batches.size()-i);
+      run=PackPageRun(&batch,limit,clipFromWorld,0,0,true,m_render->distantUpload,
+                         [&](auto handle){return GetMesh(handle);});
+  }
+  if(m_shadowPassActive && batch.instances.size()==1 && !run.commands){
       m_render->singleShadowModel=batch.instances.front().model;
       m_submittingBatch=true;
       m_activeInstances=1;
@@ -329,22 +340,21 @@ void Renderer::EndMeshBatch(){
           }
       }
   }
-  auto& run=m_render->distantRun;
   if(group&&!depthOnly&&viewportPixels>0&&minDistance>0&&mesh->geometryPage&&
      !(m_activeTarget.IsValid()&&batch.texture.IsValid()&&batch.texture.id==RenderTargetTexture(m_activeTarget).id)){
       const auto limit=std::min<std::size_t>(m_render->geometry.DrawLimit(),batches.size()-i);
-      run=PackDistantRun(&batch,limit,clipFromWorld,viewportPixels,minDistance,
+      run=PackPageRun(&batch,limit,clipFromWorld,viewportPixels,minDistance,false,
                          m_render->distantUpload,[&](auto handle)->GpuMesh*{
                              auto* candidate=GetMesh(handle);
                              if(candidate)for(auto h:candidate->materials)
                                  if(ValidMaterial(h)&&m_materials[h.id].definition.relief==MaterialDefinition::Relief::Displacement)return nullptr;
                              return candidate;
                          });
-      if(run.commands){
-          source=m_render->distantUpload.data();
-          bytes=m_render->distantUpload.size();
-          i+=run.commands-1;
-      }
+  }
+  if(run.commands){
+      source=m_render->distantUpload.data();
+      bytes=m_render->distantUpload.size();
+      i+=run.commands-1;
   }
   JudasRender::StreamSlice slice;std::string error;
   if(!m_render->instanceArena.Upload(source,bytes,m_render->persistentUploads&&m_capabilities.modernTier&&m_capabilities.bufferStorage,slice,error)){

@@ -15,8 +15,9 @@ After visibility, detail selection and normal instancing, a city could
 still need over 5,000 colour calls for different small meshes. Judas now
 shares immutable GPU storage and submits adjacent compatible meshes together.
 Each command still references its own indices, transform and tint. Near,
-large and incompatible draws end a group. Shadow cascades and the depth
-prepass keep their own draws. No content-specific condition, new occlusion,
+large and incompatible draws end a group. The original 2.3 measurements below kept
+shadow and depth draws separate. Experimental also groups eligible
+[OpenGL shadow draws](RENDERER_V2.md#distant-mesh-submission). No content-specific condition, new occlusion,
 LOD reduction, simulation change or map preprocessing is required.
 
 Each primary pair uses the **same executable**. Individual sets
