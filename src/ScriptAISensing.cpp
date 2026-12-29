@@ -37,6 +37,39 @@ CategoryMask Categories(const J& options,const char* name,const CategoryRegistry
     }
     return mask;
 }
+// Keep the public JSON observation order and fresh ownership without
+// serializing and reparsing each target. Use the JSON reader's own property
+// definition semantics, including for keys shadowed on Object.prototype.
+JSValue Observation(JSContext* c,const AISensingResult& sample) {
+    auto result=c->make();
+    result.ptr->properties.reserve(9);
+    c->define(result,"age",JSValue(sample.age));
+    c->define(result,"cached",JSValue(sample.cached));
+    c->define(result,"candidatesConsidered",JSValue(double(sample.candidatesConsidered)));
+    c->define(result,"queryCandidates",JSValue(double(sample.queryCandidates)));
+    c->define(result,"raycasts",JSValue(double(sample.raycasts)));
+    c->define(result,"sampledAt",JSValue(sample.sampledAt));
+    c->define(result,"stale",JSValue(sample.stale));
+    auto targets=c->array();
+    targets.ptr->items.reserve(sample.targets.size());
+    for(const auto& t:sample.targets) {
+        auto target=c->make();
+        target.ptr->properties.reserve(4);
+        c->define(target,"distance",JSValue(t.distance));
+        c->define(target,"entityId",JSValue(std::to_string(t.entityId)));
+        auto position=c->make();
+        position.ptr->properties.reserve(3);
+        c->define(position,"x",JSValue(double(t.position.x)));
+        c->define(position,"y",JSValue(double(t.position.y)));
+        c->define(position,"z",JSValue(double(t.position.z)));
+        c->define(target,"position",std::move(position));
+        c->define(target,"visible",t.visible?JSValue(*t.visible):JS_NULL);
+        targets.ptr->items.push_back(std::move(target));
+    }
+    c->define(result,"targets",std::move(targets));
+    c->define(result,"truncated",JSValue(sample.truncated));
+    return result;
+}
 glm::vec3 Vector(const J& value) {
     AuthoringJSON::keys(value,{"x","y","z"},"origin");
     Require(value.contains("x")&&value.contains("y")&&value.contains("z"),"origin requires x/y/z");
@@ -93,8 +126,7 @@ JSValue ScriptAISensing::Dispatch(const std::string& op,int argc,JSValueConst* a
             request.targets.requiredTags=Categories(options,"requiredTags",categories.tags,0);
             request.targets.excludedTags=Categories(options,"excludedTags",categories.tags,0);
             request.occluderLayers=Categories(options,"occluderLayers",categories.collision,kAllCategories);
-            const auto text=found->second.sensor->Sample(world,owner,request).Json();
-            return ParseBindingJson(c,text.data(),text.size(),"AISenses observation");
+            return Observation(c,found->second.sensor->Sample(world,owner,request));
         }
         throw std::invalid_argument("unknown AISenses operation");
     } catch(const std::exception& error) {return JS_ThrowTypeError(c,"AISenses: %s",error.what());}

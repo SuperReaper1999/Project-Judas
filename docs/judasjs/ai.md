@@ -179,6 +179,10 @@ centre-based. Only ordinary published entity-owned physical bodies are targets;
 render-only markers and auxiliary articulation bodies are not silently replaced
 by another entity/root. The owner's ordinary body is ignored.
 
+Each call returns a fresh observation, including its target array and position
+objects. Sorting that array or changing an entry in your script leaves the
+sensor's cached sample and other callers' results unchanged.
+
 A cached sample is a timed observation, **not a guarantee about the current
 world**. Every reused result sets stale=true, even at age zero. Age is simulation
 time since the original sample. Retained target identity/position/filter changes,

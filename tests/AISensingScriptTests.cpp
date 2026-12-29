@@ -51,6 +51,18 @@ export default class {
   this.state.observed+=sensed.targets.length;
   const unknown=this.budget.sample(this.entity.transform.position,10,options);
   this.state.unknown+=unknown.targets.filter(t=>t.visible===null).length;
+  if(unknown.targets.length&&!this.state.checkedObservation){
+   const first=unknown.targets[0], id=first.entityId, x=first.position.x;
+   if(Object.keys(unknown).join(',')!=='age,cached,candidatesConsidered,queryCandidates,raycasts,sampledAt,stale,targets,truncated'||
+      Object.keys(first).join(',')!=='distance,entityId,position,visible'||
+      Object.keys(first.position).join(',')!=='x,y,z'||typeof id!=='string'||first.visible!==null)
+     throw new Error('unexpected observation schema');
+   first.position.x=999;first.entityId='changed';unknown.targets.length=0;
+   const copy=this.budget.sample(this.entity.transform.position,10,options);
+   if(!copy.cached||!copy.stale||copy.raycasts!==0||copy.targets[0].position.x!==x||copy.targets[0].entityId!==id)
+     throw new Error('cached observation did not own its values');
+   this.state.checkedObservation=true;
+  }
   return [{action:'idle',target:'',facts:{}},...sensed.targets.map(t=>({action:'eat',target:t.entityId,facts:{},
    eligible:t.visible===true&&this.claims.available(t.entityId),reason:'Occluded, unknown or reserved'}))];
  });}
@@ -73,7 +85,7 @@ export default class {
  for(int i=0;i<180;++i)StepPlayedWorld(world,window,.05f);
  Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"sensing, decisions, leases and physical movement execute in the script runtime without faults");
  unsigned eaten=0,observed=0,unknown=0;for(const auto& r:world.Scripts()->Capture()){
-  const auto s=J::parse(r.json);std::cout<<"NPC "<<r.entity<<" "<<s.dump()<<'\n';eaten+=s.at("eaten").get<unsigned>();observed+=s.at("observed").get<unsigned>();unknown+=s.at("unknown").get<unsigned>();
+  const auto s=J::parse(r.json);Check(s.value("checkedObservation",false),"ordered observation data and independent cached target records");std::cout<<"NPC "<<r.entity<<" "<<s.dump()<<'\n';eaten+=s.at("eaten").get<unsigned>();observed+=s.at("observed").get<unsigned>();unknown+=s.at("unknown").get<unsigned>();
  }
  Check(observed>0&&unknown>0,"real spatial observations include explicit unknown LOS when the ray budget is zero");
  Check(eaten==1&&!world.RuntimeDefinition(mealId),"two independently owned agents cannot both consume the same actual physical target");
