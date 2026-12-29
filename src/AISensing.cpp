@@ -26,6 +26,9 @@ struct AISensing::Impl {
     AISensingSettings settings;
     AISensingRequest request;
     AISensingResult previous;
+    // Only a lookup hint for the ordered broadphase slots. Never retain
+    // candidate transforms, query membership or visibility here.
+    std::vector<SceneObjectId> ownerHints;
     const RuntimeWorld* world = nullptr;
     SceneObjectId owner = 0;
     BodyHandle ownBody{};
@@ -52,8 +55,9 @@ AISensingResult AISensing::Sample(RuntimeWorld& world,SceneObjectId owner,const 
     const auto ownBody=world.RuntimeBody(owner);
     const auto now=world.SimulationTimeSeconds();
     Require(std::isfinite(now),"AISenses simulation clock must be finite");
-    bool reuse=m->valid&&m->world==&world&&m->owner==owner&&SameOwner(m->ownBody,ownBody)&&
-        m->entityVersion==world.EntityVersion()&&m->originRevision==world.OriginRevision()&&
+    const bool sameContext=m->valid&&m->world==&world&&m->owner==owner&&SameOwner(m->ownBody,ownBody)&&
+        m->entityVersion==world.EntityVersion()&&m->originRevision==world.OriginRevision();
+    bool reuse=sameContext&&
         SameRequest(request,m->request)&&now>=m->previous.sampledAt&&
         now-m->previous.sampledAt<m->settings.interval;
     // Only retained, bounded results are checked; no all-entity scan on cache hits.
@@ -83,16 +87,27 @@ AISensingResult AISensing::Sample(RuntimeWorld& world,SceneObjectId owner,const 
     result.queryCandidates=matches.size();
     result.truncated=matches.size()>m->settings.maxCandidates;
     const auto count=std::min(matches.size(),std::size_t(m->settings.maxCandidates));
+    // Limit scratch independently of the caller's candidate budget. Larger
+    // queries still process the entire requested prefix through the resolver.
+    constexpr std::size_t hintLimit=256;
+    if(!sameContext)m->ownerHints.clear();
+    m->ownerHints.resize(std::min(count,hintLimit),kInvalidSceneObjectId);
     // QuerySlots sorts by slot, and only the entity's published body passes
     // SameOwner below. Repeated matches for that body must be adjacent.
     SceneObjectId lastAccepted = kInvalidSceneObjectId;
     for(std::size_t i=0;i<count;++i) {
         ++result.candidatesConsidered;
         const auto body=matches[i];
-        const auto id=world.EntityIdOfBody(body);
-        // An articulation's auxiliary body is not silently represented as its
-        // root. This first sensor covers normal published entity-owned bodies.
-        if(!id||id==owner||!world.RuntimeDefinition(id)||!SameOwner(world.RuntimeBody(id),body)||id==lastAccepted)continue;
+        auto id=i<m->ownerHints.size()?m->ownerHints[i]:kInvalidSceneObjectId;
+        // RuntimeBody checks publication and returns only the primary body.
+        // Match its current generation and world even on a hint hit. Moving
+        // the query or changing filters can reorder slots at any time.
+        if(!id||!SameOwner(world.RuntimeBody(id),body)) {
+            id=world.EntityIdOfBody(body);
+            if(!id||!SameOwner(world.RuntimeBody(id),body))continue;
+            if(i<m->ownerHints.size())m->ownerHints[i]=id;
+        }
+        if(id==owner||id==lastAccepted)continue;
         lastAccepted=id;
         const auto p=world.Physics().GetTransform(body).position;
         const auto distance=glm::distance(glm::dvec3(p),glm::dvec3(request.origin));

@@ -211,6 +211,35 @@ int main(int argc,char** argv) {
     Check(Find(blocked,goal)&&Find(blocked,goal)->visible==false,"2D visibility uses real native planar collision");
     Check(planar.DestroyEntity(block,&error),"planar blocker destruction succeeds");
     Check(Find(planarSense.Sample(planar,observer,request),goal)->visible==true,"2D removed blocker no longer occludes");
+    // Reuse a sensor across changes to the ordered query prefix. Late slots
+    // beyond the hint budget can still win the nearest-target selection.
+    Scene market;
+    const auto shopper=Body(market,"shopper",{0,0,0});
+    std::vector<SceneObjectId> stalls;
+    for(int i=0;i<300;++i)
+        stalls.push_back(Body(market,"stall",{float(300-i),0,0},1,1));
+    RuntimeWorld busy;busy.ConfigureProject(project);
+    Check(busy.Build(market,nullptr,error,&project.classification),"dense market builds");
+    AISensingSettings settings{0,16,4,512};
+    AISensing persistent(settings);
+    AISensingRequest scan;scan.radius=310;scan.targets.requiredTags=1;scan.visibility=true;
+    auto compare=[&](const char* label) {
+        auto result=persistent.Sample(busy,shopper,scan);
+        AISensing fresh(settings);
+        Check(!result.cached&&result.Json()==fresh.Sample(busy,shopper,scan).Json(),label);
+        return result;
+    };
+    compare("first dense query matches new sensor");
+    auto repeat=compare("ordered targets and rays remain fresh after owner lookup reuse");
+    Check(repeat.candidatesConsidered==300&&repeat.targets.size()==16&&repeat.targets.front().entityId==stalls.back(),
+          "hint budget does not truncate candidate work or nearest targets");
+    scan.radius=48;scan.origin={150,0,0};
+    compare("different query centre and shorter prefix replace old owners");
+    scan.origin={120,0,0};
+    compare("shifting a moving query with unchanged count revalidates every slot");
+    Check(busy.DestroyEntity(stalls[180],&error),"remove visible stall");
+    auto afterRemoval=compare("destruction cannot return a stale target");
+    Check(!Find(afterRemoval,stalls[180]),"removed stall absent");
     std::cout<<"AISensing: "<<checks<<" checks, "<<failures<<" failures\n";
     return failures?1:0;
 }

@@ -441,6 +441,13 @@ before the radius filter and distance sort, so a truncated result is an
 ordered subset of the inspected candidates. Check targets and time-sensitive
 line of sight again before applying gameplay effects.
 
+On a fresh query the sensor can use a previous entity ID to look up a body.
+It checks the current published handle, including its generation and world,
+before accepting that ID. A mismatch triggers the ordinary ownership lookup.
+This scratch space holds at most 256 IDs per sensor. Candidates beyond it
+still participate up to the configured `maxCandidates`. This shortcut skips
+no spatial queries, distance tests or visibility rays.
+
 `AITargetReservations` provides exclusive world-session target leases. Different
 instances are different claimants, including two instances in the same script.
 One NPC can claim a bed, meal or work position while others make that candidate
