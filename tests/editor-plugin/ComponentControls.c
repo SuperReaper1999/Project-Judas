@@ -10,10 +10,19 @@ static int draw(void *instance, const JudasPanelUI *panel) {
     const JudasComponentUI *ui=(const JudasComponentUI *)panel;
     const JudasAuthorUI *a=&ui->author;
     unsigned *i=instance;
-    if (a->size<sizeof(*ui) || !a->token || a->next_id!=9 || a->ticket) return 0;
-    if (*i && a->status!=JUDAS_SCENE_REJECTED) return 0;
-    if (*i==11) return 1;
-    if (*i==10) { fprintf(stderr,"rejected all component batches\n"); ++*i; return 1; }
+    if (a->size<sizeof(*ui) || !a->token || a->next_id!=9) return 0;
+    if (*i==14) return 1;
+    if (*i==13) {
+        if (!a->ticket) return 0;
+        a->request->action=JUDAS_SCENE_DISCARD;
+        a->request->ticket=a->ticket;
+        a->request->token=a->token;
+        a->request->revision=a->revision;
+        fprintf(stderr,"rejected all component batches and previewed both axial colliders\n");
+        ++*i;
+        return 1;
+    }
+    if (a->ticket || (*i && a->status!=JUDAS_SCENE_REJECTED)) return 0;
     JudasSceneRequest *r=a->request;
     r->action=JUDAS_SCENE_PREVIEW;
     r->token=a->token;
@@ -37,6 +46,13 @@ static int draw(void *instance, const JudasPanelUI *panel) {
             break;
     case 9: e->kind=JUDAS_SCRIPT; strcpy(e->asset,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
             ui->edits[0]=*e; break;
+    case 10: case 11: case 12:
+        r->edits[1].id=4;
+        ui->edits[0]=(JudasComponentEdit){.kind=JUDAS_CYLINDER_BODY,.radius=.3f,.half_height=.5f,.mass=2};
+        *e=(JudasComponentEdit){.kind=JUDAS_CAPSULE_BODY,.radius=.25f,.half_height=.25f,.mass=1,.dynamic_body=1};
+        if (*i==11) e->radius=NAN;
+        if (*i==12) ui->edits[0].half_height=0;
+        break;
     }
     return 1;
 }

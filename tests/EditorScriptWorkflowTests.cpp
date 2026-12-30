@@ -1,3 +1,7 @@
+#include "SceneFingerprint.h"
+#include "render/PrimitiveDetail.h"
+#include "ModelLoader.h"
+#include "Tangents.h"
 #include "editor/EditorScriptWorkflow.h"
 #include "editor/EditorDocument.h"
 #include "editor/EditorPanels.h"
@@ -107,6 +111,82 @@ int main() {
         EditorDocument thirdDoc;const auto thirdPlayer=CreateEditorFirstPersonPlayer(thirdDoc,project,assets,{},0,error,true);
         check(thirdPlayer&&thirdDoc.SelectedObject()->scripts[0].properties=="{\"thirdPerson\":true}","third-person preset authors the same player with a view property");
         thirdDoc.Undo();check(!thirdDoc.GetScene().Find(thirdPlayer),"third-person player creation remains one Undo transaction");
+        namespace detail=JudasRender::PrimitiveDetail;
+        auto verifyMesh=[&](const MeshData& m,bool winding){
+            auto stream=m.indices;
+            stream.insert(stream.end(),m.lodIndices.begin(),m.lodIndices.end());
+            size_t previous=stream.size()+1;
+            for(const auto& level:m.lods) {
+                bool valid=level.count>0 && level.count%3==0 && level.count<previous;
+                for(unsigned i=level.first;i<level.first+level.count;i+=3) {
+                    const auto& a=m.vertices.at(stream.at(i));
+                    const auto& b=m.vertices.at(stream.at(i+1));
+                    const auto& c=m.vertices.at(stream.at(i+2));
+                    auto n=glm::cross(b.position-a.position,c.position-a.position);
+                    valid&=glm::length(n)>1e-7f && (!winding||glm::dot(n,a.normal+b.normal+c.normal)>0);
+                }
+                check(valid,"indexed detail has valid outward, non-degenerate triangles");
+                previous=level.count;
+            }
+        };
+        {
+            EditorDocument parts;
+            auto& o=parts.GetScene().CreateObject("Axial assembly");
+            const auto id=o.id;
+            auto& b=o.body.emplace();
+            b.shape=SceneShape::Compound;
+            b.motion=SceneBodyMotion::Dynamic;
+            b.compoundBoxes={CompoundBox{{0,0,0},{.2f,.5f,.2f}},CompoundBox{{1,0,0},{.1f,.25f,.1f}}};
+            b.compoundBoxes[0].type=ShapeType::Cylinder;
+            b.compoundBoxes[0].radius=.2f;
+            parts.BeginEdit();
+            b.compoundBoxes[1].type=ShapeType::Capsule;
+            b.compoundBoxes[1].radius=.1f;
+            b.compoundBoxes[1].key=23;
+            b.compoundBoxes[1].rotation={.5f,.5f,.5f,.5f};
+            parts.CommitEdit();
+            parts.Undo();
+            check(parts.GetScene().Find(id)->body->compoundBoxes[1].type==ShapeType::Box,
+                  "undo restores original child with unchanged extents");
+            parts.Redo();
+            Scene reopened;
+            const auto path=(root/"assembly.judas").string();
+            std::string before,after;
+            check(ComputeSceneFingerprint(parts.GetScene(),before,error)&&
+                  SaveSceneToFile(parts.GetScene(),path,error)&&LoadSceneFromFile(path,reopened,error)&&
+                  ComputeSceneFingerprint(reopened,after,error)&&before==after,
+                  "axial compound implicit and explicit keys survive reopen");
+            auto& children=reopened.Find(id)->body->compoundBoxes;
+            check(children[0].key==1&&children[1].key==23&&children[1].type==ShapeType::Capsule&&
+                  children[1].rotation==glm::quat(.5f,.5f,.5f,.5f),"redo retains rotated capsule");
+            children[1].halfExtents.y=0;
+            check(!ComputeSceneFingerprint(reopened,after,error),"invalid axial length refused");
+            error.clear();
+        }
+        const auto cube=detail::cube();
+        auto reference=cube;
+        bool sharp=cube.vertices.size()==24 && cube.indices.size()==36 && GenerateMeshTangents(reference);
+        for(size_t i=0;i<cube.indices.size();i+=3){
+            const auto& a=cube.vertices.at(cube.indices[i]);
+            const auto& b=cube.vertices.at(cube.indices[i+1]);
+            const auto& c=cube.vertices.at(cube.indices[i+2]);
+            sharp&=glm::cross(b.position-a.position,c.position-a.position)==a.normal &&
+                   a.normal==b.normal && b.normal==c.normal && a.tangent==reference.vertices.at(i).tangent;
+        }
+        check(sharp,"cube retains six independent UV frames, Mikk tangents and outward triangles");
+        const auto sphere=detail::sphere();
+        verifyMesh(sphere,true);verifyMesh(detail::sphere(true),true);
+        verifyMesh(detail::tube(true),true);verifyMesh(detail::tube(false),true);
+        check(sphere.vertices.size()==425 && sphere.indices.size()==2160 &&
+              sphere.vertices[200].position==sphere.vertices[224].position &&
+              sphere.vertices[200].uv.x==0 && sphere.vertices[224].uv.x==1 &&
+              sphere.vertices[200].tangent==sphere.vertices[224].tangent,
+              "sphere shares grid vertices while retaining wrap UVs and tangent");
+        const float threshold=1/sphere.lods[1].error;
+        check(!detail::choose(sphere.lods,threshold*.9f,1,0)&&
+              detail::choose(sphere.lods,threshold*.9f,1,1)==1&&
+              !detail::choose(sphere.lods,threshold*1.01f,1,1)&&
+              !detail::choose(sphere.lods,1,0,3),"hysteresis, near detail and opt-out");
         for(const auto* kind:{"capsule","cylinder"}){
             const auto primitive=CreateEditorPrimitive(playerDoc,project,assets,kind,{3,2,0},0,error);
             check(primitive!=0,"primitive creation authors selected ordinary mesh and collision");
@@ -114,6 +194,20 @@ int main() {
             check(playerDoc.Selected()==primitive&&object->render&&object->body&&object->body->shape==(std::string(kind)=="capsule"?SceneShape::Capsule:SceneShape::Cylinder),"primitive has native collision and immediate selection");
             const auto mesh=object->render->meshAsset,shape=object->body->collisionAsset;
             check(shape.empty(),"native collision is independent of cooked assets");
+            MeshData source,compact;
+            auto path=fs::path(project.AssetsDir())/"Generated"/"Primitives"/(std::string(kind)+"-v1.obj");
+            check(LoadObjMesh(path.string(),source,error)&&GenerateMeshTangents(source)&&
+                  detail::generated(source,compact),"exact generated OBJ receives shared render-only detail");
+            verifyMesh(compact,false);
+            bool identical=true;
+            for(size_t i=0;i<source.indices.size();++i) {
+                auto& a=source.vertices[source.indices[i]];
+                auto& b=compact.vertices[compact.indices[i]];
+                identical&=a.position==b.position&&a.normal==b.normal&&a.tangent==b.tangent&&a.uv==b.uv;
+            }
+            check(identical,"generated near geometry and attributes unchanged");
+            source.vertices[1].position.x+=.01f;
+            check(!detail::generated(source,compact),"edited source keeps authored topology");
             Scene isolated;auto& physical=isolated.CreateObject("Primitive collision");physical.transform=object->transform;physical.body=object->body;
             check(world.Build(isolated,&resources,error),"generated native body builds through normal runtime");
             const auto center=world.Physics().Raycast({3,2,-2},{0,0,1},4);

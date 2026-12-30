@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include "CollisionGeometry.h"
 #include "PlanarGeometry.h"
 #include "ClipPolygon.h"
@@ -551,7 +552,7 @@ CollisionMassProperties ShapeMassProperties(const Shape& shape) {
  else if(shape.type==ShapeType::CompoundBoxes){
   // Uniform density of authored children, SUMMED volumes, not Boolean union.
   // Overlapping children deliberately count twice in this mass representation.
-  for(auto& child:shape.boxes){Shape primitive=child.type==ShapeType::Sphere?Shape::Sphere(child.radius):child.type==ShapeType::ConvexHull?Shape::Cooked(child.asset,child.assetId):Shape::Box(child.halfExtents);auto mass=ShapeMassProperties(primitive);M r=ContactRotation(child.rotation);V center=V(child.localCenter)+r*mass.center;out.volume+=mass.volume;out.center+=mass.volume*center;out.inertia+=r*mass.inertia*glm::transpose(r)+mass.volume*(glm::dot(center,center)*M(1)-glm::outerProduct(center,center));}
+  for(auto& child:shape.boxes){Shape primitive=CompoundPrimitive(child);auto mass=ShapeMassProperties(primitive);M r=ContactRotation(child.rotation);V center=V(child.localCenter)+r*mass.center;out.volume+=mass.volume;out.center+=mass.volume*center;out.inertia+=r*mass.inertia*glm::transpose(r)+mass.volume*(glm::dot(center,center)*M(1)-glm::outerProduct(center,center));}
   if(!(out.volume>0))throw std::invalid_argument("compound has no mass volume");
   out.center/=out.volume;out.inertia-=out.volume*(glm::dot(out.center,out.center)*M(1)-glm::outerProduct(out.center,out.center));
  }else throw std::invalid_argument("unsupported dynamic mass geometry");

@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include "NetworkSession.h"
 #include "PlanetTiles.h"
 #include "terrain/TerrainComponent.h"
@@ -1293,6 +1294,7 @@ bool RuntimeWorld::ValidateEntityDefinition(const SceneObject& definition, std::
         return false;
     }
     for (const auto& box : b.compoundBoxes) {
+        if (!ValidAxialChild(box)) { error="invalid axial compound child";return false; }
         if (box.type==ShapeType::Box&&!positive(box.halfExtents)) { error = "compound half-extents must be positive"; return false; }
     }
     if (definition.render && (

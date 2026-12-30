@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include "SceneFingerprint.h"
 #include "planet/PlanetGeography.h"
 #include "PowertrainAuthoring.h"
@@ -652,7 +653,30 @@ bool ComputeSceneFingerprint(const Scene& scene, std::string& outFingerprint,
     // Optional authored angular motion does not rewrite legacy fingerprints.
     for(const auto& o:scene.Objects())if(o.body&&o.body->initialAngularVelocity!=glm::vec3(0)){w.Text("Judas.BodyAngularVelocity.1");w.U64(o.id);w.Vector(o.body->initialAngularVelocity);}
     bool collisionExtension=false;for(const auto& o:scene.Objects())if(o.body){const auto& b=*o.body;collisionExtension|=!b.collisionAsset.empty()||b.shape==SceneShape::ConvexHull||b.shape==SceneShape::TriangleMesh;for(auto& c:b.compoundBoxes)collisionExtension|=c.rotation!=glm::quat(1,0,0,0)||c.type!=ShapeType::Box||!c.assetId.empty()||c.key;}
-    if(collisionExtension){w.Text("Judas.CookedCollision.1");for(const auto& o:scene.Objects())if(o.body){const auto& b=*o.body;w.U64(o.id);w.Text(b.collisionAsset);w.U64(b.compoundBoxes.size());for(const auto& c:b.compoundBoxes){w.Quaternion(c.rotation);w.Enum(c.type,5,"compound child type");w.Number(c.radius);w.Text(c.assetId);w.U32(c.key);if(c.type!=ShapeType::Box&&c.type!=ShapeType::Sphere&&c.type!=ShapeType::ConvexHull)w.Fail("unsupported compound child");if(c.type==ShapeType::Sphere&&!(c.radius>0))w.Fail("compound sphere radius must be positive");if(c.type==ShapeType::ConvexHull&&c.assetId.empty())w.Fail("compound hull requires cooked asset");}if((b.shape==SceneShape::ConvexHull||b.shape==SceneShape::TriangleMesh||!b.collisionAsset.empty()||std::any_of(b.compoundBoxes.begin(),b.compoundBoxes.end(),[](const CompoundBox& c){return c.rotation!=glm::quat(1,0,0,0)||c.type!=ShapeType::Box;}))&&o.transform.scale!=glm::vec3(1))w.Fail("cooked collision instance requires unit scale; bake source scale");if(b.shape==SceneShape::TriangleMesh&&(b.motion!=SceneBodyMotion::Static||b.sensor))w.Fail("concave triangle surface cannot be dynamic or volume sensor");}}
+    if (collisionExtension) {
+        w.Text("Judas.CookedCollision.1");
+        for (const auto& o : scene.Objects()) if (o.body) {
+            const auto& b=*o.body;
+            w.U64(o.id);
+            w.Text(b.collisionAsset);
+            w.U64(b.compoundBoxes.size());
+            for (const auto& c : b.compoundBoxes) {
+                w.Quaternion(c.rotation);
+                w.Enum(c.type,8,"compound child type");
+                w.Number(c.radius);
+                w.Text(c.assetId);
+                // New axial children serialize an implicit key as the one-based ordinal.
+                // Preserve historical fingerprints for every existing child type.
+                w.U32(AxialShape(c.type)&&!c.key ? uint32_t(&c-b.compoundBoxes.data()+1) : c.key);
+                if(c.type!=ShapeType::Box&&c.type!=ShapeType::Sphere&&c.type!=ShapeType::ConvexHull&&!AxialShape(c.type))w.Fail("unsupported compound child");
+                if(!ValidAxialChild(c))w.Fail("invalid axial child");
+                if(c.type==ShapeType::Sphere&&!(c.radius>0))w.Fail("compound sphere radius must be positive");
+                if(c.type==ShapeType::ConvexHull&&c.assetId.empty())w.Fail("compound hull requires cooked asset");
+            }
+            if((b.shape==SceneShape::ConvexHull||b.shape==SceneShape::TriangleMesh||!b.collisionAsset.empty()||std::any_of(b.compoundBoxes.begin(),b.compoundBoxes.end(),[](const CompoundBox& c){return c.rotation!=glm::quat(1,0,0,0)||c.type!=ShapeType::Box;}))&&o.transform.scale!=glm::vec3(1))w.Fail("cooked collision instance requires unit scale; bake source scale");
+            if(b.shape==SceneShape::TriangleMesh&&(b.motion!=SceneBodyMotion::Static||b.sensor))w.Fail("concave triangle surface cannot be dynamic or volume sensor");
+        }
+    }
     if (!w.Error().empty()) { outError = w.Error(); return false; }
     outFingerprint = SceneFingerprintSha256(w.Bytes());
     return true;

@@ -665,7 +665,8 @@ bool Renderer::HasViewDependentMeshLods() const {
     // The multiplier is set per renderable. The previous object's choice is
     // not a world-wide policy and cannot qualify reuse for another camera.
     for (const auto& mesh : m_meshes)
-        if (mesh.alive && mesh.lods.size() > 1 && mesh.lodPixels > 0)
+        if (mesh.alive && mesh.lods.size() > 1 && mesh.lodPixels > 0 &&
+            !m_render->curved.count(unsigned(&mesh-m_meshes.data())))
             return true;
     return false;
 }

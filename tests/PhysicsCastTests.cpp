@@ -107,6 +107,35 @@ int main(){
  hit=world.Raycast({0,15,0},{0,-1,0},6);Check(hit.body.id==ground.id&&Near(hit.distance,3)&&Near(hit.point.y,12)&&Near(hit.normal.y,1),"real radial terrain ray / independent flat elevation oracle");
  hit=world.SphereCast({0,15,0},.25f,{0,-1,0},6);Check(hit.body.id==ground.id&&Near(hit.distance,2.75f),"radial terrain sphere cast");
  hit=world.CapsuleCast({{0,15,0},{1,0,0,0}},.25f,.5f,{0,-1,0},6);Check(hit.body.id==ground.id&&Near(hit.distance,2.25f),"radial terrain capsule samples");
+ hit=world.CylinderCast({{0,15,0},{1,0,0,0}},.25f,.5f,{0,-1,0},6);
+ Check(hit.body.id==ground.id&&Near(hit.distance,2.5f)&&Near(hit.point.y,12),"flat radial cap has no capsule extension");
+ const auto side=glm::angleAxis(glm::radians(90.f),glm::vec3(0,0,1));
+ hit=world.CylinderCast({{0,15,0},side},.25f,.5f,{0,-1,0},6);
+ Check(hit.body.id==ground.id&&Near(hit.distance,2.75f),"rotated radial cylinder barrel");
+ hit=world.CylinderCast({{.55f,15,0},{1,0,0,0}},.25f,.5f,{0,-1,0},6);
+ Check(hit.body.id==ground.id&&Near(hit.distance,4.5f-std::sqrt(4.f-.09f)),"off-axis radial rim");
+ Check(world.CylinderCast({{0,12,0},side},.25f,.5f,{1,0,0},0).initialOverlap,"radial initial overlap");
+ for(auto kind:{ShapeType::Cylinder,ShapeType::Capsule}) {
+    PhysicsWorld parts;parts.Init();
+    CompoundBox child{{1,0,0},{0,.5f,0}};
+    child.key=36;child.type=kind;child.radius=.25f;child.rotation=side;
+    auto compound=Shape::Compound({child});
+    const auto props=ShapeMassProperties(compound);
+    const auto individual=ShapeMassProperties(kind==ShapeType::Cylinder?Shape::Cylinder(.25f,.5f):Shape::Capsule(.25f,.5f));
+    Check(glm::length(props.center-glm::dvec3(1,0,0))<1e-6&&std::abs(props.inertia[0][0]-individual.inertia[1][1])<1e-6,"rotated compound centre and inertia");
+    auto body=parts.CreateShape(compound,{{0,0,0},side},true,2,.4f,0);
+    auto cast=parts.Raycast({0,4,0},{0,-1,0},5);
+    Check(cast.body.id==body.id&&Near(cast.distance,kind==ShapeType::Cylinder?2.5f:2.25f),"compound parent and child rotations");
+    parts.SetBodySensor(body,true);
+    Check(!parts.Raycast({0,4,0},{0,-1,0},5).hit,"compound axial sensor filtering");
+    parts.SetBodySensor(body,false);
+    parts.CreateStaticBox({0,-1,0},{3,.02f,3},.5f,0);
+    parts.SetLinearVelocity(body,{0,-200,0});
+    parts.Step(1.f/60);
+    const auto pose=parts.GetTransform(body);
+    const auto center=pose.position+pose.rotation*child.localCenter;
+    Check(center.y>-.5f && parts.LastStepStats().contactPoints>0,"compound axial thin floor CCD");
+ }
  world.Shutdown();world.Init();for(int x=0;x<32;++x)for(int z=0;z<32;++z)world.CreateStaticBox({float(x*4),0,float(z*4)},{.5f,.5f,.5f},0,0);
  PhysicsCastStats stats;auto start=std::chrono::steady_clock::now();unsigned total=0;
  for(int i=0;i<10000;++i){world.Raycast({-2,0,0},{1,0,0},130,{},&stats);total+=stats.primitivesTested;}

@@ -544,7 +544,7 @@ void MassFieldValidation() {
     Check(Throws([&] { SaveArchive input(saved.bytes); world.PersistBodyMass(input, anchor); }),
           "dynamic mass record cannot change static authority");
 }
-void AxialContinuation() {
+void AxialContinuation(bool compound=false) {
     Scene scene;
     auto add=[&](SceneShape type,float y,bool dynamic) {
         auto& o=scene.CreateObject("axial contact");
@@ -558,6 +558,17 @@ void AxialContinuation() {
     add(SceneShape::Box,-.5f,false);
     auto bottom=add(SceneShape::Cylinder,.5f,true);
     auto top=add(SceneShape::Capsule,2.f,true);
+    if(compound) {
+        for(auto id:{bottom,top}) {
+            auto& body=*scene.Find(id)->body;
+            body.shape=SceneShape::Compound;
+            CompoundBox child{{0,0,0},{.5f,.5f,.5f}};
+            child.radius=.5f;child.key=72;
+            child.type=id==top?ShapeType::Capsule:ShapeType::Cylinder;
+            child.rotation={0,0,1,0};
+            body.compoundBoxes={child};
+        }
+    }
     RuntimeWorld live,cold;
     std::string error;
     Check(live.Build(scene,nullptr,error),"axial stack builds");
@@ -685,4 +696,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{AxialContinuation();JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{AxialContinuation();AxialContinuation(true);JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

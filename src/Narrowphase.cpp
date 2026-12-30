@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include "Narrowphase.h"
 #include "PlanarGeometry.h"
 #include "CollisionAsset.h"
@@ -27,7 +28,7 @@ PrimitivePose PrimitiveAt(const Shape& shape, const RigidBody& parent, int index
         ? prepared->rotation : ContactRotation(parent.orientation);
     childPose.position = glm::vec3(glm::dvec3(parent.position) + rotation * glm::dvec3(child.localCenter-shape.pivotOffset));
     if(child.rotation!=glm::quat(1,0,0,0))childPose.orientation=glm::normalize(parent.orientation*child.rotation);
-    Shape primitive=child.type==ShapeType::Sphere?Shape::Sphere(child.radius):child.type==ShapeType::ConvexHull?Shape::Cooked(child.asset,child.assetId):Shape::Box(child.halfExtents);
+    Shape primitive=CompoundPrimitive(child);
     return {primitive, childPose, parent.position, parent.orientation, child.localCenter-shape.pivotOffset,child.rotation,child.key};
 }
 
@@ -232,7 +233,7 @@ Aabb ShapeAabb(const Shape& shape, const glm::vec3& position, const glm::quat& o
             Aabb bound{position,position};
             bool first=true;
             for (const auto& child:shape.boxes){
-                Shape primitive=child.type==ShapeType::Sphere?Shape::Sphere(child.radius):child.type==ShapeType::ConvexHull?Shape::Cooked(child.asset,child.assetId):Shape::Box(child.halfExtents);
+                Shape primitive=CompoundPrimitive(child);
                 auto local=ShapeAabb(primitive,glm::vec3(0),child.rotation);
                 const auto b=BoxAabb(position,orientation,glm::dvec3(child.localCenter)-glm::dvec3(shape.pivotOffset)+(glm::dvec3(local.min)+glm::dvec3(local.max))*.5,(glm::dvec3(local.max)-glm::dvec3(local.min))*.5);
                 bound=first?b:bound.Union(b);
@@ -296,7 +297,7 @@ void PrepareShapeBounds(const Shape& shape, const ContactPreparedOrientation& or
             break;
         case ShapeType::CompoundBoxes:
             prepared.children.reserve(shape.boxes.size());
-            for (const auto& child:shape.boxes){Shape primitive=child.type==ShapeType::Sphere?Shape::Sphere(child.radius):child.type==ShapeType::ConvexHull?Shape::Cooked(child.asset,child.assetId):Shape::Box(child.halfExtents);auto local=ShapeAabb(primitive,glm::vec3(0),child.rotation);prepared.children.push_back(prepareBox(glm::dvec3(child.localCenter)-glm::dvec3(shape.pivotOffset)+(glm::dvec3(local.min)+glm::dvec3(local.max))*.5,(glm::dvec3(local.max)-glm::dvec3(local.min))*.5));}
+            for (const auto& child:shape.boxes){Shape primitive=CompoundPrimitive(child);auto local=ShapeAabb(primitive,glm::vec3(0),child.rotation);prepared.children.push_back(prepareBox(glm::dvec3(child.localCenter)-glm::dvec3(shape.pivotOffset)+(glm::dvec3(local.min)+glm::dvec3(local.max))*.5,(glm::dvec3(local.max)-glm::dvec3(local.min))*.5));}
             break;
         case ShapeType::ConvexHull:
         case ShapeType::TriangleMesh:prepared.box=prepareBox((shape.asset->minimum+shape.asset->maximum)*.5-glm::dvec3(shape.pivotOffset),(shape.asset->maximum-shape.asset->minimum)*.5);break;
@@ -356,7 +357,7 @@ float ShapeBoundingRadius(const Shape& shape) {
         case ShapeType::CompoundBoxes: {
             double r = 0.0;
             for (const CompoundBox& child : shape.boxes) {
-                Shape primitive=child.type==ShapeType::Sphere?Shape::Sphere(child.radius):child.type==ShapeType::ConvexHull?Shape::Cooked(child.asset,child.assetId):Shape::Box(child.halfExtents);
+                Shape primitive=CompoundPrimitive(child);
                 r = std::max(r, length(child.localCenter-shape.pivotOffset).hi + ShapeBoundingRadius(primitive));
             }
 

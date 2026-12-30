@@ -110,7 +110,12 @@ inline void BuildSelectionLines(const SceneObject &o, const SceneTransform &pose
             drawn = true;
         } else if (o.body->shape == SceneShape::Compound) {
             for (const CompoundBox &box : o.body->compoundBoxes)
-                out.Box(position + rotation * box.localCenter, rotation, box.halfExtents * 1.02f, color);
+                if(box.type==ShapeType::Capsule)
+                    out.Capsule(position+rotation*box.localCenter,rotation*box.rotation,box.radius,box.halfExtents.y,color);
+                else if(box.type==ShapeType::Sphere)
+                    out.Sphere(position+rotation*box.localCenter,box.radius,color);
+                else out.Box(position+rotation*box.localCenter,rotation*box.rotation,
+                    (box.type==ShapeType::Cylinder?glm::vec3(box.radius,box.halfExtents.y,box.radius):box.halfExtents)*1.02f,color);
             drawn = true;
         }
     }

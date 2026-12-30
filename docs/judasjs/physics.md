@@ -83,7 +83,7 @@ All scalar limits apply: finite coordinates/distance/dimensions, nonzero finite
 direction, nonnegative maximum/radius/halfHeight, and nonzero valid quaternion
 when supplied. Directions/rotations normalize as in scalar casts. A zero maximum
 can test initial overlap. Capsule `pose` is required; omitted rotation is identity.
-Pose-local Y remains the capsule axis, not world up.
+Pose-local Y remains the cylinder and capsule axis, not world up.
 
 Batches are synchronous read-only questions against the same authoritative world
 as scalar casts. They do not advance physics, run callbacks between requests or
@@ -120,8 +120,8 @@ Supply the starting position and optional rotation in `pose`. Pass a
 nonzero direction and a separate maximum distance in metres. The nearest
 hit is a `CastHit`. A miss returns `null`.
 
-Terrain: ray/sphere/capsule sample actual RadialTerrain, using approximate radial
-surface distance/bracketing. Thin/grazing features can be missed. Box and cylinder casts reject
+Terrain: ray/sphere/cylinder/capsule sample actual RadialTerrain, using approximate radial
+surface distance/bracketing. Thin/grazing features can be missed. Box casts reject
 permitted terrain candidates. Render-only meshes remain non-queryable; motors expose their query-only capsule geometry without rigid mass. No concurrent worker-query API. [Geometry limits](../PHYSICS_QUERIES.md).
 
 All vectors/poses use local float simulation coordinates around a fixed double

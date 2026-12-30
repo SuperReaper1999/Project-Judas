@@ -83,7 +83,12 @@ void DrawBodyShape(DebugLineList& out, const SceneBodyComponent& body, const glm
             break;
         case SceneShape::Compound:
             for (const CompoundBox& child : body.compoundBoxes) {
-                if(child.type==ShapeType::Box)out.Box(position + rotation * child.localCenter, rotation*child.rotation, child.halfExtents, color);else if(child.type==ShapeType::Sphere)out.Sphere(position+rotation*child.localCenter,child.radius,color);
+                if(AxialShape(child.type)) {
+                    SceneBodyComponent part;
+                    part.shape=child.type==ShapeType::Cylinder?SceneShape::Cylinder:SceneShape::Capsule;
+                    part.radius=child.radius;part.halfExtents=child.halfExtents;
+                    DrawBodyShape(out,part,position+rotation*child.localCenter,rotation*child.rotation,color);
+                } else if(child.type==ShapeType::Box)out.Box(position + rotation * child.localCenter, rotation*child.rotation, child.halfExtents, color);else if(child.type==ShapeType::Sphere)out.Sphere(position+rotation*child.localCenter,child.radius,color);
             }
             break;
         case SceneShape::Mesh:

@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
 #include "ChallengerHullClock.h"
 #endif
@@ -277,15 +278,14 @@ BodyHandle PhysicsWorld::CreateShape(const Shape &input, const BodyTransform &po
             if (!keys.insert(c.key).second)
                 throw std::invalid_argument("duplicate compound child key");
             if (c.type != ShapeType::Box && c.type != ShapeType::Sphere &&
-                c.type != ShapeType::ConvexHull)
+                (c.type != ShapeType::ConvexHull && !AxialShape(c.type)))
                 throw std::invalid_argument("unsupported compound child shape");
+            if (!ValidAxialChild(c)) throw std::invalid_argument("invalid axial child dimensions or asset");
             ContactRotation(c.rotation);
             if (!std::isfinite(c.localCenter.x) || !std::isfinite(c.localCenter.y) ||
                 !std::isfinite(c.localCenter.z))
                 throw std::invalid_argument("nonfinite child position");
-            valid(c.type == ShapeType::Box      ? Shape::Box(c.halfExtents)
-                  : c.type == ShapeType::Sphere ? Shape::Sphere(c.radius)
-                                                : Shape::Cooked(c.asset, c.assetId));
+            valid(CompoundPrimitive(c));
         }
     }
     ContactRotation(pose.rotation);
@@ -351,6 +351,8 @@ BodyHandle PhysicsWorld::CreateDynamicCompoundBoxes(const glm::vec3 &position,
                                                     float mass, float friction, float restitution) {
     if (boxes.empty() || mass <= 0.0f)
         return BodyHandle{};
+    if (std::any_of(boxes.begin(),boxes.end(),[](const auto& c){return AxialShape(c.type);}))
+        return CreateShape(Shape::Compound(boxes),{position,{1,0,0,0}},true,mass,friction,restitution);
     for (const CompoundBox &box : boxes) {
         if (box.halfExtents.x <= 0.0f || box.halfExtents.y <= 0.0f || box.halfExtents.z <= 0.0f) {
             return BodyHandle{};

@@ -450,7 +450,8 @@ void EditorPluginSelection::DrawAuthor(EditorPluginHost &host, EditorContext &c)
     // A later transform in the same transaction must not bypass admission.
     for (size_t i=0; i<pending.size(); ++i) {
         if (pending[i].op != JUDAS_SET_COMPONENT ||
-            (components[i].kind != JUDAS_MOTOR && components[i].kind != JUDAS_BOX_BODY)) continue;
+            (components[i].kind != JUDAS_MOTOR && components[i].kind != JUDAS_BOX_BODY &&
+             components[i].kind != JUDAS_CAPSULE_BODY && components[i].kind != JUDAS_CYLINDER_BODY)) continue;
         const auto *object = candidate.Find(pending[i].id);
         if (object && object->transform.scale != glm::vec3(1))
             return reject("Keep the local scale at one when editing a motor or body.");

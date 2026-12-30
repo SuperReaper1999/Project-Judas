@@ -480,6 +480,7 @@ fields. Preview, revision checks and Undo work like other scene edits.
 | --- | --- |
 | BOX_RENDER | Box half extents in metres and RGB in [0,1] |
 | BOX_BODY | Static or dynamic 3D box, half extents in metres, positive mass in kg. Read collider size from collider_half_extents |
+| CYLINDER_BODY / CAPSULE_BODY | Optional ABI 6 bits. Require the matching writable bit. Set radius and straight half_height in metres, mass in kg and dynamic_body (0 or 1). Uses local Y. Create on a free object or edit the same shape. Existing hulls cannot be silently replaced. |
 | MOTOR | Capsule radius and half height in metres. Body and motor edits require unit local scale and mutually exclusive motion ownership |
 | POINT_LIGHT | Intensity and range in metres for a point light |
 | RENDER_CAMERA | Perspective vertical field of view in degrees |

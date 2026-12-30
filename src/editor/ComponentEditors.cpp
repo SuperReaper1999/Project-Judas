@@ -878,9 +878,9 @@ void DrawRender(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         Checkbox(doc, "Optional decoration", r.decorative);
         if (r.decorative)
             DragScalar(doc, "Decorative distance (m, 0 unlimited)", r.decorativeDistance, 1, 0, 1000000);
-        if (r.shape == SceneShape::Mesh) {
+        if (r.shape == SceneShape::Mesh || r.shape == SceneShape::Sphere) {
             DragScalar(doc, "LOD tolerance multiplier", r.lodMultiplier, .1f, 0, 32);
-            ImGui::TextWrapped("Use 0 for full detail or 1 for the cooked pixel error.");
+            ImGui::TextWrapped("Use 0 for full detail or 1 for automatic screen detail.");
         }
         {
             const auto* selected = doc.GetScene().Find(r.textureCamera);
@@ -1323,11 +1323,25 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
             // Folding changes only layout: the child widgets keep their
             // existing index scope and edit/undo identities.
             DragVec3(doc, "Center", b.compoundBoxes[i].localCenter, 0.005f);
-            auto& child=b.compoundBoxes[i];int kind=child.type==ShapeType::Sphere?1:child.type==ShapeType::ConvexHull?2:0;const char* kinds[]={"Box","Sphere","Convex hull"};if(ImGui::Combo(InspectorFieldLabel("Child type"),&kind,kinds,3)){doc.BeginEdit();child.type=kind==1?ShapeType::Sphere:kind==2?ShapeType::ConvexHull:ShapeType::Box;if(kind==1&&child.radius<=0)child.radius=.1f;doc.CommitEdit();}
+            auto& child=b.compoundBoxes[i];
+            const ShapeType types[]={ShapeType::Box,ShapeType::Sphere,ShapeType::ConvexHull,ShapeType::Cylinder,ShapeType::Capsule};
+            const char* kinds[]={"Box","Sphere","Convex hull","Cylinder","Capsule"};
+            int kind=int(std::find(std::begin(types),std::end(types),child.type)-std::begin(types));
+            if(ImGui::Combo(InspectorFieldLabel("Child type"),&kind,kinds,5)){
+                doc.BeginEdit();
+                child.type=types[kind];
+                if(child.type!=ShapeType::ConvexHull){child.asset.reset();child.assetId.clear();}
+                if((kind==1||AxialShape(child.type))&&child.radius<=0)child.radius=.1f;
+                if(AxialShape(child.type)&&child.halfExtents.y<=0)child.halfExtents.y=.1f;
+                doc.CommitEdit();
+            }
             glm::vec3 angles=glm::degrees(glm::eulerAngles(child.rotation));if(ImGui::DragFloat3(InspectorFieldLabel("Local rotation (degrees)"),&angles.x,.5f)){doc.BeginEdit();child.rotation=glm::normalize(glm::quat(glm::radians(angles)));doc.CommitEdit();}
             ImGui::Text("Child key: %u",child.key?child.key:unsigned(i+1));
             if(child.type==ShapeType::Box)DragVec3(doc, "Half extents", child.halfExtents, 0.005f);
-            else if(child.type==ShapeType::Sphere)DragScalar(doc,"Radius",child.radius,.005f,.001f,100000.f);
+            else if(child.type==ShapeType::Sphere||AxialShape(child.type)){
+                DragScalar(doc,"Radius",child.radius,.005f,.001f,100000.f);
+                if(AxialShape(child.type))DragScalar(doc,"Straight half-height",child.halfExtents.y,.005f,.001f,100000.f);
+            }
             else AssetField(doc,"Hull geometry",child.assetId,AssetType::Collision,false,state);
             bool remove=ImGui::SmallButton("Remove child");
             if(remove){doc.BeginEdit();b.compoundBoxes.erase(b.compoundBoxes.begin()+i);doc.CommitEdit();ImGui::PopID();break;}

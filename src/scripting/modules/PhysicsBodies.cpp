@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include "../../AssetDatabase.h"
 #include "../../ResourceManager.h"
 #include "../../RuntimeWorld.h"
@@ -270,10 +271,7 @@ JSValue HandlePhysicsBodies(BindingContext &context, const std::string &op, int 
         auto children = JS_NewArray(c);
         for (unsigned i = 0; i < shape.boxes.size(); ++i) {
             const auto &child = shape.boxes[i];
-            Shape primitive = child.type == ShapeType::Sphere ? Shape::Sphere(child.radius)
-                              : child.type == ShapeType::ConvexHull
-                                  ? Shape::Cooked(child.asset, child.assetId)
-                                  : Shape::Box(child.halfExtents);
+            Shape primitive = CompoundPrimitive(child);
             JS_SetPropertyUint32(c, children, i,
                                  metadata(primitive, child.localCenter, child.rotation,
                                           child.key ? child.key : i + 1));

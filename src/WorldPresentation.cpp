@@ -285,6 +285,7 @@ void DrawCompoundChild(Renderer& renderer,ResourceManager* resources,const Compo
  position+=rotation*child.localCenter;rotation=glm::normalize(rotation*child.rotation);
  if(child.type==ShapeType::Box)renderer.DrawBox(position,rotation,child.halfExtents,color,alpha);
  else if(child.type==ShapeType::Sphere)renderer.DrawSphereTransformed(position,rotation,glm::vec3(1),child.radius,color,alpha,TextureHandle{});
+ else if(AxialShape(child.type))renderer.DrawAxialPart(position,rotation,child.radius,child.halfExtents.y,child.type==ShapeType::Capsule,color,alpha);
  else if(child.type==ShapeType::ConvexHull&&resources){auto mesh=resources->TryGetCollisionMesh(child.assetId);if(mesh.IsValid())renderer.DrawMesh(mesh,position,rotation,glm::vec3(1),TextureHandle{},color,alpha);}
 }
 
@@ -293,6 +294,12 @@ void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderCo
                     ShadowMeshBindings* prepared = nullptr, MeshPreparation* preparation = nullptr,
                     MeshHandle hint = {}) {
     if(!render.visible)return;
+    r.SetPrimitiveIdentity(identity);
+    struct ResetDetail {
+        Renderer& renderer;
+        ~ResetDetail(){renderer.SetPrimitiveIdentity(0);renderer.SetMeshLodMultiplier(1);}
+    } resetDetail{r};
+    r.SetMeshLodMultiplier(render.lodMultiplier);
     if(render.shape!=SceneShape::Mesh)r.SetMaterialBindings(BuildRenderMaterialBindings(resources,render));
     switch (render.shape) {
         case SceneShape::Cylinder: case SceneShape::Capsule: case SceneShape::Planar: return; // collider-only, never a renderer

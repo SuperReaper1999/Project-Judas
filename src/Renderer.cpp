@@ -1,10 +1,10 @@
+#include "render/PrimitiveDetail.h"
 #include "vulkan/MeshWarmup.h"
 #include <chrono>
 #include "render/RendererInfrastructure.h"
 #include "road/AuthoredMarkings.h"
 #include "PerformanceProfiler.h"
 #include "CookedTexture.h"
-#include "Tangents.h"
 #include "Renderer.h"
 #include "render/ShaderLibrary.h"
 #include "render/StructuralSkinState.h"
@@ -57,115 +57,8 @@ bool StructuralOrientations(const std::vector<MeshSkinVertex>& skin,const std::v
     return true;
 }
 
-// A unit cube (36 vertices, non-indexed, two triangles per face) centered on
-// the origin in local [-0.5, 0.5] space — the same geometry Judas has used
-// since Milestone 2, now carrying a real per-face normal (flat-shaded, no
-// vertex-normal averaging across faces — an ordinary box's edges are
-// genuinely sharp) and geometrically consistent planar UVs per face.
-// Winding remains unchanged; face culling is not enabled.
-MeshData BuildCubeMeshData() {
-    struct FaceVertex {
-        glm::vec3 position;
-    };
-    // clang-format off
-    const FaceVertex kPositions[36] = {
-        // back face (normal -Z)
-        {{-0.5f, -0.5f, -0.5f}}, {{0.5f, 0.5f, -0.5f}},  {{0.5f, -0.5f, -0.5f}},
-        {{0.5f, 0.5f, -0.5f}},   {{-0.5f, -0.5f, -0.5f}}, {{-0.5f, 0.5f, -0.5f}},
-        // front face (normal +Z)
-        {{-0.5f, -0.5f, 0.5f}},  {{0.5f, -0.5f, 0.5f}},  {{0.5f, 0.5f, 0.5f}},
-        {{0.5f, 0.5f, 0.5f}},    {{-0.5f, 0.5f, 0.5f}},  {{-0.5f, -0.5f, 0.5f}},
-        // left face (normal -X)
-        {{-0.5f, 0.5f, 0.5f}},   {{-0.5f, 0.5f, -0.5f}}, {{-0.5f, -0.5f, -0.5f}},
-        {{-0.5f, -0.5f, -0.5f}}, {{-0.5f, -0.5f, 0.5f}}, {{-0.5f, 0.5f, 0.5f}},
-        // right face (normal +X)
-        {{0.5f, 0.5f, 0.5f}},    {{0.5f, -0.5f, -0.5f}}, {{0.5f, 0.5f, -0.5f}},
-        {{0.5f, -0.5f, -0.5f}},  {{0.5f, 0.5f, 0.5f}},   {{0.5f, -0.5f, 0.5f}},
-        // bottom face (normal -Y)
-        {{-0.5f, -0.5f, -0.5f}}, {{0.5f, -0.5f, -0.5f}}, {{0.5f, -0.5f, 0.5f}},
-        {{0.5f, -0.5f, 0.5f}},   {{-0.5f, -0.5f, 0.5f}}, {{-0.5f, -0.5f, -0.5f}},
-        // top face (normal +Y)
-        {{-0.5f, 0.5f, -0.5f}},  {{0.5f, 0.5f, 0.5f}},   {{0.5f, 0.5f, -0.5f}},
-        {{0.5f, 0.5f, 0.5f}},    {{-0.5f, 0.5f, -0.5f}}, {{-0.5f, 0.5f, 0.5f}},
-    };
-    // clang-format on
-    const glm::vec3 kFaceNormals[6] = {
-        {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f},
-        {1.0f, 0.0f, 0.0f},  {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
-    };
-    MeshData mesh;
-    mesh.vertices.reserve(36);
-    for (int face = 0; face < 6; ++face) {
-        for (int v = 0; v < 6; ++v) {
-            MeshVertex vertex;
-            vertex.position = kPositions[face * 6 + v].position;
-            vertex.normal = kFaceNormals[face];
-            const glm::vec3 p = vertex.position;
-            // Same position gets the same UV on both triangles of a face.
-            // U points right when the face is viewed from outside; V is up.
-            switch (face) {
-                case 0: vertex.uv = {0.5f - p.x, p.y + 0.5f}; break;
-                case 1: vertex.uv = {p.x + 0.5f, p.y + 0.5f}; break;
-                case 2: vertex.uv = {p.z + 0.5f, p.y + 0.5f}; break;
-                case 3: vertex.uv = {0.5f - p.z, p.y + 0.5f}; break;
-                case 4: vertex.uv = {p.x + 0.5f, p.z + 0.5f}; break;
-                default: vertex.uv = {p.x + 0.5f, 0.5f - p.z}; break;
-            }
-            mesh.vertices.push_back(vertex);
-        }
-    }
-    return mesh;  // indices left empty: drawn non-indexed, as always
-}
 
-// A unit sphere (radius 1, non-indexed triangles), generated as a
-// conventional UV sphere. A unit sphere's own outward normal at any point
-// is simply that point itself (already unit length) — no separate normal
-// computation needed. UV uses the ordinary lat/lon parameterization
-// (u = longitude fraction, v = 1 - latitude fraction so v=1 is the pole at
-// local +Y, matching the same bottom-is-v0 convention documented for
-// textures — see docs/ARCHITECTURE.md).
-MeshData GenerateUnitSphereMeshData(int latitudeSegments, int longitudeSegments) {
-    auto pointOnSphere = [](float latFraction, float lonFraction) {
-        const float theta = latFraction * glm::pi<float>();       // 0 (top) .. pi (bottom)
-        const float phi = lonFraction * 2.0f * glm::pi<float>();  // 0 .. 2pi around
-        return glm::vec3(std::sin(theta) * std::cos(phi), std::cos(theta),
-                          std::sin(theta) * std::sin(phi));
-    };
 
-    MeshData mesh;
-    mesh.vertices.reserve(static_cast<size_t>(latitudeSegments) * longitudeSegments * 6);
-
-    for (int lat = 0; lat < latitudeSegments; ++lat) {
-        const float v0 = static_cast<float>(lat) / latitudeSegments;
-        const float v1 = static_cast<float>(lat + 1) / latitudeSegments;
-        for (int lon = 0; lon < longitudeSegments; ++lon) {
-            const float u0 = static_cast<float>(lon) / longitudeSegments;
-            const float u1 = static_cast<float>(lon + 1) / longitudeSegments;
-
-            const glm::vec3 p00 = pointOnSphere(v0, u0);
-            const glm::vec3 p01 = pointOnSphere(v0, u1);
-            const glm::vec3 p10 = pointOnSphere(v1, u0);
-            const glm::vec3 p11 = pointOnSphere(v1, u1);
-
-            // Winding must agree with the outward normals. Reversed faces make
-            // a point light inside a single-sided PBR bulb shadow itself.
-            const glm::vec3 positions[6] = {p00, p11, p10, p00, p01, p11};
-            const glm::vec2 uvs[6] = {{u0, 1.0f - v0}, {u1, 1.0f - v1}, {u0, 1.0f - v1},
-                                       {u0, 1.0f - v0}, {u1, 1.0f - v0}, {u1, 1.0f - v1}};
-            for (int i = 0; i < 6; ++i) {
-                MeshVertex vertex;
-                vertex.position = positions[i];
-                vertex.normal = positions[i];  // unit sphere: normal == position
-                vertex.uv = uvs[i];
-                mesh.vertices.push_back(vertex);
-            }
-        }
-    }
-    return mesh;  // indices left empty: drawn non-indexed, as always
-}
-
-constexpr int kSphereLatitudeSegments = 16;
-constexpr int kSphereLongitudeSegments = 24;
 constexpr GLenum kMaterialAnisotropyParameter=0x84FE; // GL_TEXTURE_MAX_ANISOTROPY
 
 // Milestone 13: the UI overlay's own tiny shader — deliberately separate
@@ -351,7 +244,7 @@ bool Renderer::Init() {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
 
-    auto cube=BuildCubeMeshData();GenerateMeshTangents(cube);m_cubeMesh=CreateMesh(cube);
+    m_cubeMesh=CreateMesh(JudasRender::PrimitiveDetail::cube());
 #if defined(JUDAS_VULKAN)
     // Use the stock mesh VAO before loading any project resources. Even
     // streaming worlds may draw primitives before their first asset arrives.
@@ -363,7 +256,8 @@ bool Renderer::Init() {
         }
     }
 #endif
-    auto sphere=GenerateUnitSphereMeshData(kSphereLatitudeSegments,kSphereLongitudeSegments);GenerateMeshTangents(sphere);m_sphereMesh=CreateMesh(sphere);
+    m_sphereMesh=CreateMesh(JudasRender::PrimitiveDetail::sphere());
+    m_render->curved[m_sphereMesh.id]=m_sphereMesh.generation;
 
     // The "no real texture" fallback DrawMesh substitutes for an invalid
     // TextureHandle (see ResolveTexture) — a single opaque white pixel, so
@@ -755,6 +649,13 @@ void Renderer::DrawDebugLines(const std::vector<DebugLine>& lines, bool depthTes
 void Renderer::BeginFrame(int windowWidth, int windowHeight) {
     ++m_reliefFrame;
     m_reliefViewportHeight=windowHeight;
+    m_render->detailWidth=windowWidth;
+    if(++m_render->detailFrame%64==0){
+        auto& tiers=m_render->cameraTiers;
+        for(auto it=tiers.begin();it!=tiers.end();)
+            if(it->second.frame+64<m_render->detailFrame)it=tiers.erase(it);
+            else ++it;
+    }
     m_render->skinnedBounds.Clear();
     m_render->poseUploads.Clear();
     m_render->submissionTimings.Begin();
@@ -922,7 +823,10 @@ MeshHandle Renderer::CreateMesh(const MeshData& data) {
     return handle;
 }
 
-MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
+MeshHandle Renderer::BeginMeshUpload(const MeshData& source) {
+    MeshData compact;
+    const bool curved=JudasRender::PrimitiveDetail::generated(source,compact);
+    const auto& data=curved?compact:source;
     JUDAS_PROFILE_SCOPE("Mesh geometry upload");
     if (data.skeletal) {
         const auto count=data.skeletal->skeleton.skinNodes.size();
@@ -1024,6 +928,7 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& data) {
     MeshHandle handle;
     if(m_freeMeshes.empty()){handle.id=unsigned(m_meshes.size());m_meshes.push_back(std::move(mesh));}
     else{handle.id=m_freeMeshes.back();m_freeMeshes.pop_back();mesh.generation=m_meshes[handle.id].generation;handle.generation=mesh.generation;m_meshes[handle.id]=std::move(mesh);}
+    if(curved)m_render->curved[handle.id]=handle.generation;
     TraceResourceOperation(ResourceTracePoint::MeshCreated, handle.id,
                            data.vertices.size() * sizeof(MeshVertex) + (data.indices.size()+data.lodIndices.size()) * sizeof(std::uint32_t) + data.skinVertices.size()*sizeof(MeshSkinVertex));
     if(!data.primitives.empty() && data.primitives.front().part=="junction-0") {
@@ -1189,6 +1094,7 @@ VisualBounds Renderer::ShadowSkinnedMeshBounds(MeshHandle handle, const std::vec
 void Renderer::DestroyMesh(MeshHandle handle) {
     GpuMesh* mesh = GetMesh(handle);
     if (!mesh) return;
+    m_render->curved.erase(handle.id);
     if(auto it=m_render->filteredDecks.find(handle.id);it!=m_render->filteredDecks.end()){
         const auto alternate=it->second.mesh;
         m_render->filteredDecks.erase(it);
@@ -1455,6 +1361,22 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
     if(cameraDetail || !gpuMesh->lods.empty()){
         if(m_submittingBatch)lod=m_activeBatchLod;
         else if(m_meshLodMultiplier>0&&gpuMesh->lodPixels>0){
+            if(m_render->curved.count(mesh.id)) {
+                const auto center=position+rotation*((bounds.min+bounds.max)*.5f*scale);
+                const float stretch=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
+                const float radius=glm::length(bounds.max-bounds.min)*.5f*stretch;
+                const bool shadow=m_shadowPassActive && m_currentShadowSlot>=0;
+                const auto clip=shadow?m_shadowLightSpaceMatrix[m_currentShadowSlot]:m_projection*m_view;
+                const auto res=m_currentShadowSlot<kLocalShadowBase?m_graphicsQuality.SunShadowResolution():m_graphicsQuality.shadowResolution;
+                const float pixels=JudasRender::PrimitiveDetail::pixelsPerUnit(clip,center,radius,stretch,
+                    shadow?res:m_render->detailWidth,shadow?res:m_reliefViewportHeight);
+                // Shadows are a pure function of the chart and object. A camera
+                // move cannot alter a cached local light's caster silhouette.
+                auto* history=(!shadow && m_render->primitiveId)?&m_render->cameraTiers[m_render->primitiveId]:nullptr;
+                const float tolerance=(shadow?.65f:.85f*m_graphicsQuality.meshLodBias)*m_meshLodMultiplier;
+                lod=JudasRender::PrimitiveDetail::choose(gpuMesh->lods,pixels,tolerance,history?history->level:0);
+                if(history)*history={lod,m_render->detailFrame};
+            } else {
             GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);
             float maxScale=std::max({std::abs(scale.x),std::abs(scale.y),std::abs(scale.z)});
             float projected=maxScale*float(viewport[3])*std::abs(m_projection[1][1])*.5f;
@@ -1467,6 +1389,7 @@ void Renderer::DrawMeshBound(MeshHandle mesh, const glm::vec3& position, const g
             const float tolerance=gpuMesh->lodPixels*m_meshLodMultiplier*bias;
             if(cameraDetail && cameraDetail->error*projected<=tolerance)lod=1;
             for(unsigned i=1;i<gpuMesh->lods.size();++i)if(gpuMesh->lods[i].error*projected<=tolerance)lod=i;
+            }
         }
     }
     const auto* selected=&gpuMesh->primitives;
@@ -1766,6 +1689,32 @@ void Renderer::EndTransparentPass() {
     m_nativeTransparent=false;
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+}
+
+void Renderer::SetPrimitiveIdentity(std::uint64_t id){m_render->primitiveId=id;}
+
+void Renderer::DrawAxialPart(glm::vec3 p,glm::quat q,float r,float h,bool capsule,glm::vec3 color,float alpha) {
+    auto& body=capsule?m_render->tube:m_render->cappedTube;
+    auto ensure=[&](MeshHandle& handle,auto make) {
+        if(!GetMesh(handle)){
+            handle=CreateMesh(make());
+            if(handle.IsValid())m_render->curved[handle.id]=handle.generation;
+        }
+    };
+    ensure(body,[&]{return JudasRender::PrimitiveDetail::tube(!capsule);});
+    // Multipart compound capsules use identical full-resolution 16-sided
+    // rims on the sleeve and domes. Independent LOD choices would open cracks.
+    const float saved=m_meshLodMultiplier;
+    if(capsule)m_meshLodMultiplier=0;
+    DrawMesh(body,p,q,{r,h,r},{},color,alpha);
+    if(capsule) {
+        auto& dome=m_render->dome;
+        ensure(dome,[]{return JudasRender::PrimitiveDetail::sphere(true);});
+        const auto offset=q*glm::vec3(0,h,0);
+        DrawMesh(dome,p+offset,q,glm::vec3(r),{},color,alpha);
+        DrawMesh(dome,p-offset,q*glm::quat(0,1,0,0),glm::vec3(r),{},color,alpha);
+        m_meshLodMultiplier=saved;
+    }
 }
 
 void Renderer::DrawSphere(const glm::vec3& position, float radius, const glm::vec3& colorRgb,

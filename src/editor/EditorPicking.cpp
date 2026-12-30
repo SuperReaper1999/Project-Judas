@@ -1,3 +1,5 @@
+#include "CompoundPrimitive.h"
+#include "PhysicsCastGeometry.h"
 #include "Contacts.h"
 #include "EditorPicking.h"
 
@@ -341,7 +343,15 @@ EditorPickHit EditorScenePicker::Pick(const Scene& authored, glm::vec3 origin, g
                     const auto rotation = glm::normalize(transform.rotation * child.rotation);
                     if (child.type == ShapeType::Box || child.type == ShapeType::Sphere)
                         primitive(position, rotation, glm::vec3(1), child.halfExtents, child.radius, child.type == ShapeType::Sphere);
-                    else if (child.type == ShapeType::ConvexHull) {
+                    else if (AxialShape(child.type)) {
+                        PrimitivePose target;
+                        target.shape=CompoundPrimitive(child);
+                        target.parentPosition=position;
+                        target.parentOrientation=rotation;
+                        auto hit=CastAgainstPrimitive(Shape::Sphere(0),{glm::vec3(world.origin),{1,0,0,0}},
+                            glm::vec3(world.direction),std::numeric_limits<float>::max(),target);
+                        if(hit.hit)accept(object.id,hit.distance);
+                    } else if (child.type == ShapeType::ConvexHull) {
                         if (resources && resources->StateOf(child.assetId) != ResourceState::Ready) continue;
                         const auto* mesh = AssetMesh(child.assetId, true, assets);
                         Ray local; double distance = 0;

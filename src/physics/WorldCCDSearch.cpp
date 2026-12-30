@@ -440,7 +440,8 @@ auto PhysicsWorld::Impl::PrimitiveFeature(unsigned slot, int part) const -> doub
         return double(std::min({shape.halfExtents.x, shape.halfExtents.y, shape.halfExtents.z}));
     if(shape.type==ShapeType::CompoundBoxes) {
         const auto& child=shape.boxes[std::size_t(part)];
-        if(child.type==ShapeType::Sphere)return double(child.radius);
+        if(child.type==ShapeType::Cylinder)return double(std::min(child.radius,child.halfExtents.y));
+        if(child.type==ShapeType::Sphere||child.type==ShapeType::Capsule)return double(child.radius);
         if(child.type==ShapeType::Box)
             return double(std::min({child.halfExtents.x,child.halfExtents.y,child.halfExtents.z}));
     }

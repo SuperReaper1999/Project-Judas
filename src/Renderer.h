@@ -221,6 +221,9 @@ public:
     void SetDynamicLights(const std::vector<DynamicLight>& lights);
     // Explicit pass scope. Transparent/skinned/masked draws retain their ordered
     // path. Compatible opaque draws share one upload and one instanced draw.
+    void SetPrimitiveIdentity(std::uint64_t id);
+    void DrawAxialPart(glm::vec3 position,glm::quat rotation,float radius,float halfHeight,
+                       bool capsule,glm::vec3 color,float alpha);
     void SetMeshLodMultiplier(float value){m_meshLodMultiplier=value;}
     void SetBlockCompressionEnabled(bool enabled){m_allowBlockCompression=enabled;}
     size_t TextureResidentBytes(TextureHandle)const;

@@ -50,6 +50,15 @@ struct SubmissionTimings {
     }
 };
 struct RendererInfrastructure {
+    // Lifetime belongs to this renderer. History is only a detail preference,
+    // never a visibility decision or a source of authoritative geometry.
+    struct DetailHistory { unsigned level; std::uint64_t frame; };
+    std::unordered_map<std::uint64_t,DetailHistory> cameraTiers;
+    std::unordered_map<unsigned,unsigned> curved;
+    std::uint64_t primitiveId=0,detailFrame=0;
+    int detailWidth=0;
+    MeshHandle tube,cappedTube,dome;
+
     // Owned by the uploaded source mesh, also used by immutable scene batches.
     struct FilteredDeck { MeshHandle mesh; std::vector<MaterialBinding> bindings; };
     std::unordered_map<unsigned,FilteredDeck> filteredDecks;

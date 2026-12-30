@@ -292,9 +292,36 @@ template<class F> void visit(const Solid &a,const PrimitivePose &target,double r
         }
     } else if(b.shape.type==ShapeType::Terrain && b.shape.terrain) {
         const V local=glm::transpose(b.axes)*(a.center-b.center);
-        auto sample=b.shape.terrain->Sample(glm::vec3(local));
-        V n=b.axes*V(sample.outwardNormal),x=a.support(-n);
-        sample=b.shape.terrain->Sample(glm::vec3(glm::transpose(b.axes)*(x-b.center)));
+        // The support of a flat cap can jump from its centre to the far
+        // rim for a tiny slope. Also project the radial centre into the
+        // finite solid (exact closest point for a constant-radius planet).
+        const M toLocal=glm::transpose(b.axes);
+        const auto& terrain=*b.shape.terrain;
+        auto sample=terrain.Sample(glm::vec3(local));
+        V x=a.support(-(b.axes*V(sample.outwardNormal)));
+        sample=terrain.Sample(glm::vec3(toLocal*(x-b.center)));
+        if(a.shape.type==ShapeType::Cylinder) {
+            V q=glm::transpose(a.axes)*(b.center-a.center);
+            const double h=a.shape.halfHeight,r=a.shape.radius;
+            q.y=glm::clamp(q.y,-h,h);
+            const double radial=std::hypot(q.x,q.z);
+            if(radial>r) {q.x*=r/radial;q.z*=r/radial;}
+            auto consider=[&](V point) {
+                auto t=terrain.Sample(glm::vec3(toLocal*(point-b.center)));
+                if(t.signedDistance<sample.signedDistance){x=point;sample=t;}
+            };
+            consider(a.center+a.axes*q);
+            // A height provider can vary across either end or along the
+            // barrel. Test the actual rims and waist, never rounded caps.
+            for(double y:{-h,0.,h}) {
+                V center=a.center+y*a.axes[1];
+                consider(center);
+                for(int i=0;i<8;++i) {
+                    const double angle=i*0.7853981633974483;
+                    consider(center+r*(cos(angle)*a.axes[0]+sin(angle)*a.axes[2]));
+                }
+            }
+        }
         if(sample.signedDistance<=range)
             emit(result(x,b.center+b.axes*V(sample.surfacePoint),b.axes*V(sample.outwardNormal),sample.signedDistance));
     } else {

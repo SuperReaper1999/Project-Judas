@@ -17,8 +17,15 @@ original geometry. New scene shapes require a reader with this support.
 Both support rigid contacts, sensors and fixed-orientation
 [casts](PHYSICS_QUERIES.md). Flat aligned cylinder caps can produce a
 four-point support patch. General curved pairs use bounded iterative convex
-distance and penetration queries. Radial terrain contact is sampled. Cylinder
-casts against radial terrain and axial compound children are unsupported.
+distance and penetration queries. Radial terrain contacts and casts use bounded surface samples.
+In **Compound**, set **Child type**, radius, straight half-height, centre and rotation.
+Native callers set the same values in `CompoundBox` using `type`, `radius`,
+`halfExtents.y`, `localCenter`, `rotation` and a distinct stable `key`. Use
+`Shape::Compound` with `CreateShape`. Dynamic children contribute rotated
+inertia and volume-weighted centre of mass. The transform remains the authored
+pivot. Use unit scale on the compound. The [plugin kit](EDITOR_PLUGINS.md)
+can add standalone bodies. Author compound assemblies in the Inspector or C++.
+
 The balance controller still requires box foot envelopes. See
 [ragdoll mapping](RAGDOLLS.md) and the [scale fixtures](../tools/benchmarks/stress/README.md).
 
@@ -46,7 +53,7 @@ narrowphase/manifold/contact/impact/joint solvers resolve their actual surfaces.
 |---|---|---|
 | Static triangle surface | box, sphere, cylinder, capsule, hull, supported compound children | ray, sphere, cylinder, capsule, fixed box, closest surface; motor capsule |
 | Static/dynamic convex hull | box, sphere, cylinder, capsule, hull, compounds; sampled radial terrain | same queries; motor capsule |
-| Oriented compound | independently placed/rotated box, sphere, hull children; one body | same child geometry, stable child keys |
+| Oriented compound | independently placed/rotated box, sphere, cylinder, capsule and hull children; one body | same child geometry, stable child keys |
 | Radial terrain | existing sampled approximation, including hull vertex/face samples | existing approximate radial sampling; fixed-box cast rejected |
 
 Triangle surfaces are **static**, open geometric patches, not watertight volumes.

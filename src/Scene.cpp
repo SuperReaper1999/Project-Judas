@@ -157,6 +157,10 @@ bool SceneObjectsEqual(const SceneObject& a, const SceneObject& b) {
             if (x.sensor!=y.sensor || x.enabled!=y.enabled || x.collisionLayer != y.collisionLayer || x.collisionMask != y.collisionMask) return false;
             if (x.compoundBoxes.size() != y.compoundBoxes.size()) return false;
             for (std::size_t i = 0; i < x.compoundBoxes.size(); ++i) {
+                const auto& a=x.compoundBoxes[i];
+                const auto& b=y.compoundBoxes[i];
+                if (a.type!=b.type || a.key!=b.key || a.rotation!=b.rotation ||
+                    a.radius!=b.radius || a.assetId!=b.assetId) return false;
                 if (!Eq(x.compoundBoxes[i].localCenter, y.compoundBoxes[i].localCenter) ||
                     !Eq(x.compoundBoxes[i].halfExtents, y.compoundBoxes[i].halfExtents)) {
                     return false;

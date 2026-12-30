@@ -89,15 +89,18 @@ as a responding rigid body.
 
 ## Terrain and deliberate limits
 
-Ray, sphere and capsule queries sample the **actual `RadialTerrain` surface**.
+Ray, sphere, cylinder and capsule queries sample the **actual `RadialTerrain` surface**.
 Terrain supplies an approximate radial signed distance rather than a certified
 Euclidean distance bound. Crossings are bracketed with 512 intervals within its
 conservative bounding sphere, then bisected; capsules use nine core samples,
 matching the existing player surface convention. Very thin terrain features or
 grazing crossings can be missed; this is not exact arbitrary-terrain CCD.
-Box and cylinder casts against radial terrain are explicitly unsupported and report an
+Cylinders test the finite solid point nearest the planet centre, the support
+in the local downhill normal direction, both caps and the waist, including
+eight samples on each ring. A cap contributes no extra rounded length.
+Box casts against radial terrain are unsupported and report an
 error if that terrain is among the permitted candidates. Filter terrain out
-or use ray/sphere/capsule queries. No fake demo terrain path exists.
+or use ray/sphere/cylinder/capsule queries. No fake demo terrain path exists.
 
 These APIs do not cast rotational trajectories, predict target motion, query
 render-only geometry or redesign the player's bespoke sweep. They operate in

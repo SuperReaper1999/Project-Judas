@@ -89,8 +89,12 @@ JudasComponentView Describe(const SceneObject &o, const Scene &scene) {
     }
     const bool body = o.body && o.body->shape == SceneShape::Box && !o.body->planar &&
                       o.body->motion != SceneBodyMotion::Kinematic;
-    if (body) {
-        view.present |= JUDAS_BOX_BODY;
+    const unsigned axial = !o.body || o.body->planar || o.body->motion==SceneBodyMotion::Kinematic ? 0u :
+        o.body->shape==SceneShape::Cylinder ? unsigned(JUDAS_CYLINDER_BODY) :
+        o.body->shape==SceneShape::Capsule ? unsigned(JUDAS_CAPSULE_BODY) : 0u;
+    if (body || axial) {
+        view.present |= axial ? axial : unsigned(JUDAS_BOX_BODY);
+        if(axial){v.radius=o.body->radius;v.half_height=o.body->halfExtents.y;}
         v.mass = o.body->mass;
         v.dynamic_body = o.body->motion == SceneBodyMotion::Dynamic;
         for (int i=0; i<3; ++i) view.collider_half_extents[i] = o.body->halfExtents[i];
@@ -133,6 +137,8 @@ JudasComponentView Describe(const SceneObject &o, const Scene &scene) {
     if (!o.wheel && !o.deformable && !o.socket && !o.ragdoll && !o.powertrain && !o.joint &&
         o.transform.scale == glm::vec3(1)) {
         if (!o.characterMotor && (!o.body || body)) view.writable |= JUDAS_BOX_BODY;
+        if (!o.characterMotor)
+            view.writable |= o.body ? axial : unsigned(JUDAS_CYLINDER_BODY | JUDAS_CAPSULE_BODY);
         if (!o.body) view.writable |= JUDAS_MOTOR;
     }
     return view;
@@ -173,6 +179,18 @@ std::string Stage(EditorDocument &doc, SceneObject &o, const JudasComponentEdit 
         return {};
     }
     switch (e.kind) {
+    case JUDAS_CYLINDER_BODY:
+    case JUDAS_CAPSULE_BODY:
+        if (!ValidRange(e.radius,.001f,10000) || !ValidRange(e.half_height,.001f,10000) ||
+            !ValidRange(e.mass,.001f,1e6f) || e.dynamic_body>1)
+            return "Invalid axial collider radius, straight half-height, mass or motion.";
+        if (!o.body) o.body.emplace();
+        o.body->shape=e.kind==JUDAS_CYLINDER_BODY?SceneShape::Cylinder:SceneShape::Capsule;
+        o.body->radius=e.radius;
+        o.body->halfExtents={e.radius,e.half_height,e.radius};
+        o.body->mass=e.mass;
+        o.body->motion=e.dynamic_body?SceneBodyMotion::Dynamic:SceneBodyMotion::Static;
+        break;
     case JUDAS_POINT_LIGHT:
         if (!ValidRange(e.intensity,0,10000) || !ValidRange(e.range,.01f,10000)) return "Invalid light.";
         if (!o.light) o.light.emplace();

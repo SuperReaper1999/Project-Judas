@@ -836,3 +836,18 @@ Build registration and persistent preference visibility are still explicit.
 Adding a panel is not a dynamic plug-in loader or automatic schema generator;
 if it needs saved visibility, add the named preference member/mapping and tests.
 Do not add a panel-specific branch to the main frame or an unrelated panel.
+
+## Curved primitive detail
+
+Select a sphere or an editor-generated cylinder or capsule. In **Textures,
+shadows and distance**, leave **LOD tolerance multiplier** at **1** for
+automatic detail. Set it to **0** to keep the original silhouette at every
+distance, including in shadows. Higher values allow more shape error on screen.
+
+The renderer keeps the close mesh and selects coarser rings when the projected
+difference is small. A margin between camera thresholds prevents rapid switching.
+Shadows use the light's projection independently. The automatic ring conversion
+requires the original untextured generator layout. Edited meshes that no longer
+match retain their own geometry and LOD policy. Multipart compound capsules keep
+their rims at full detail. None of these settings change
+[collision shapes or cooked assets](COLLISION_AUTHORING.md).

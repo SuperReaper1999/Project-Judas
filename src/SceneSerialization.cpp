@@ -1,3 +1,4 @@
+#include "CompoundPrimitive.h"
 #include <set>
 #include <charconv>
 #include "SceneSerialization.h"
@@ -1182,8 +1183,9 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
                 return reader.Fail("body.compound-box expects six finite numbers");
             }
             box.key=uint32_t(b.compoundBoxes.size()+1);
-            if(t.size()==14){long long type=0,key=0;if(!ParseFloat(t[6],box.rotation.w)||!ParseFloat(t[7],box.rotation.x)||!ParseFloat(t[8],box.rotation.y)||!ParseFloat(t[9],box.rotation.z)||!ParseInt(t[10],type)||!ParseFloat(t[11],box.radius)||!ParseInt(t[13],key)||key<=0||key>UINT32_MAX||glm::dot(box.rotation,box.rotation)<1e-12f||(type!=int(ShapeType::Box)&&type!=int(ShapeType::Sphere)&&type!=int(ShapeType::ConvexHull)))return reader.Fail("invalid compound child rotation/type/key");box.rotation=glm::normalize(box.rotation);box.type=ShapeType(type);box.assetId=t[12].text;box.key=uint32_t(key);}
+            if(t.size()==14){long long type=0,key=0;if(!ParseFloat(t[6],box.rotation.w)||!ParseFloat(t[7],box.rotation.x)||!ParseFloat(t[8],box.rotation.y)||!ParseFloat(t[9],box.rotation.z)||!ParseInt(t[10],type)||!ParseFloat(t[11],box.radius)||!ParseInt(t[13],key)||key<=0||key>UINT32_MAX||glm::dot(box.rotation,box.rotation)<1e-12f||(type!=int(ShapeType::Box)&&type!=int(ShapeType::Sphere)&&type!=int(ShapeType::ConvexHull)&&type!=int(ShapeType::Capsule)&&type!=int(ShapeType::Cylinder)))return reader.Fail("invalid compound child rotation/type/key");box.rotation=glm::normalize(box.rotation);box.type=ShapeType(type);box.assetId=t[12].text;box.key=uint32_t(key);}
             else box.key=0; // legacy vector-position identity is preserved
+            if(!ValidAxialChild(box))return reader.Fail("axial child requires positive radius and straight half-height, without a cooked asset");
             b.compoundBoxes.push_back(box);
         }
         if(b.compoundBoxes.size()>64)return reader.Fail("compound limit is 64 children");

@@ -159,11 +159,13 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
         return nearest;
     }
     if(target.shape.type==ShapeType::Terrain) {
-        if(cast.type==ShapeType::Box||cast.type==ShapeType::Cylinder)throw std::invalid_argument("box casts against radial terrain are unsupported; use sphere/capsule casts");
+        if(cast.type==ShapeType::Box)throw std::invalid_argument("box casts against radial terrain are unsupported; use sphere/capsule casts");
         // Same authoritative radial surface and nine core samples as the player
         // query. Terrain has approximate distance, no supplied Lipschitz bound:
         // bracket crossings at a declared finite resolution, not fake exact CCD.
-        auto sample=[&](double t){Distance best;best.gap=std::numeric_limits<double>::infinity();
+        auto sample=[&](double t){
+            if(cast.type==ShapeType::Cylinder)return distance(t);
+            Distance best;best.gap=std::numeric_limits<double>::infinity();
             for(int i=0;i<9;++i){const auto local=glm::transpose(targetR)*(origin+dir*t+queryR[1]*double(cast.halfHeight)*(i/4.-1));
                 auto s=target.shape.terrain->Sample(glm::vec3(local));double gap=s.signedDistance-cast.radius;
                 if(gap<best.gap)best={gap,targetR*glm::dvec3(s.outwardNormal),targetCenter+targetR*glm::dvec3(s.surfacePoint)};}

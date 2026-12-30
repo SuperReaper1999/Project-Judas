@@ -283,7 +283,7 @@ cannot be issued during `presentationUpdate`; issue repeatable intent from
 Targets are prescribed trajectories, so static/kinematic obstacles do not
 unconditionally stop the mover. Dynamic bodies can be trapped by a commanded
 trajectory. Use normal contacts, sensors and casts to decide gameplay obstruction
-behaviour. Supported moving shapes are box, sphere, convex hull and supported
+behaviour. Supported moving shapes are box, sphere, cylinder, capsule, convex hull and supported
 convex compound children. Concave triangle meshes and terrain remain static.
 Masks, sensors, enable state and tags retain their ordinary meanings.
 
