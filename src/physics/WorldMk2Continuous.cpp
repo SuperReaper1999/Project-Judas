@@ -211,6 +211,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             std::size_t geometryEstimate = 0;
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
             bool evaluated = false, found = false, queued = false;
+            std::size_t pendingSlot = 0;
             bool deferred = false, deferredTouching = false;
         };
         using Entry = std::tuple<double, Key, std::size_t, std::uint64_t>;
@@ -452,9 +453,20 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             queue.emplace(hit, pair.key, index, pair.version);
             queuePeak = std::max(queuePeak, queue.size());
         };
-        std::vector<std::size_t> pending;
+        // Deferred entries occupy stable slots until the next dense flush.
+        // A trajectory publication requests every incident pair. Clearing the
+        // deferred flag queues its slot just once even if both ends changed.
+        std::vector<std::size_t> pending, dirty;
+        constexpr auto hole = std::size_t(-1);
+        std::size_t retained = 0, holes = 0;
         const auto request = [&](std::size_t index) {
             auto &p = pairs[index];
+            if (p.queued && p.deferred &&
+                (p.revisionA != bodies[p.key[0]].impactTrajectoryRevision ||
+                 p.revisionB != bodies[p.key[1]].impactTrajectoryRevision)) {
+                dirty.push_back(p.pendingSlot);
+                p.deferred = false;
+            }
             if (p.queued ||
                 (p.evaluated && p.revisionA == bodies[p.key[0]].impactTrajectoryRevision &&
                  p.revisionB == bodies[p.key[1]].impactTrajectoryRevision))
@@ -482,12 +494,30 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         std::vector<RootObservation> observations;
         std::vector<unsigned> endpoints;
         const auto flush = [&](double from) {
-            const auto pendingCount=pending.size();
+            auto pendingCount=pending.size();
             if (pendingCount) {
                 impactQueryAnchorTime=from;
-                lazyCurrent.assign(pendingCount,RootObservation{});
+
                 auto first=frontPair();
                 bool immediate=first && pairs[*first].hit==from;
+                // A ready event holds the frontier at this exact instant. Only
+                // incident revisions and appended pairs can change another
+                // certified non-arrival. Keep all other futures in their slots.
+                const bool sparse = immediate && reuseDeferred && from == lazyDeferredFrom &&
+                    impactGeometryEpoch == initialGeometryEpoch && retained > holes + dirty.size() &&
+                    holes < pairs.size();
+                if (sparse) {
+                    std::sort(dirty.begin(), dirty.end());
+                    for (auto n = retained; n < pendingCount; ++n) dirty.push_back(n);
+                } else if (holes) {
+                    // Compact in pending order before any future search. Bound
+                    // the extra storage by the number of distinct pairs.
+                    pending.erase(std::remove(pending.begin(),pending.end(),hole),pending.end());
+                    pendingCount=pending.size();
+                    holes=0;
+                }
+                const auto visits = sparse ? dirty.size() : pendingCount;
+                lazyCurrent.assign(visits,RootObservation{});
                 const auto nativePart=[&](const Shape& shape,unsigned part) {
                     if (shape.asset) return false;
                     if (part == 0 && nativeSphere(shape)) return true;
@@ -511,8 +541,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 // Establish every eligible current-time event before choosing
                 // one. A certain zero-margin native manifold has the same
                 // contact truth as the predicate used by ImpactTime at start.
-                for (std::size_t n=0;n<pendingCount;++n) {
-                    const auto& pair=pairs[pending[n]];
+                for (std::size_t n=0;n<visits;++n) {
+                    const auto& pair=pairs[pending[sparse ? dirty[n] : n]];
                     const auto [a,b,pa,pb]=pair.key;
                     if ((pair.evaluated && pair.revisionA==bodies[a].impactTrajectoryRevision &&
                          pair.revisionB==bodies[b].impactTrajectoryRevision) ||
@@ -564,8 +594,9 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 }
                 if (immediate) {
                     lazyDeferred.clear();
-                    for (std::size_t n=0;n<pendingCount;++n) {
-                        const auto index=pending[n];
+                    for (std::size_t n=0;n<visits;++n) {
+                        const auto slot = sparse ? dirty[n] : n;
+                        const auto index=pending[slot];
                         const auto& current=lazyCurrent[n];
                         if (current.ready && current.hit!=from) {
                             auto& pair=pairs[index];
@@ -582,19 +613,28 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                                 pair.revisionA = bodies[pair.key[0]].impactTrajectoryRevision;
                                 pair.revisionB = bodies[pair.key[1]].impactTrajectoryRevision;
                             }
-                            lazyDeferred.push_back(index);
+                            pair.pendingSlot = sparse ? slot : lazyDeferred.size();
+                            if (!sparse) lazyDeferred.push_back(index);
                         } else {
+                            if (sparse) {
+                                pending[slot] = hole;
+                                ++holes;
+                            }
                             pairs[index].queued=false;
                             evaluate(index,from,current.ready?&current:nullptr);
                         }
                     }
                     lazyDeferredFrom=from;
-                    lazyDeferredFutures+=lazyDeferred.size();
+                    if (!sparse) pending.swap(lazyDeferred);
+                    retained=pending.size();
+                    lazyDeferredFutures+=retained-holes;
                     ++lazyImmediateFlushes;
-                    pending.swap(lazyDeferred);
+                    dirty.clear();
                     return;
                 }
             }
+            retained=0;
+            dirty.clear();
             // Snapshot geometry preparation only. The pending order, bodies,
             // trajectories, response state and heap stay frozen until all query
             // lanes have joined. Unsupported pairs retain the serial path.
@@ -614,7 +654,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             };
             // Only immutable standalone hulls held by frozen bodies. Keep owner-only
             // observations, paged geometry and specialised arrival paths serial.
-            const auto batchPair=[&](const Shape& a,const Shape& b) {
+            const auto batchPair=[&](const Shape& a,const Shape& b, const RootObservation& start) {
+                // Only native, certain standalone starts can reach this branch
+                // ready. Immediate responses remain on the owner above.
+                if (a.type == ShapeType::Capsule || b.type == ShapeType::Capsule)
+                    return reuseDeferred && start.ready && start.hit != from;
                 if (!a.asset && !b.asset) return batchShape(a) && batchShape(b);
                 const auto supported=[](const Shape& s) {
                     if (!s.asset) return s.type == ShapeType::Box;
@@ -633,7 +677,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 for(std::size_t n=0;n<pendingCount&&queryPositions.size()<maximumQueryRoots;++n){
                     const auto& pair=pairs[pending[n]];
                     const auto a=pair.key[0],b=pair.key[1];
-                    if(active(pair)&&CanRespond(a,b)&&batchPair(bodies[a].shape,bodies[b].shape)&&
+                    if(active(pair)&&CanRespond(a,b)&&batchPair(bodies[a].shape,bodies[b].shape,lazyCurrent[n])&&
                        !(pair.evaluated&&pair.revisionA==bodies[a].impactTrajectoryRevision&&
                          pair.revisionB==bodies[b].impactTrajectoryRevision))
                         queryPositions.push_back(n);

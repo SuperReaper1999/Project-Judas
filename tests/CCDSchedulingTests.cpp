@@ -424,7 +424,7 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
         }
         ordered.push_back(later);
         box({0,0,1120},{70,0,0});box({.43f,0,1120},{-70,0,0});
-    }else if(kind==9){
+    }else if(kind==9 || kind==10){
         // Only capsule pairs can supply a deferred future here. One shared
         // endpoint is redirected now, while the isolated future must survive.
         auto limb=[&](float x,float z,float speed){
@@ -439,6 +439,20 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
         box({.66f,0,0},{0,0,0});
         limb(0,256,0);
         limb(.66f,256,-70);
+        if(kind==10){
+            // Hold the clock at zero through several independent transfers.
+            // Each incoming limb redirects the middle one towards a third
+            // body. Interleaved isolated futures must keep their slot order.
+            for(unsigned lane=0;lane<16;++lane){
+                const float z=512.f+float(lane)*8.f;
+                limb(-.44f,z,70);
+                limb(0,z,0);
+                box({.66f,0,z},{0,0,0});
+                limb(0,z+4,0);
+                if(lane%2)limb(.66f,z+4,-70);
+                else box({.66f,0,z+4},{-70,0,0});
+            }
+        }
     }else{
         // A redirected body's newly possible arrival precedes every previously
         // queued future event, despite that pair's earlier stationary future.
@@ -897,6 +911,16 @@ int main(){try{
         Check(scheduled.deferred && scheduled.prepared,"capsule future survives to the barrier");
         Check(scheduled.state.values==eagerCapsules.state.values,
               "capsule deferral preserves ordered impulses, motion and history");
+    }
+    const auto eagerFrontier=FrozenControl(jobs,1,10,true);
+    for(unsigned lanes:{1u,2u,4u}){
+        const auto scheduled=FrozenControl(jobs,lanes,10);
+        Check(scheduled.flushes>=16 && scheduled.prepared>=16,
+              "many simultaneous redirects retain an independent future frontier");
+        Check(lanes==1 ? scheduled.largestBatch==0 : scheduled.largestBatch>=16,
+              "only the multi-lane path batches the surviving capsule futures");
+        Check(scheduled.state.values==eagerFrontier.state.values,
+              "dirty slots and frozen searches preserve eager impulse and motion order");
     }
     std::array<std::size_t,5> helperCoverage{};
     std::size_t lazyDeferred=0,lazyFlushes=0;
