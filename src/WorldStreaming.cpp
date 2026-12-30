@@ -244,43 +244,110 @@ struct WorldStreaming::Impl {
         }
         for(auto it=referenceCache.begin();it!=referenceCache.end();)if(!live.count(it->first))it=referenceCache.erase(it);else ++it;
     }
-    void pins(const std::string& id){if(pinVersion!=world.EntityVersion())refreshScriptReferences();auto& r=regions.at(id);r.status.pins.assign(r.manualPins.begin(),r.manualPins.end());auto add=[&](std::string reason){if(std::find(r.status.pins.begin(),r.status.pins.end(),reason)==r.status.pins.end())r.status.pins.push_back(std::move(reason));};
-        if(!r.suspensionError.empty())add(r.suspensionError);
-        if(referenceMetadataPending)add("script reference metadata awaiting normal synchronization");
-        if(manifest.regions.at(id).policy=="resident")add("authored resident policy");
+    // Suspension checks run at the actual transition boundary. The final
+    // refresh sees one published world, so route each reason to its owner
+    // in definition order instead of scanning that world once per region.
+    void pins(const std::string* only=nullptr) {
+        auto selected=[&](const std::string& id,const Region& r) {
+            return r.status.state=="active" && (!only || *only==id);
+        };
+        auto add=[](Region& r, const std::string& reason) {
+            auto& list=r.status.pins;
+            if(std::find(list.begin(),list.end(),reason)==list.end())list.push_back(reason);
+        };
+        if(pinVersion!=world.EntityVersion())refreshScriptReferences();
+        size_t active=0;
+        for(auto& [id,r]:regions)if(selected(id,r)) {
+            ++active;
+            r.status.pins.assign(r.manualPins.begin(),r.manualPins.end());
+            if(!r.suspensionError.empty())add(r,r.suspensionError);
+            if(referenceMetadataPending)add(r,"script reference metadata awaiting normal synchronization");
+            if(manifest.regions.at(id).policy=="resident")add(r,"authored resident policy");
+        }
+        if(!active)return;
+        auto region=[&](const std::string& id)->Region* {
+            auto it=regions.find(id);
+            return it!=regions.end()&&selected(id,it->second)?&it->second:nullptr;
+        };
+        bool first=true;
         for(auto owner:pinObjects){
             const auto* definition=world.RuntimeDefinition(owner);if(!definition)continue;const auto& o=*definition;
-            bool here=Owner(o.id)==id;
-            if(o.deformable){std::string error;auto* deform=world.RuntimeDeformable(o.id,error);if(here&&deform&&deform->asset->fracture&&!deform->asset->fracture->HasMaterials())add("live fracture family: physical pieces retained; remove/adopt family before suspension");if(!here&&deform&&deform->asset->fracture&&deform->asset->fracture->rigid)for(unsigned p=0;p<deform->asset->fracture->parts.size();++p){auto child=world.FracturePartEntity(o.id,p,true);if(child&&Owner(child)==id){add("material piece owned by an external fracture family");break;}}const auto& settings=deform?deform->settings:*o.deformable;for(size_t i=0;i<settings.attachments.size();++i){const auto& a=settings.attachments[i];if(a.enabled&&(!deform||!deform->released[i])&&a.target&&Owner(a.target)==id&&Owner(o.id)!=id)add("external deformable attachment");}}
-            if(here&&world.RuntimeTerrainBusy(o.id))add("runtime terrain publication pending");
-            if(here&&world.HasPendingParticleImpacts(o.id))add("reliable particle observations/captured step pending");
-            if(!here&&o.landscape&&o.landscape->planet&&Owner(o.landscape->planet)==id)add("external geographic terrain patch");
-            if(!here&&o.parent&&Owner(o.parent)==id)add("external hierarchy parent");
-            if(!here&&o.gravitySelection&&o.gravitySelection->source&&Owner(o.gravitySelection->source)==id)add("external selected gravity field");
-            if(!here&&o.socket&&Owner(o.socket->target)==id)add("external visual socket");
-            if(!here&&o.powertrain)for(auto target:PowertrainReferences(*o.powertrain))if(Owner(target)==id)add("external powertrain terminal/bearing");
-            if(!here&&o.wheel&&Owner(o.wheel->chassis)==id)add("external wheel chassis");
-            if(!here&&o.wheel)if(auto* wheel=world.RuntimeWheel(o.id);wheel&&wheel->state.contact){const auto ground=world.EntityIdOfBody(wheel->state.body);if(ground&&Owner(ground)==id)add("external wheel ground contact");}
-            if(scriptReferencePins.count(id))add("external script entity property");
-            if(here)if(auto* agent=world.Navigation().Agent(o.id);agent&&(agent->hasDestination||agent->onLink||agent->stopped))add("navigation intent in use: adopt or clear before suspension");
-            if(here&&(o.animation||o.ragdoll)&&!WorldPersistence::CanSuspendAnimation(world,o.id))add("active articulation/return: suspend after physics authority ends");
-            if(here&&!world.FracturePartOwner(o.id)&&std::find_if(r.mapping.begin(),r.mapping.end(),[&](auto& mapping){return mapping.second==o.id;})==r.mapping.end())add("adopted runtime member: transfer to root before suspension");
-            if(world.PhysicalBalanceOwnsJoints(o.id)){const auto& h=world.PhysicalBalanceSnapshot(o.id)->controller.History();for(auto body:{h.frameSupport,h.stanceSupport,h.plannedSupport}){auto support=world.EntityIdOfBody(body);if(support&&Owner(support)==id&&Owner(o.id)!=id)add("external physical balance support/foothold");}}
-            if(o.characterMotor)if(auto* motor=world.RuntimeCharacter(o.id)){auto support=world.EntityIdOfBody(motor->result.support);if(support&&Owner(support)==id&&Owner(o.id)!=id)add("active character support");}
-            if(o.joint){if(Owner(o.joint->bodyA)==id&&Owner(o.id)!=id)add("external joint body A");if(Owner(o.joint->bodyB)==id&&Owner(o.id)!=id)add("external joint body B");}
-            if(auto* agent=world.Navigation().Agent(o.id);agent&&(agent->onLink||agent->hasDestination)&&!here){for(auto& corner:agent->path.corners){if(corner.link&&Owner(corner.link)==id)add("active navigation link/corridor");auto surface=world.Navigation().Sample(corner.position,1);if(surface&&Owner(surface->surface)==id)add("active navigation surface corridor");}}
-            if(!here&&((o.body&&o.body->motion==SceneBodyMotion::Dynamic)||o.characterMotor||o.deformable)){
-                auto gravityDependency=[&](glm::vec3 position){
-                    EntityId winner=0;std::string first;
+            const auto source=Owner(o.id);
+            auto* here=region(source);
+            const bool elsewhere=active>size_t(here!=nullptr);
+            auto external=[&](EntityId target,const char* reason) {
+                auto* destination=region(Owner(target));
+                if(destination&&destination!=here)add(*destination,reason);
+            };
+            if(o.deformable){
+                std::string error;
+                auto* deform=world.RuntimeDeformable(o.id,error);
+                if(deform&&deform->asset->fracture){
+                    const auto& fracture=*deform->asset->fracture;
+                    if(here&&!fracture.HasMaterials())add(*here,"live fracture family: physical pieces retained; remove/adopt family before suspension");
+                    if(elsewhere&&fracture.rigid)for(unsigned p=0;p<fracture.parts.size();++p)
+                        if(auto child=world.FracturePartEntity(o.id,p,true))external(child,"material piece owned by an external fracture family");
+                }
+                const auto& settings=deform?deform->settings:*o.deformable;
+                for(size_t i=0;i<settings.attachments.size();++i){
+                    const auto& a=settings.attachments[i];
+                    if(a.enabled&&(!deform||!deform->released[i])&&a.target)external(a.target,"external deformable attachment");
+                }
+            }
+            if(here&&world.RuntimeTerrainBusy(o.id))add(*here,"runtime terrain publication pending");
+            if(here&&world.HasPendingParticleImpacts(o.id))add(*here,"reliable particle observations/captured step pending");
+            if(elsewhere){
+                if(o.landscape&&o.landscape->planet)external(o.landscape->planet,"external geographic terrain patch");
+                if(o.parent)external(o.parent,"external hierarchy parent");
+                if(o.gravitySelection&&o.gravitySelection->source)external(o.gravitySelection->source,"external selected gravity field");
+                if(o.socket)external(o.socket->target,"external visual socket");
+                if(o.powertrain)for(auto target:PowertrainReferences(*o.powertrain))external(target,"external powertrain terminal/bearing");
+                if(o.wheel){
+                    external(o.wheel->chassis,"external wheel chassis");
+                    if(auto* wheel=world.RuntimeWheel(o.id);wheel&&wheel->state.contact)
+                        if(auto ground=world.EntityIdOfBody(wheel->state.body))external(ground,"external wheel ground contact");
+                }
+            }
+            if(first){
+                for(auto& [id,_]:scriptReferencePins)if(auto* r=region(id))add(*r,"external script entity property");
+                first=false;
+            }
+            auto* agent=world.Navigation().Agent(o.id);
+            if(here){
+                if(agent&&(agent->hasDestination||agent->onLink||agent->stopped))add(*here,"navigation intent in use: adopt or clear before suspension");
+                if((o.animation||o.ragdoll)&&!WorldPersistence::CanSuspendAnimation(world,o.id))add(*here,"active articulation/return: suspend after physics authority ends");
+                if(!world.FracturePartOwner(o.id)&&!here->originals.count(o.id))add(*here,"adopted runtime member: transfer to root before suspension");
+            }
+            if(world.PhysicalBalanceOwnsJoints(o.id)){
+                const auto& h=world.PhysicalBalanceSnapshot(o.id)->controller.History();
+                for(auto body:{h.frameSupport,h.stanceSupport,h.plannedSupport})
+                    if(auto support=world.EntityIdOfBody(body))external(support,"external physical balance support/foothold");
+            }
+            if(o.characterMotor)if(auto* motor=world.RuntimeCharacter(o.id))
+                if(auto support=world.EntityIdOfBody(motor->result.support))external(support,"active character support");
+            if(!elsewhere)continue;
+            if(o.joint){
+                external(o.joint->bodyA,"external joint body A");
+                external(o.joint->bodyB,"external joint body B");
+            }
+            if(agent&&(agent->onLink||agent->hasDestination))for(auto& corner:agent->path.corners){
+                if(corner.link)external(corner.link,"active navigation link/corridor");
+                if(auto surface=world.Navigation().Sample(corner.position,1))external(surface->surface,"active navigation surface corridor");
+            }
+            if((o.body&&o.body->motion==SceneBodyMotion::Dynamic)||o.characterMotor||o.deformable){
+                auto gravityDependency=[&](glm::vec3 position,const char* reason){
+                    EntityId winner=0;std::string firstKey;
                     for(auto& g:world.GravityRegions()){auto d=glm::inverse(g.rotation)*(position-g.position);bool inside=g.component.regionShape==SceneRegionShape::Sphere?glm::length(d)<=g.component.regionRadius:glm::all(glm::lessThanEqual(glm::abs(d),g.component.regionHalfExtents));
-                        auto key=gravityOrder.find(g.id);if(inside&&key!=gravityOrder.end()&&(winner==0||key->second<first)){winner=g.id;first=key->second;}}
-                    return winner&&Owner(winner)==id;
+                        auto key=gravityOrder.find(g.id);if(inside&&key!=gravityOrder.end()&&(winner==0||key->second<firstKey)){winner=g.id;firstKey=key->second;}}
+                    if(winner)external(winner,reason);
                 };
-                if(o.deformable){std::string error;if(auto* deform=world.RuntimeDeformable(o.id,error))for(auto position:deform->positions)if(gravityDependency(glm::vec3(position))){add("deformable node gravity dependency in use");break;}}
-                else {EntityPhysicalState state;if(world.GetEntityState(o.id,state)&&gravityDependency(state.position))add("gravity dependency in use");}
+                if(o.deformable){std::string error;if(auto* deform=world.RuntimeDeformable(o.id,error))for(auto position:deform->positions)gravityDependency(glm::vec3(position),"deformable node gravity dependency in use");}
+                else {EntityPhysicalState state;if(world.GetEntityState(o.id,state))gravityDependency(state.position,"gravity dependency in use");}
             }
         }
-        for(auto& [other,def]:manifest.regions)if(other!=id&&regions.at(other).status.state=="active"&&std::find(def.dependencies.begin(),def.dependencies.end(),id)!=def.dependencies.end())add("active dependent "+other);
+        for(auto& [other,def]:manifest.regions)if(regions.at(other).status.state=="active")
+            for(const auto& dependency:def.dependencies)if(other!=dependency)
+                if(auto* r=region(dependency))add(*r,"active dependent "+other);
     }
     std::string Owner(EntityId id)const{auto it=owners.find(id);if(it!=owners.end())return it->second;if(auto family=world.FracturePartOwner(id))return Owner(family);if(world.IsTransientEntity(id)){auto articulation=world.ArticulatedIdentity(id).first;if(articulation){auto owner=owners.find(articulation);if(owner!=owners.end())return owner->second;}}return "root";}
     bool snapshot(Region& r,std::string& error){auto records=world.Scripts()?world.Scripts()->Capture(false,&r.members):std::vector<ScriptStateRecord>{};auto result=r.saved;
@@ -348,7 +415,7 @@ bool WorldStreaming::Adopt(EntityId root,const std::string& target,std::string& 
             if(definition->parent||definition->gravity||definition->navigationSurface||definition->deformable||definition->ragdoll||definition->animation||definition->weather||definition->planet||definition->ui){error="runtime regional adoption requires root rigid/render/script/joint members";return false;}
         }
     }
-    for(auto id:ids){auto from=m->Owner(id);if(from==target)continue;m->identities.try_emplace(id,PersistentKey(id));if(from!="root"){auto& r=m->regions.at(from);r.members.erase(std::remove(r.members.begin(),r.members.end(),id),r.members.end());for(auto it=r.mapping.begin();it!=r.mapping.end();)if(it->second==id){r.saved[it->first].destroyed=true;it=r.mapping.erase(it);}else ++it;r.retainedBytes=m->savedBytes(r.saved);}m->owners[id]=target;if(target!="root"){auto& destination=m->regions.at(target);destination.members.push_back(id);SceneObjectId local=1;for(const auto& [key,_]:destination.mapping)local=std::max(local,key+1);for(const auto& [key,_]:destination.saved)local=std::max(local,key+1);destination.mapping[local]=id;destination.saved[local].constructed=true;}}
+    for(auto id:ids){auto from=m->Owner(id);if(from==target)continue;m->identities.try_emplace(id,PersistentKey(id));if(from!="root"){auto& r=m->regions.at(from);r.members.erase(std::remove(r.members.begin(),r.members.end(),id),r.members.end());for(auto it=r.mapping.begin();it!=r.mapping.end();)if(it->second==id){r.saved[it->first].destroyed=true;it=r.mapping.erase(it);r.originals.erase(id);}else ++it;r.retainedBytes=m->savedBytes(r.saved);}m->owners[id]=target;if(target!="root"){auto& destination=m->regions.at(target);destination.members.push_back(id);SceneObjectId local=1;for(const auto& [key,_]:destination.mapping)local=std::max(local,key+1);for(const auto& [key,_]:destination.saved)local=std::max(local,key+1);destination.mapping[local]=id;destination.originals[id]=local;destination.saved[local].constructed=true;}}
     return true;
 }
 bool WorldStreaming::Interest(const std::string& id,glm::vec3 p,float load,float retain,int priority,std::string& error){if(id.empty()||id.size()>128||!finite(glm::dvec3(p))||!std::isfinite(load+retain)||load<0||retain<load||priority<-100000||priority>100000||(m->interests.size()>=32&&!m->interests.count(id))){error="invalid interest source or 32-source limit";return false;}m->interests[id]={p,load,retain,priority};return true;}
@@ -522,7 +589,7 @@ void WorldStreaming::Advance(bool paused){
                 }
             }
         }
-        if(s.state=="active"&&!needed.count(id)&&!paused&&budget()){r.suspensionError.clear();m->pins(id);if(s.pins.empty()){unit([&]{JUDAS_PROFILE_SCOPE("Streaming snapshot and script teardown");std::string error;if(!m->snapshot(r,error)){r.suspensionError=error;s.pins.push_back(error);}else {s.state="unloading";m->world.EndRegionScripts(r.members);m->world.HideRegion(r.members);r.scriptsEnded=true;r.unload=true;}},r,"Streaming snapshot and script teardown");}}
+        if(s.state=="active"&&!needed.count(id)&&!paused&&budget()){r.suspensionError.clear();m->pins(&id);if(s.pins.empty()){unit([&]{JUDAS_PROFILE_SCOPE("Streaming snapshot and script teardown");std::string error;if(!m->snapshot(r,error)){r.suspensionError=error;s.pins.push_back(error);}else {s.state="unloading";m->world.EndRegionScripts(r.members);m->world.HideRegion(r.members);r.scriptsEnded=true;r.unload=true;}},r,"Streaming snapshot and script teardown");}}
         if(s.state=="unloading"&&!paused){
             while(budget()&&!r.members.empty()){auto entity=r.members.back();unit([&]{JUDAS_PROFILE_SCOPE("Streaming unregister and resource release");m->world.RemoveRegionObject(entity);},r,"Streaming unregister and resource release");r.members.pop_back();m->owners.erase(entity);m->gravityOrder.erase(entity);}
             if(r.members.empty()&&budget()){unit([&]{m->world.Navigation().Update(m->world,0);m->world.RebuildRegionGravity(m->gravityOrder);},r,"Streaming retirement commit");bool failed=!s.error.empty();m->clearPrepared(r);r.activate=false;r.unload=false;s.bytes=0;s.installed=0;s.state=failed?"failed":"unloaded";}
@@ -530,7 +597,7 @@ void WorldStreaming::Advance(bool paused){
     }
     // Soft visual references are rebound only between published regions.
     for(auto& ref:m->manifest.references)if(!ref.hard){auto source=Resolve(ref.region,ref.local);auto target=Resolve(ref.target,ref.targetLocal);if(source)m->world.BindRegionCameraReference(source,target);}
-    m->recount();for(auto& [id,r]:m->regions)if(r.status.state=="active"){m->pins(id);r.status.visualReady=m->world.RegionVisualReady(r.members);}else r.status.visualReady=false;
+    m->recount();m->pins();for(auto& [id,r]:m->regions)if(r.status.state=="active"){r.status.visualReady=m->world.RegionVisualReady(r.members);}else r.status.visualReady=false;
     m->stats.integrationMs=ms(start);JUDAS_PROFILE_COUNTER("Streaming pending bytes",double(m->stats.pendingBytes),ProfileCounterMode::Latest);JUDAS_PROFILE_COUNTER("Streaming live estimated bytes",double(m->stats.liveBytes),ProfileCounterMode::Latest);JUDAS_PROFILE_COUNTER("Streaming retained bytes",double(m->stats.retainedBytes),ProfileCounterMode::Latest);
 }
 
@@ -554,7 +621,12 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
  a.Require(a.reading||SaveReady(),"streaming residency transaction pending");
  uint32_t count=uint32_t(m->regions.size());a(count);a.Require(count==m->regions.size(),"saved manifest region mismatch");std::set<std::string> seen;
  for(uint32_t i=0;i<count;++i){std::string id;if(!a.reading){auto it=m->regions.begin();std::advance(it,i);id=it->first;}a(id);a.Require(m->regions.count(id)&&seen.insert(id).second,"unknown/duplicate saved region");auto& r=m->regions.at(id);
-  bool active=r.status.state=="active";a(active,r.mapping,r.members,r.manualPins);uint64_t bytes=r.status.bytes;a(bytes);a.Require(bytes<=128*1024*1024,"region saved byte bound");
+  bool active=r.status.state=="active";a(active,r.mapping,r.members,r.manualPins);
+  if(a.reading){
+      r.originals.clear();
+      for(auto [local,runtime]:r.mapping)r.originals.emplace(runtime,local);
+  }
+  uint64_t bytes=r.status.bytes;a(bytes);a.Require(bytes<=128*1024*1024,"region saved byte bound");
   // Older slots could transfer root-only owners. Reject before publication,
   // even when no suspended snapshot has been captured yet.
   if (a.reading && active) {

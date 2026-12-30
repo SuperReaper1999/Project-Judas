@@ -148,7 +148,11 @@ int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";f
  stream.Release(duplicate);check(pump(stream,[&]{auto rows=stream.Regions();return rows.front().state=="unloaded";}),"budgeted real unregistration");check(!world.RuntimeDefinition(one)&&!world.Physics().IsBodyEnabled(stale),"old entity and body invalidated");
  first=stream.Request("a",false,error);check(pump(stream,[&]{return stream.Status(first)->state=="active";}),"return reconstructs region");auto returned=stream.Resolve("a",2);world.GetEntityState(returned,pos);check(returned!=one&&std::abs(pos.position.y-2)<1e-6,"changed pose retained with fresh identity");
  check(world.DestroyEntity(returned,&error),"ordinary gameplay destruction");stream.Release(first);check(pump(stream,[&]{return stream.Regions().front().state=="unloaded";}),"destroyed region suspends");first=stream.Request("a",false,error);check(pump(stream,[&]{return stream.Status(first)->state=="active";}),"destroyed region returns");check(!stream.Resolve("a",2),"destroyed source does not respawn on return");
- auto adopted=stream.Resolve("b",2);auto velocity=EntityPhysicalState{};world.GetEntityState(adopted,velocity);velocity.linearVelocity={1,2,3};world.SetEntityState(adopted,velocity);check(stream.Adopt(adopted,"root",error),"transfer ordinary hierarchy to root");stream.Release(other);stream.Advance(false);check(!stream.Regions()[1].pins.empty(),"adopted body pins its in-use gravity region");velocity.position.x=20;world.SetEntityState(adopted,velocity);check(pump(stream,[&]{return stream.Regions()[1].state=="unloaded";}),"source region unloads after adoption");world.GetEntityState(adopted,pos);check(world.RuntimeDefinition(adopted)&&pos.linearVelocity==glm::vec3(1,2,3),"adoption preserves runtime identity and motion");
+ auto adopted=stream.Resolve("b",2);auto velocity=EntityPhysicalState{};world.GetEntityState(adopted,velocity);velocity.linearVelocity={1,2,3};world.SetEntityState(adopted,velocity);check(stream.Adopt(adopted,"root",error),"transfer ordinary hierarchy to root");stream.Release(other);stream.Advance(false);{
+     const auto gravity=stream.Regions()[1].pins;
+     check(std::find(gravity.begin(),gravity.end(),"gravity dependency in use")!=gravity.end(),
+           "adopted body pins its in-use gravity region at the unload boundary");
+ }velocity.position.x=20;world.SetEntityState(adopted,velocity);check(pump(stream,[&]{return stream.Regions()[1].state=="unloaded";}),"source region unloads after adoption");world.GetEntityState(adopted,pos);check(world.RuntimeDefinition(adopted)&&pos.linearVelocity==glm::vec3(1,2,3),"adoption preserves runtime identity and motion");
  // Real worker gate: parsing cannot complete while ordinary world steps continue.
  std::atomic<bool> gate{false};stream.SetPreparationGate([&](const JobContext& ctx){while(!gate.load()&&!ctx.CancelRequested())std::this_thread::sleep_for(1ms);return !ctx.CancelRequested();});
  other=stream.Request("b",true,error);stream.Advance(false);auto before=world.SimulationTimeSeconds();for(int i=0;i<30;++i){world.Physics().Step(1.f/60);world.AdvanceSimulationTime(1./60);stream.Advance(false);}
@@ -205,6 +209,21 @@ int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";f
  auto joined=source();SceneObject joint;joint.id=4;joint.joint=SceneJointComponent{};joint.joint->bodyA=2;joined.Objects().push_back(joint);joined.SetNextId(20);SaveSceneToFile(joined,(root/"Scenes/joined.judas").string(),error);
  WorldManifest qualified=manifest;qualified.regions.at("b").scene="Scenes/joined.judas";qualified.regions.at("b").dependencies={"a"};qualified.references.push_back({"b","bodyB","a",4,2,true});
  RuntimeWorld coupled;coupled.Build(bootstrap,&resources,error);WorldStreaming groups(coupled,resources,p,qualified);auto qb=groups.Request("b",false,error);check(pump(groups,[&]{return groups.Status(qb)->state=="active";}),"hard dependency installs qualified joint target first");auto linked=groups.Resolve("b",4);check(coupled.RuntimeJoint(linked).IsValid(),"cross-region joint uses ordinary M45 handle");auto qa=groups.Request("a",false,error);groups.Release(qa);groups.Advance(false);check(groups.Regions()[0].state=="active","dependent group retains external constrained body");
+ // The final sweep and the immediate suspension check must route reasons
+ // to the referenced region in the same order, even with both owners live.
+ check(groups.Pin("a","editor",true),"manual pin acquired alongside a live joint");
+ groups.Advance(true);
+ auto reasons=groups.Regions();
+ auto has=[](const RegionStatus& row,const std::string& reason){
+     return std::find(row.pins.begin(),row.pins.end(),reason)!=row.pins.end();
+ };
+ check(!reasons[0].pins.empty()&&reasons[0].pins.front()=="editor"&&
+       has(reasons[0],"external joint body B")&&reasons[0].pins.back()=="active dependent b"&&
+       !has(reasons[1],"external joint body B"),"manual, cross-owner and dependent pins retain order and destination");
+ groups.Pin("a","editor",false);
+ groups.Advance(true);
+ check(!has(groups.Regions()[0],"editor")&&has(groups.Regions()[0],"external joint body B"),
+       "manual release cannot erase a live joint pin during pause");
  auto bodyB=groups.Resolve("b",2);auto poseB=*coupled.RuntimeDefinition(bodyB);poseB.transform.position={0,.4f,0};coupled.SetRuntimeTransform(bodyB,poseB.transform);coupled.Physics().Step(1.f/60);check(coupled.Physics().AliveBodyCount()==4&&coupled.Physics().Raycast({0,4,0},{0,-1,0},10).hit,"ordinary cross-group geometry queried in shared broadphase");
 
  auto floorA=groups.Resolve("a",1);bool crossContact=false;for(auto& event:coupled.Physics().LastStepTouchEvents()){auto left=coupled.EntityIdOfBody(event.a),right=coupled.EntityIdOfBody(event.b);crossContact|=(left==floorA&&right==bodyB)||(right==floorA&&left==bodyB);}check(crossContact,"actual contacts from additive geometry reach the shared authoritative solver");
