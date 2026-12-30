@@ -136,7 +136,9 @@ must never enter public SDKs or the engine repository.
 Terrain V2 supplies explicit solid ownership for material buried by a published
 edit. Instantaneously sculpting solid terrain through an object can impart a
 contact impulse; this is not a hidden velocity reset. Soft contact is sampled,
-not general deformable-mesh CCD. Dynamic/kinematic capsule creation, character
+not general deformable-mesh CCD. Native rigid capsules support dynamic and
+kinematic motion. Soft samples can contact a rotated capsule at its prescribed
+pose. Query-only capsules remain separate. Character
 blocking by arbitrary soft sheets, soft-material buoyancy and per-render-polygon
 particle collisions are not implied by this milestone. Actual MK2 structural
 section geometry remains available to existing world integrations.

@@ -68,8 +68,17 @@ void RunDeformableV2ContactChecks(void(*check)(bool,const char*)){
     for(bool rotated:{false,true}){
         PhysicsWorld world;check(world.Init(),"V2 capsule contact world initializes");
         auto rotation=rotated?glm::angleAxis(.7f,glm::vec3(0,0,1)):glm::quat(1,0,0,0);
-        auto body=world.CreateShape(Shape::Capsule(.5f,.5f),{{.25f,.15f,0},rotation},false,0,0,0);
-        if(rotated)check(!world.SetMotionType(body,BodyMotionType::Kinematic),"capsule mass/motion limitation is explicit rather than silently claiming kinematic support");
+        const glm::vec3 target{.25f,.15f,0};
+        auto body=world.CreateShape(Shape::Capsule(.5f,.5f),{rotated?glm::vec3(2,.15f,0):target,rotation},false,0,0,0);
+        if(rotated){
+            check(world.SetMotionType(body,BodyMotionType::Kinematic)&&world.GetMotionType(body)==BodyMotionType::Kinematic,
+                  "rotated rigid capsule accepts kinematic authority");
+            check(world.MoveKinematic(body,{target,rotation}),"capsule accepts a prescribed pose");
+            world.Step(1.f/60);
+            const auto pose=world.GetTransform(body);
+            check(glm::length(pose.position-target)<1e-5f&&std::abs(glm::dot(pose.rotation,rotation))>.99999f,
+                  "kinematic capsule reaches the rotated pose before soft contact");
+        }
         DeformableInstance material;material.Initialize(sheet,config,glm::dmat4(1),1);
         material.Step(1./60,world,zero,{});
         check(material.error.empty()&&material.stats.contacts>0,"soft surface samples collide with the actual capsule surface");
