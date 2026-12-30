@@ -533,7 +533,7 @@ struct PhysicsWorld::Impl {
     // on one corner), rather than the first touch. Measuring from the start
     // depth lets the search continue after an event that ended at the target.
     double ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish,
-                      double target = 0);
+                      double target = 0, std::optional<bool> touchingAtStart = std::nullopt);
 
     static void KinematicVelocity(const Body &body, float dt, glm::vec3 &linear, glm::vec3 &angular,
                                   double &duration);

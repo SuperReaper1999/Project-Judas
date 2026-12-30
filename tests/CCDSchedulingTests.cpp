@@ -41,6 +41,7 @@
 #include "Wheel.h"
 #include "physics/ChallengerHullClock.h"
 #endif
+#include "PhysicsTestEnvironment.h"
 #include <cstdlib>
 
 namespace {
@@ -49,24 +50,7 @@ unsigned checks=0;
 void Check(bool condition,const std::string& label){
     ++checks;if(!condition)throw std::runtime_error(label);
 }
-void Environment(const char* name,const char* value){
-#ifdef _WIN32
-    if(_putenv_s(name,value?value:"")!=0)throw std::runtime_error("test environment update failed");
-#else
-    const int result=value?setenv(name,value,1):unsetenv(name);
-    if(result)throw std::runtime_error("test environment update failed");
-#endif
-}
-struct SavedEnvironment {
-    std::string name,value;bool present=false;
-    SavedEnvironment(const char* key,const char* replacement):name(key){
-        if(const auto* old=std::getenv(key)){present=true;value=old;}
-        Environment(key,replacement);
-    }
-    ~SavedEnvironment(){
-        try{Environment(name.c_str(),present?value.c_str():nullptr);}catch(...){}
-    }
-};
+using judas_physics_test::SavedEnvironment;
 struct Words {
     std::vector<std::uint32_t> values;
     void Word(std::uint32_t value){values.push_back(value);}
@@ -283,6 +267,7 @@ using FrozenWorld=PhysicsWorld::Impl;
 unsigned FrozenSlot(BodyHandle handle){return handle.id&FrozenWorld::kSlotMask;}
 struct FrozenResult {
     Words state;std::size_t deferred=0,flushes=0,reused=0;
+    std::size_t prepared=0,largestBatch=0;
 };
 FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool observe=false){
     const auto laneText=std::to_string(lanes);
@@ -290,7 +275,13 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
     auto& profiler=PerformanceProfiler::Get();profiler.ConfigureEnvironment("CCD frozen scheduling correctness");
     profiler.Clear();profiler.Enable(true);
     PhysicsWorld physics;Check(physics.Init(),"frozen procedural world initializes");
-    if(observe)physics.SetDebugObserver([](const auto&){});
+    // The spill case produces more searches than a single profiler frame can
+    // store debugger wait scopes. Count each search directly in that case.
+    std::size_t searches=0;
+    if(observe && kind==6)
+        physics.SetCollisionSearchObserver([&](const auto&){++searches;});
+    else if(observe)
+        physics.SetDebugObserver([](const auto&){});
     physics.SetJobSystem(&jobs,4);
     auto& world=*physics.m_impl;
     const auto box=[&](glm::vec3 position,glm::vec3 velocity,float restitution=1.f){
@@ -298,6 +289,7 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
         physics.SetLinearVelocity(body,velocity);return body;
     };
     BodyHandle separatedA{},separatedB{},receiver{},rotatingPanel{},rotatingFloor{};
+    std::vector<BodyHandle> ordered;
     if(kind==0){
         // A one-binary32-ULP gap is a real, very near future arrival. The
         // unrelated later event must never be chosen before this deferred root.
@@ -332,6 +324,45 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
             Check(glm::dot(glm::cross(glm::dvec3(0,0,300),matrix*m.points[k].localAnchorA),
                   glm::dvec3(m.points[k].normal))>=0,"frozen rotating contact initially opens");
         box({0,0,128},{70,0,0});box({.43f,0,128},{-70,0,0});
+    }else if(kind==5 || kind==6){
+        // Real hits beyond the first 256 pairs (and in the spill case, the
+        // entire worker budget) must win on time, then on pair key.
+        const auto sphere=[&](glm::vec3 position,glm::vec3 velocity){
+            const auto body=physics.CreateDynamicSphere(position,.22f,1,0,1);
+            physics.SetLinearVelocity(body,velocity);
+            return body;
+        };
+        if(kind==6){
+            // Four pairs of staggered racks give 4 * 64 * 64 candidate
+            // parts. They pass through each other's gaps without contact.
+            std::vector<CompoundBox> teeth(64);
+            for(unsigned i=0;i<teeth.size();++i){
+                teeth[i].key=i+1;
+                teeth[i].localCenter={0,0,float(i)-31.5f};
+                teeth[i].halfExtents=glm::vec3(.1f);
+            }
+            for(int i=1;i<=4;++i){
+                const float z=-128.f*i;
+                const auto rack=physics.CreateDynamicCompoundBoxes({-1,0,z},teeth,1,0,1);
+                physics.CreateDynamicCompoundBoxes({0,0,z+.5f},teeth,1,0,1);
+                physics.SetLinearVelocity(rack,{90,0,0});
+            }
+        }
+        const auto later=box({0,0,0},{0,0,0});
+        sphere({1.f,0,0},{-70,0,0});
+        // Every diagonal pass has overlapping swept bounds but misses.
+        for(unsigned i=1;kind==5 && i<=270;++i){
+            const float z=4.f*i;
+            if(i%2) sphere({0,0,z},{0,0,0});
+            else box({0,0,z},{0,0,0});
+            sphere({1.f,.38f,z+.37f},{-70,0,0});
+        }
+        for(float z:{1100.f,1104.f}){
+            ordered.push_back(sphere({0,0,z},{0,0,0}));
+            sphere({.66f,0,z},{-70,0,0});
+        }
+        ordered.push_back(later);
+        box({0,0,1120},{70,0,0});box({.43f,0,1120},{-70,0,0});
     }else{
         // A redirected body's newly possible arrival precedes every previously
         // queued future event, despite that pair's earlier stationary future.
@@ -359,6 +390,17 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
         world.Mk2Continuous(dt);world.FinishTouches();
     }
     Check(world.stats.impactResponsesApplied>0,"frozen controls perform actual collision response");
+    if(observe && kind==6)
+        Check(searches>FrozenWorld::kMaxInitialContactPairs,"search observer also covers spill contacts");
+    if(!ordered.empty()){
+        std::vector<unsigned> hits;
+        for(const auto& row:world.mk2ImpactObservations)
+            for(auto target:ordered)
+                if(row.key.slotA==FrozenSlot(target) && row.normalImpulse>0)
+                    hits.push_back(row.key.slotA);
+        Check(hits==std::vector<unsigned>{FrozenSlot(ordered[0]),FrozenSlot(ordered[1]),FrozenSlot(ordered[2])},
+              "late batch arrivals publish by actual time and stable pair key");
+    }
     if(receiver.IsValid())Check(glm::length(physics.GetLinearVelocity(receiver))>1,
         "changed future actually reaches the previously stationary receiver");
     if(rotatingPanel.IsValid()){
@@ -383,6 +425,8 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
     result.deferred=std::size_t(std::max(0.,Counter("Physics CCD lazy deferred futures")));
     result.flushes=std::size_t(std::max(0.,Counter("Physics CCD lazy immediate flushes")));
     result.reused=std::size_t(std::max(0.,Counter("Physics CCD reused starts")));
+    result.prepared=std::size_t(std::max(0.,Counter("Physics CCD prepared search starts")));
+    result.largestBatch=std::size_t(std::max(0.,Counter("Physics CCD largest frozen batch")));
     const auto diagnostics=profiler.Diagnostics();
     Check(diagnostics.droppedEvents==0&&diagnostics.truncatedFrames==0,"frozen control diagnostics are complete");
     const auto jobState=jobs.Stats();Check(jobState.running==0&&jobState.queued==0,"frozen helpers join before observation");
@@ -789,17 +833,27 @@ int main(){try{
             lazyDeferred+=current.lazyDeferred;lazyFlushes+=current.lazyFlushes;
         }
     }
-    for(unsigned kind=0;kind<5;++kind){
+    for(unsigned kind=0;kind<7;++kind){
         const auto reference=FrozenControl(jobs,1,kind);
-        // The debugger requests each observation, including those that would
+        // The observer requests each observation, including those that would
         // normally be reused while independent pairs resolve at the same time.
         const auto observed=FrozenControl(jobs,1,kind,true);
         Check(observed.reused==0 && observed.state.values==reference.state.values,
               "deferred starts preserve ordered motion, touch history and impulses");
         Check(reference.reused>0,"unchanged deferred start actually reused");
+        if(kind>=5)
+            Check(reference.prepared>256 && reference.largestBatch==0 && observed.prepared==0,
+                  "serial mixed roots reuse exact starts while observed queries run in full");
         lazyDeferred+=reference.deferred;lazyFlushes+=reference.flushes;
         for(unsigned lanes:{2u,4u})for(unsigned repeat=0;repeat<2;++repeat){
             const auto current=FrozenControl(jobs,lanes,kind);
+            if(kind>=5)
+                Check(current.largestBatch>256 && current.prepared==reference.prepared,
+                      "wide mixed batch consumes the same prepared starts as the owner");
+            if(kind==6)
+                Check(current.largestBatch==FrozenWorld::kMaxInitialContactPairs &&
+                      current.prepared>current.largestBatch,
+                      "worker budget leaves real collisions for the serial tail");
             Check(current.reused==reference.reused,"same deferred starts across worker counts");
             Check(current.state.values==reference.state.values,
                 "frozen immediate/future ordering preserves exact physical and impulse state across workers");

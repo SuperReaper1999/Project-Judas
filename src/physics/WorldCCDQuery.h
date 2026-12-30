@@ -188,13 +188,11 @@ struct PhysicsWorld::Impl::CCDQuery {
     double SpinPenetrationTarget(const std::array<unsigned, 4>& key) const {
         return world.SpinPenetrationTarget(key);
     }
-    double ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish, double target = 0, bool absoluteTarget = false,
-                      const MeshFeatureBudget* episode = nullptr);
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
-    double ImpactTimeWithStartTruth(unsigned a, unsigned b, int pa, int pb, double start,
-        double finish, double target, bool absoluteTarget, const MeshFeatureBudget* episode,
-        std::optional<bool> touchingAtStart);
-
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
+    // An exact zero-margin result belongs only to the supplied root. Knots
+    // and secondary penetration searches start their own contact queries.
+    double ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish,
+                      double target = 0, bool absoluteTarget = false,
+                      const MeshFeatureBudget* episode = nullptr,
+                      std::optional<bool> touchingAtStart = std::nullopt);
     void EnsureImpactPoseStorage();
 };

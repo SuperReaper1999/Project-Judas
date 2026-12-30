@@ -336,7 +336,6 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         const bool fineQueryBatch = std::getenv("JUDAS_CHALLENGER_FINE_CCD") != nullptr;
         const bool expensiveRootsFirst = std::getenv("JUDAS_CHALLENGER_PRIORITIZE_ROOTS") != nullptr;
-        const bool reuseStartTruth = clock || std::getenv("JUDAS_CHALLENGER_REUSE_START_TRUTH") != nullptr;
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
         unsigned usedQueryLanes=1;
         std::size_t helperQueryJobs=0,helperQueryRoots=0,ownerQueryRoots=0,frozenQueryRoots=0;
@@ -346,18 +345,25 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         // to collision geometry disables reuse for the rest of this pass.
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         const bool hasClock = clock != nullptr;
+        const bool trialStart = hasClock || std::getenv("JUDAS_CHALLENGER_REUSE_START_TRUTH") != nullptr;
 #else
-        constexpr bool hasClock = false;
+        constexpr bool hasClock = false, trialStart = false;
 #endif
         const bool reuseDeferred = !debugObserver && !searchObserver && !hullArrival && !hasClock;
+        const bool reuseBatchStart = reuseDeferred || trialStart;
+        const auto nativeSphere = [&](const Shape& shape) {
+            return reuseDeferred && !shape.asset && shape.type == ShapeType::Sphere &&
+                   std::isfinite(shape.radius) && shape.radius > 0 && shape.pivotOffset == glm::vec3(0);
+        };
         const auto initialGeometryEpoch = impactGeometryEpoch;
         std::size_t lazyDeferredFutures=0,lazyImmediateFlushes=0,reusedStarts=0;
         double lazyDeferredFrom=0;
         std::vector<RootObservation> lazyCurrent;
         std::vector<std::size_t> lazyDeferred;
+        std::size_t preparedStarts=0, largestBatch=0;
         const auto evaluate = [&](std::size_t index, double from,
                                    const RootObservation* observation=nullptr,
-                                   bool strictlyFuture=false) {
+                                   const RootObservation* futureStart=nullptr) {
             auto &pair = pairs[index];
             const auto [a, b, partA, partB] = pair.key;
             if (pair.evaluated && pair.revisionA == bodies[a].impactTrajectoryRevision &&
@@ -380,10 +386,14 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 work.ccdInitialSweep = from == 0;
             }
             impactQueryAnchorTime = from;
-            const bool touching = observation ? observation->touching
+            // A start observation saves only the initial contact test. A
+            // completed worker observation also supplies the future hit time.
+            const bool knownStart = reuseDeferred && futureStart;
+            if (knownStart) ++preparedStarts;
+            const bool touching = observation ? observation->touching : knownStart ? futureStart->touching
                 : PairTouches(a, b, int(partA), int(partB), from);
             double hit = observation ? observation->hit : double(dt) + 1;
-            if (!observation && touching) {
+            if (!observation && !knownStart && touching) {
                 const auto contact = PairAt(a, b, int(partA), int(partB), from, 0);
                 const auto aa = PoseAt(a, from), bb = PoseAt(b, from);
                 for (int k = 0; k < contact.count; ++k) {
@@ -405,9 +415,10 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 }
             }
             if (!observation && hit != from) {
-                hit = ImpactTime(a, b, int(partA), int(partB), from, dt);
+                hit = ImpactTime(a, b, int(partA), int(partB), from, dt, 0,
+                                 knownStart ? std::optional<bool>(touching) : std::nullopt);
             }
-            if (strictlyFuture && hit<=from)
+            if (futureStart && hit<=from)
                 throw std::logic_error("native future query contradicted its current-time predicate");
             if (!(hit < double(dt)))
                 return;
@@ -465,6 +476,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             }
             return std::nullopt;
         };
+        // Reuse bounded scratch across flushes. One frozen batch per flush
+        // keeps the number of submitted jobs independent of the pair count.
+        std::vector<std::size_t> queryPositions;
+        std::vector<RootObservation> observations;
+        std::vector<unsigned> endpoints;
         const auto flush = [&](double from) {
             const auto pendingCount=pending.size();
             if (pendingCount) {
@@ -472,8 +488,9 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 lazyCurrent.assign(pendingCount,RootObservation{});
                 auto first=frontPair();
                 bool immediate=first && pairs[*first].hit==from;
-                const auto nativeBoxPart=[](const Shape& shape,unsigned part) {
+                const auto nativePart=[&](const Shape& shape,unsigned part) {
                     if (shape.asset) return false;
+                    if (part == 0 && nativeSphere(shape)) return true;
                     glm::vec3 half(0);
                     if (shape.type==ShapeType::Box && part==0) half=shape.halfExtents;
                     else if (shape.type==ShapeType::CompoundBoxes && part<shape.boxes.size()) {
@@ -494,8 +511,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                     if ((pair.evaluated && pair.revisionA==bodies[a].impactTrajectoryRevision &&
                          pair.revisionB==bodies[b].impactTrajectoryRevision) ||
                         !active(pair) || !CanRespond(a,b) ||
-                        !nativeBoxPart(bodies[a].shape,pa) ||
-                        !nativeBoxPart(bodies[b].shape,pb)) continue;
+                        !nativePart(bodies[a].shape,pa) ||
+                        !nativePart(bodies[b].shape,pb)) continue;
                     // An unrelated simultaneous response can leave this exact
                     // start predicate pending. Only reuse its non-arrival at
                     // this instant. The future search still runs at the barrier.
@@ -570,12 +587,14 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             // Snapshot geometry preparation only. The pending order, bodies,
             // trajectories, response state and heap stay frozen until all query
             // lanes have joined. Unsupported pairs retain the serial path.
-            constexpr std::size_t maximumQueryRoots=256;
-            std::vector<std::size_t> queryPositions;
-            std::vector<RootObservation> observations;
-            const auto nativeBox=[](const Shape& shape){
+            // Keep observer and specialised arrival schedules intact. Normal
+            // batches share the initial contact budget. Excess stays serial.
+            constexpr std::size_t diagnosticRoots=256;
+            const auto maximumQueryRoots = reuseDeferred ? kMaxInitialContactPairs : diagnosticRoots;
+            queryPositions.clear();
+            const auto batchShape=[&](const Shape& shape){
                 if(shape.asset)return false;
-                if(shape.type==ShapeType::Box)return true;
+                if(shape.type==ShapeType::Box || nativeSphere(shape))return true;
                 return shape.type==ShapeType::CompoundBoxes&&!shape.boxes.empty()&&
                     std::all_of(shape.boxes.begin(),shape.boxes.end(),[](const auto& child){
                         return child.type==ShapeType::Box&&!child.asset&&
@@ -592,8 +611,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 for(std::size_t n=0;n<pendingCount&&queryPositions.size()<maximumQueryRoots;++n){
                     const auto& pair=pairs[pending[n]];
                     const auto a=pair.key[0],b=pair.key[1];
-                    if(active(pair)&&CanRespond(a,b)&&nativeBox(bodies[a].shape)&&
-                       nativeBox(bodies[b].shape)&&
+                    if(active(pair)&&CanRespond(a,b)&&batchShape(bodies[a].shape)&&
+                       batchShape(bodies[b].shape)&&
                        !(pair.evaluated&&pair.revisionA==bodies[a].impactTrajectoryRevision&&
                          pair.revisionB==bodies[b].impactTrajectoryRevision))
                         queryPositions.push_back(n);
@@ -609,27 +628,28 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             }
             if(lanes>1){
                 const auto frozenStart=work.active?Clock::now():Clock::time_point{};
-                observations.resize(queryPositions.size());
+                observations.assign(queryPositions.size(),RootObservation{});
                 if(debugObserver)debugSearches.resize(queryPositions.size());
                 if(ccdQueryStorage.size()<lanes)ccdQueryStorage.resize(lanes);
-                std::array<unsigned, 2 * maximumQueryRoots> endpoints;
-                std::size_t endpointCount=0;
+                endpoints.clear();
+                endpoints.reserve(2 * queryPositions.size());
                 for (const auto position : queryPositions) {
                     const auto& key=pairs[pending[position]].key;
-                    endpoints[endpointCount++]=key[0];
-                    endpoints[endpointCount++]=key[1];
+                    endpoints.push_back(key[0]);
+                    endpoints.push_back(key[1]);
                 }
                 for(unsigned lane=0;lane<lanes;++lane){
                     if(!ccdQueryStorage[lane])ccdQueryStorage[lane]=std::make_unique<CCDQueryStorage>();
-                    ccdQueryStorage[lane]->ResetPairBatch(endpoints.data(),endpointCount);
+                    ccdQueryStorage[lane]->ResetPairBatch(endpoints.data(),endpoints.size());
                     ccdQueryStorage[lane]->work.active=work.active;
                 }
                 std::array<InitialGeometryDiagnostics,4> laneDiagnostics{};
                 std::array<std::size_t,4> laneRoots{};
                 std::atomic<std::size_t> cursor{0};
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
-                std::array<std::size_t, maximumQueryRoots> workOrder;
+                std::vector<std::size_t> workOrder;
                 if (expensiveRootsFirst) {
+                    workOrder.resize(queryPositions.size());
                     for (std::size_t n = 0; n < queryPositions.size(); ++n) workOrder[n] = n;
                     const auto cost = [&](std::size_t n) {
                         return pairs[pending[queryPositions[n]]].geometryEstimate;
@@ -669,21 +689,13 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                         auto& result=observations[n];
                         const auto debugBegan=debugObserver?Clock::now():Clock::time_point{};
                         PhysicsWorld::StepStats debugBefore{};if(debugObserver)debugBefore=scratch.stats;
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                         const auto& prepared = lazyCurrent[queryPositions[n]];
-                        const bool knownStart = reuseStartTruth && prepared.ready;
+                        const bool knownStart = reuseBatchStart && prepared.ready;
                         result.touching = knownStart ? prepared.touching :
                             query.PairTouches(a,b,int(pa),int(pb),from);
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-                        result.touching=query.PairTouches(a,b,int(pa),int(pb),from);
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         result.hit=double(dt)+1;
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                         if (knownStart && prepared.hit == from) result.hit = from;
                         if (!knownStart && result.touching) {
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-                        if(result.touching){
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                             const auto manifold=query.PairAt(a,b,int(pa),int(pb),from,0);
                             const auto aa=PoseAt(a,from),bb=PoseAt(b,from);
                             for(int k=0;k<manifold.count;++k){
@@ -702,17 +714,10 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                                     result.hit=from;
                             }
                         }
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                         if (result.hit != from) {
-                            if (knownStart)
-                                result.hit = query.ImpactTimeWithStartTruth(a,b,int(pa),int(pb),from,dt,
-                                    0, false, nullptr, prepared.touching);
-                            else
-                                result.hit = query.ImpactTime(a,b,int(pa),int(pb),from,dt);
+                            result.hit = query.ImpactTime(a,b,int(pa),int(pb),from,dt,0,false,nullptr,
+                                knownStart ? std::optional<bool>(prepared.touching) : std::nullopt);
                         }
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-                        if(result.hit!=from)result.hit=query.ImpactTime(a,b,int(pa),int(pb),from,dt);
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
                         if(debugObserver){auto& trace=debugSearches[n];trace.a=MakeHandle(a).id;trace.b=MakeHandle(b).id;trace.partA=pa;trace.partB=pb;trace.revisionA=bodies[a].impactTrajectoryRevision;trace.revisionB=bodies[b].impactTrajectoryRevision;trace.typeA=trace.typeB=ShapeType::Box;trace.compoundA=bodies[a].shape.type==ShapeType::CompoundBoxes;trace.compoundB=bodies[b].shape.type==ShapeType::CompoundBoxes;trace.start=from;trace.finish=dt;trace.hit=result.hit;trace.startContact=result.touching?1:0;trace.milliseconds=MillisecondsBetween(debugBegan,Clock::now());trace.queries=scratch.stats.impactQueries-debugBefore.impactQueries;trace.iterations=scratch.stats.impactSearchIterations-debugBefore.impactSearchIterations;trace.samplingTests=scratch.stats.impactSamplingTests-debugBefore.impactSamplingTests;trace.fallbacks=scratch.stats.impactSamplingFallbacks-debugBefore.impactSamplingFallbacks;}
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                         if (expensiveRootsFirst)
@@ -795,6 +800,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 usedQueryLanes=std::max(usedQueryLanes,lanes);
                 helperQueryJobs+=handleCount;helperQueryRoots+=helperRoots;
                 ownerQueryRoots+=laneRoots[0];frozenQueryRoots+=queryPositions.size();
+                largestBatch = std::max(largestBatch,queryPositions.size());
                 if(work.active)frozenQueryWallNanoseconds+=std::uint64_t(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-frozenStart).count());
             }
@@ -809,8 +815,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                     ++nextObservation;
                 }
                 pairs[index].queued=false;
-                evaluate(index,from,observation,n<lazyCurrent.size() &&
-                         lazyCurrent[n].ready && lazyCurrent[n].hit!=from);
+                const auto& start = lazyCurrent[n];
+                evaluate(index,from,observation,start.ready && start.hit!=from ? &start : nullptr);
             }
             pending.clear();
         };
@@ -1095,6 +1101,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         advanceHullClock(dt);
 #endif
         JUDAS_PROFILE_COUNTER("Physics CCD reused starts",double(reusedStarts),ProfileCounterMode::Sum);
+        JUDAS_PROFILE_COUNTER("Physics CCD prepared search starts",double(preparedStarts),ProfileCounterMode::Sum);
+        JUDAS_PROFILE_COUNTER("Physics CCD largest frozen batch",double(largestBatch),ProfileCounterMode::Maximum);
         JUDAS_PROFILE_COUNTER("Physics CCD lazy deferred futures",double(lazyDeferredFutures),
                               ProfileCounterMode::Sum);
         JUDAS_PROFILE_COUNTER("Physics CCD lazy immediate flushes",double(lazyImmediateFlushes),

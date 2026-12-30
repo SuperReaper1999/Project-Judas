@@ -1,5 +1,7 @@
 #include "PhysicsWorld.h"
 #include "DynamicBody.h"
+#include "JobSystem.h"
+#include "PhysicsTestEnvironment.h"
 #include "PerformanceProfiler.h"
 #include "SaveArchive.h"
 #include "WorldPersistence.h"
@@ -428,8 +430,9 @@ void WorldContactHistory(bool joint) {
     }
 }
 
-void DeferredArrivalRestore() {
-    // Save just before several independent, symmetric three-box collisions.
+void DeferredArrivalRestore(bool mixed, unsigned lanes) {
+    judas_physics_test::SavedEnvironment laneMode("JUDAS_MK2_QUERY_LANES", std::to_string(lanes).c_str());
+    // Save just before several independent, symmetric three-body collisions.
     // A fresh world must rebuild the frontier, with or without the debugger.
     Scene scene;
     for (int lane=0; lane<12; ++lane) {
@@ -439,11 +442,16 @@ void DeferredArrivalRestore() {
             box.body=SceneBodyComponent{};
             box.body->motion=SceneBodyMotion::Dynamic;
             box.body->halfExtents={.22f,.18f,.16f};
+            if (mixed && lane%2 && side) {
+                box.body->shape=SceneShape::Sphere;
+                box.body->radius=.22f;
+            }
             box.body->friction=.4f;
             box.body->restitution=1;
             box.body->initialLinearVelocity={-90.f*side,0,0};
         }
     }
+    JobSystem jobs(3);
     RuntimeWorld original,restored,observed;
     std::string error;
     if (!original.Build(scene,nullptr,error)) throw std::runtime_error(error);
@@ -468,6 +476,7 @@ void DeferredArrivalRestore() {
         WorldPersistence::Published(*world);
     }
     observed.Physics().SetDebugObserver([](const auto&){});
+    if (mixed) restored.Physics().SetJobSystem(&jobs,4);
     auto& profiler=PerformanceProfiler::Get();
     profiler.Clear();
     profiler.Enable(true);
@@ -475,9 +484,14 @@ void DeferredArrivalRestore() {
         { ProfileFrame frame("Restored simultaneous contacts"); step(*world); }
         const auto history=profiler.History();
         if (history.empty()) throw std::runtime_error("missing simultaneous contact profile");
-        bool reused=false;
-        for (const auto& c:history.back().counters)
+        bool reused=false,batched=false;
+        for (const auto& c:history.back().counters) {
             if (c.name=="Physics CCD reused starts" && c.value>0) reused=true;
+            if (c.name=="Physics CCD largest frozen batch" && c.value>0) batched=true;
+        }
+        if (mixed)
+            Check(batched==(lanes>1 && world==&restored),
+                  "mixed searches batch only for the restored world with worker lanes enabled");
         Check(reused==(world!=&observed) && world->Physics().LastStepStats().impactResponsesApplied>0,
               "real simultaneous impacts exercise deferred starts only on ordinary paths");
     }
@@ -630,4 +644,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore();WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

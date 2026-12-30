@@ -545,18 +545,10 @@ auto PhysicsWorld::Impl::SpinPenetrationTarget(const std::array<unsigned, 4> &ke
            std::min(PrimitiveFeature(key[0], int(key[2])), PrimitiveFeature(key[1], int(key[3])));
 }
 
-auto PhysicsWorld::Impl::CCDQuery::ImpactTime(unsigned a, unsigned b, int pa, int pb, double start,
-                                    double finish, double target, bool absoluteTarget, const MeshFeatureBudget* episode) -> double {
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
-    return ImpactTimeWithStartTruth(a, b, pa, pb, start, finish, target, absoluteTarget,
-                                    episode, std::nullopt);
-}
-
-auto PhysicsWorld::Impl::CCDQuery::ImpactTimeWithStartTruth(
+auto PhysicsWorld::Impl::CCDQuery::ImpactTime(
     unsigned a, unsigned b, int pa, int pb, double start, double finish,
     double target, bool absoluteTarget, const MeshFeatureBudget* episode,
     std::optional<bool> touchingAtStart) -> double {
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     PhysicsWorkTimer timer(work.toi, work.active);
     ++stats.impactQueries;
     struct SearchDepth { unsigned& depth; bool active; SearchDepth(unsigned& d,bool enabled):depth(d),active(enabled){if(active)++depth;} ~SearchDepth(){if(active)--depth;} } depth(work.searchDepth,work.searchDetail!=nullptr);
@@ -635,12 +627,8 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTimeWithStartTruth(
     // above. With no accepted start contact their global penetration is zero.
     if (target > 0 && !meshAdvance && !absoluteTarget)
         target += PairPenetration(a, b, pa, pb, start);
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
     const bool startTouches=target==0 && !meshContinuation &&
         (touchingAtStart ? *touchingAtStart : PairTouches(a,b,pa,pb,start));
-#else // JUDAS_EXPERIMENTAL_CHALLENGER
-    const bool startTouches=target==0 && !meshContinuation && PairTouches(a,b,pa,pb,start);
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
     if(work.searchDepth==1 && work.searchDetail && target==0 && !meshContinuation)
         work.searchDetail->startContact=startTouches?1:0;
     if (startTouches &&
@@ -719,15 +707,13 @@ auto PhysicsWorld::Impl::CCDQuery::ImpactTimeWithStartTruth(
             touching = MeshFeatureBudgetExceeded(firstMesh ? second : first,
                                                  firstMesh ? first : second, meshBudget);
         } else {
-#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
             // The zero-target anchor used this exact contact predicate above.
             // Keep the same time and the same truth-cache publication.
-#endif // JUDAS_EXPERIMENTAL_CHALLENGER
             touching = target > 0 ? PairPenetrationExceeds(a, b, pa, pb, at, target)
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
                                  : at == start ? startTouches : PairTouches(a, b, pa, pb, at);
 #else // JUDAS_EXPERIMENTAL_CHALLENGER
-                                 : PairTouches(a, b, pa, pb, at);
+                                 : at == start && touchingAtStart ? startTouches : PairTouches(a, b, pa, pb, at);
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
         }
         actualTruth[nextTruth] = {represented, true, touching};
@@ -976,10 +962,14 @@ auto PhysicsWorld::Impl::SpinsThroughSupport(const std::array<unsigned, 4> &key,
     return query.SpinsThroughSupport(key, remaining, time, changedVelocity);
 }
 
-auto PhysicsWorld::Impl::ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish, double target) -> double {
+auto PhysicsWorld::Impl::ImpactTime(unsigned a, unsigned b, int pa, int pb, double start, double finish,
+                                    double target, std::optional<bool> touchingAtStart) -> double {
     const auto evaluate=[&]() -> double {
     CCDQuery query(*this);
-    if(!impactGeometryMemoActive)return query.ImpactTime(a,b,pa,pb,start,finish,target);
+    const auto search = [&] {
+        return query.ImpactTime(a,b,pa,pb,start,finish,target,false,nullptr,touchingAtStart);
+    };
+    if(!impactGeometryMemoActive)return search();
     ++work.searchMemoRequests;
     const std::array<unsigned,4> pair{a,b,unsigned(pa),unsigned(pb)};
     const std::array<std::uint64_t,2> trajectories{
@@ -1002,7 +992,7 @@ auto PhysicsWorld::Impl::ImpactTime(unsigned a, unsigned b, int pa, int pb, doub
         ++work.searchMemoReuses;
         return memo.hit;
     }
-    const double hit=query.ImpactTime(a,b,pa,pb,start,finish,target);
+    const double hit=search();
     if(memo.epoch==impactGeometryEpoch)++work.searchMemoEvictions;
     memo={pair,trajectories,interval,impactGeometryEpoch,memo.lastUse,hit};
     return hit;
