@@ -1,0 +1,1737 @@
+{
+  "revision": "57b5aa1e52520c634d171a8432f71e9e1f6669b1",
+  "archive": "reference.zip",
+  "sha256": "87a49e4506851045fe361ea33d788cef156390643959c629cc47afeb7674af89",
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "bytes": 5014,
+      "sha256": "860b3003481f32b74b572fc600f3d5f828eeb660c336e14e6d407e9546c5e00d"
+    },
+    {
+      "path": "README.md",
+      "bytes": 4131,
+      "sha256": "f8914b917dc5e2a35fa5c56ca95301e753fae7b71a0204a2df487120222d4d07"
+    },
+    {
+      "path": "docs/2D_QUICKSTART.md",
+      "bytes": 4957,
+      "sha256": "4726297b893c66f225fd788d16edc3852a366048e7968b18b675f7f1a0db440c"
+    },
+    {
+      "path": "docs/2D_TRAVERSAL.md",
+      "bytes": 3808,
+      "sha256": "7f95d4139a976c0cdbb89c6727244f00882660587fbe419d317ea0cccbcbc71d"
+    },
+    {
+      "path": "docs/ADAPTIVE_RELIEF.md",
+      "bytes": 9385,
+      "sha256": "7a8efe2e97443f006451095bdb1ffb8a897bc172da7070d7bfd16ef3f28a8278"
+    },
+    {
+      "path": "docs/ADVANCED_FLUIDS_V2.md",
+      "bytes": 8048,
+      "sha256": "d2d589d1349f3f24313e8a786d58e279fef333ad62adb8243f7489bc7f101200"
+    },
+    {
+      "path": "docs/ALPHA_SUPPORT_MATRIX.md",
+      "bytes": 8346,
+      "sha256": "fa0d92cea11b242b6028f7f98901eb224015089c87b829d0ca0b16946214bfe6"
+    },
+    {
+      "path": "docs/ALPHA_V2_0_0_NOTES.md",
+      "bytes": 2389,
+      "sha256": "61379b24a0f6ba8b2d05506eb51fe7ce53a7c5f41d6787ed343081a074a0f8fc"
+    },
+    {
+      "path": "docs/ALPHA_V2_1_0_NOTES.md",
+      "bytes": 2280,
+      "sha256": "e7ea49e724bb0140148b882f77e581852d7a3b62ace2fd2368083d8bcc73833b"
+    },
+    {
+      "path": "docs/ALPHA_V2_2_0_NOTES.md",
+      "bytes": 5343,
+      "sha256": "6f99b278d70318476b34b01ba58c7f0e51908f8c5efaae34db1dc134a5e6337e"
+    },
+    {
+      "path": "docs/ALPHA_V2_3_0_NOTES.md",
+      "bytes": 3989,
+      "sha256": "374a5642a0b268c8f25debd405db5d2ca4cc0640133d8879a32c52206991f7eb"
+    },
+    {
+      "path": "docs/ALPHA_V2_4_0_NOTES.md",
+      "bytes": 3797,
+      "sha256": "c56120c8fc73a8d748d15df1ab7725943cf7291c5954d38a5ae9b6f5f7640fc4"
+    },
+    {
+      "path": "docs/ALPHA_V2_5_0_NOTES.md",
+      "bytes": 2860,
+      "sha256": "1c05a8562f41d67fd8bda3fffab03f326d57019940eb3ee659e6557c7382fd04"
+    },
+    {
+      "path": "docs/ALPHA_V2_6_0_NOTES.md",
+      "bytes": 4892,
+      "sha256": "01545d0b9b1cf2c95bf8438aeb5c18077d229cc8b9fe3c41d40dcf304b031a2b"
+    },
+    {
+      "path": "docs/ALPHA_V2_7_0_NOTES.md",
+      "bytes": 4550,
+      "sha256": "eb92d7fc550a89e45ef355c7c39d0e6b57488cf3484580dc03fc2308ab7cdeb8"
+    },
+    {
+      "path": "docs/ANDROID.md",
+      "bytes": 27912,
+      "sha256": "5d38146197cf4bb052eff0985e991b28c46ad94b62586a8f7835d2a368cdc0cd"
+    },
+    {
+      "path": "docs/ANIMATION.md",
+      "bytes": 6378,
+      "sha256": "3d266cd86ddf37741d314370e0e5f9c0e8381c673fabdb2fa9d9b3d4d6e08f9b"
+    },
+    {
+      "path": "docs/ANIMATION_RETARGETING.md",
+      "bytes": 11331,
+      "sha256": "da666d01682b2e9ebeb5e064a442efd194b7751812ff638c320d41b7095cd732"
+    },
+    {
+      "path": "docs/ANIMATION_WORKFLOW.md",
+      "bytes": 9935,
+      "sha256": "92fd1ee5d7e9d63deda0424c8611b371e329fc5b92a77c0382177d3034bf1ef3"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "bytes": 9731,
+      "sha256": "c82d768591627d84db535bbbcfe28a6bc8ce20337d35cf2c6651dbcdcf6bf30f"
+    },
+    {
+      "path": "docs/ASSEMBLY_TRAVEL.md",
+      "bytes": 6679,
+      "sha256": "a6f61315f815cc1fad64c07d0a16623b56f8643ad750be0f5d7f8abb6573e1de"
+    },
+    {
+      "path": "docs/ASSET_PIPELINE.md",
+      "bytes": 9556,
+      "sha256": "c26367f35710e41e9eea36f5485b19372fa579d15d7b9239cc441876db426509"
+    },
+    {
+      "path": "docs/AUDIO_AUTHORING.md",
+      "bytes": 7469,
+      "sha256": "a94329f2be5429d7ff3741100245a82824ba712201e59bc853bde35a6fdcdc43"
+    },
+    {
+      "path": "docs/AUDIO_STREAMING.md",
+      "bytes": 6431,
+      "sha256": "d4fb6dbc494e58e0298f4f2c23a04492ee64114c2ed06fd8968a3a85e3d7baba"
+    },
+    {
+      "path": "docs/BALANCE.md",
+      "bytes": 7168,
+      "sha256": "659ce6d3355be2013ccb34b85a843fd25f346fe40bc531c2bcc541daa4da00a4"
+    },
+    {
+      "path": "docs/BATCHED_QUERIES.md",
+      "bytes": 2217,
+      "sha256": "def5b4c1ed606f9b980ae9e1f5f22f7fb6c6b6b93897f3fffb033c2171b52830"
+    },
+    {
+      "path": "docs/BENDING.md",
+      "bytes": 8897,
+      "sha256": "3d2f5f9a19828b1fdf7c3601178956dd8fa939c50b4266547e74772d5540aef3"
+    },
+    {
+      "path": "docs/BROWSER_SUPPORT.md",
+      "bytes": 20399,
+      "sha256": "7669624e2fcc8ae67f78a10558bbc7545b04f717aec2fbcf6d770841b12be887"
+    },
+    {
+      "path": "docs/BUILD_RELEASES.md",
+      "bytes": 4539,
+      "sha256": "5930f522c8ace459d921681814da0fa901bcb2022d3ab08aec4f896ed3727a3a"
+    },
+    {
+      "path": "docs/CAMERA_TARGETS.md",
+      "bytes": 5627,
+      "sha256": "73381671bbda0f70e092d6c5b196a2f120419d4d0c15fae580b85ee81ba00139"
+    },
+    {
+      "path": "docs/CARNAGE_PERFORMANCE.md",
+      "bytes": 106614,
+      "sha256": "9be162cade8777ceba484bb2bd83c9901e140a1bdb1515deb00a2653abbff026"
+    },
+    {
+      "path": "docs/CHALLENGER_CRUMPLING_CHECKPOINT.md",
+      "bytes": 3734,
+      "sha256": "ee56605bac03042c10fc2bc3a78cbe4efd9861afa49043fa78e6233fa2ece014"
+    },
+    {
+      "path": "docs/CHARACTER_MOTOR.md",
+      "bytes": 6563,
+      "sha256": "0dc92d6a8e8c47bd0a3a6a61a26557511a564cd538499c8d9a3acb09740c2d53"
+    },
+    {
+      "path": "docs/CI.md",
+      "bytes": 3496,
+      "sha256": "3699401a05bee4e5d34f266b29e1453287f4a3f222f28e55e07489c0fe49cd8a"
+    },
+    {
+      "path": "docs/CLASSIFICATION.md",
+      "bytes": 4667,
+      "sha256": "9a736f77a227884278310607d1b6c3a510863acacba2df7bb37b4c05f30b4783"
+    },
+    {
+      "path": "docs/COARSE_CRASH.md",
+      "bytes": 8088,
+      "sha256": "8d263804cbb91b2d307480817b312dad37e17dd2b07c4e88196ce7803e82e29a"
+    },
+    {
+      "path": "docs/COLLISION_AUTHORING.md",
+      "bytes": 11859,
+      "sha256": "2e00926309da3fc6173e386fd8f31ff4ebfbd492f4aadd41d9214a9b35d251bb"
+    },
+    {
+      "path": "docs/COLLISION_CONTINUITY.md",
+      "bytes": 7356,
+      "sha256": "260e538b5a8323337cff7eb2cdb1aa2cfc0b80e7a11c0502ac020c30ff2c1a59"
+    },
+    {
+      "path": "docs/COLLISION_EVENTS.md",
+      "bytes": 3830,
+      "sha256": "313cf1aeaf56dc752bceba21fda07cd0e1a1efc3fa628be97a47cd77ee9c6f83"
+    },
+    {
+      "path": "docs/CURRENT_FINDINGS.json",
+      "bytes": 3093,
+      "sha256": "4399f3e0ed646858579158c79c6e5e20de2f52829a22ed62252b9230ba5f59a4"
+    },
+    {
+      "path": "docs/CURRENT_FINDINGS.md",
+      "bytes": 2762,
+      "sha256": "dc1c3941a4f0e76a3dc3e5e6fba4208747739100aa331099152b34e0dc448e83"
+    },
+    {
+      "path": "docs/DEFORMABLES.md",
+      "bytes": 12060,
+      "sha256": "18aa048c4852e9d8096fe7d96b22830567aad183dab4b183ec06442973cb1271"
+    },
+    {
+      "path": "docs/DEFORMABLES_V2_AUTHORING.md",
+      "bytes": 10719,
+      "sha256": "1239e3f5abe5483a2463a323a5719839d2cb26da3f16ce666ee6165515403301"
+    },
+    {
+      "path": "docs/DEVELOPER_WORKFLOWS.md",
+      "bytes": 8317,
+      "sha256": "503790c5115f8439bb4bae197f4ed08b9afd193465672a715b4ee2bf00e93a0a"
+    },
+    {
+      "path": "docs/DEVELOPMENT_READINESS.md",
+      "bytes": 6153,
+      "sha256": "1ed269f27e7964a5a71342fbe1830469e43445e6117ba2fe870296c8de46ca7d"
+    },
+    {
+      "path": "docs/DIFFUSE_PROBE.md",
+      "bytes": 8136,
+      "sha256": "0d49374ff3aa127c9b0e9622b28aa4300a370d03078c8e4c52036579904dc90d"
+    },
+    {
+      "path": "docs/DISTANT_GROUPS_23.md",
+      "bytes": 29103,
+      "sha256": "1bf904a1340560bc7b1f683714c19913f0d54c025a908c6dc2f5f93ce764d801"
+    },
+    {
+      "path": "docs/DISTRIBUTION.md",
+      "bytes": 11141,
+      "sha256": "4b06c528bbd93bd31fe093d9756a1b4b3dfaa2eefa0f4ecfa9769c91060e2d5f"
+    },
+    {
+      "path": "docs/DOCUMENTATION_MAINTENANCE.md",
+      "bytes": 8931,
+      "sha256": "7030bc794baca59591a94582e42ccec2f76fddf568ad0d946596e0f13ce58ab1"
+    },
+    {
+      "path": "docs/EDITOR_GUIDE.md",
+      "bytes": 55739,
+      "sha256": "8824e6fae9ba92e6e2003504c21e81ecaf73648babf93614e7061c7001b5ecc2"
+    },
+    {
+      "path": "docs/EDITOR_PLUGINS.md",
+      "bytes": 45046,
+      "sha256": "8fe2b40b5a038b97f6a02406e777e4b98ae25b409e2587af3b58c7ab26f5ab32"
+    },
+    {
+      "path": "docs/EDITOR_RENATUS.md",
+      "bytes": 5420,
+      "sha256": "d8ad2c10d87e440d9b4072cc40dec6656e2b4a8669da2c48ec9b0e235f5aa291"
+    },
+    {
+      "path": "docs/EXPORTS.md",
+      "bytes": 6726,
+      "sha256": "7a66d472dd8bd007e405c42fa50f38504b9d502d90a40dd6d724f5d9dc3813d7"
+    },
+    {
+      "path": "docs/FEATURES.md",
+      "bytes": 16455,
+      "sha256": "a01e3535e8152277176cf5be357ff6ace3ff6eb054012c230a7ae934ab959b92"
+    },
+    {
+      "path": "docs/FIRST_PROJECT.md",
+      "bytes": 9829,
+      "sha256": "ce0a50b8462c9c96e90ad6137a3e8db7924614e349a0b5f96d16150cfe7f2634"
+    },
+    {
+      "path": "docs/FRACTURE.md",
+      "bytes": 9365,
+      "sha256": "5bccd863e32f2d84752b8e733cdf3261483c885a44c27cc0fead8b1159c69f85"
+    },
+    {
+      "path": "docs/GAME_AI.md",
+      "bytes": 31924,
+      "sha256": "ef08ea87e7917713bb18d365a17276ff195c95f6dde56a812f8524230fc8523d"
+    },
+    {
+      "path": "docs/GAME_PATCHING.md",
+      "bytes": 9819,
+      "sha256": "c91f659f14c06ced1aeaacba24a26e713317ff673d03a968098aa1eb3c8558f1"
+    },
+    {
+      "path": "docs/GAME_WATER_PREVIEW.md",
+      "bytes": 11780,
+      "sha256": "b147f89a499e593b215d79311e862f1b22803efcfa85941abc75fd1286697379"
+    },
+    {
+      "path": "docs/GRAVITY_SELECTION.md",
+      "bytes": 8684,
+      "sha256": "80a6b7f2e3c778d8d691cb407fdd04ccc619a385f8a3872d5894daa3b97f8461"
+    },
+    {
+      "path": "docs/HAIR_AND_FUR.md",
+      "bytes": 5103,
+      "sha256": "aa66df14a472303ad2f3e67661c3d4742307911ee9fe5df4bfceb8a07705d62b"
+    },
+    {
+      "path": "docs/INPUT.md",
+      "bytes": 6154,
+      "sha256": "9c9dfbb236d9915850971305b190732e83a1fbb4174fd6bce5043bbc8e2d3d65"
+    },
+    {
+      "path": "docs/JOINTS.md",
+      "bytes": 5748,
+      "sha256": "f1e691d9531234fb788eeae2b33b9ba771c43410d9d60114dfa7d3ec37255da2"
+    },
+    {
+      "path": "docs/JUDASJS.md",
+      "bytes": 5789,
+      "sha256": "cc4bf54752531d25b172e9b24bd34e5f64a82587ffd84313b142f9d5caace6dc"
+    },
+    {
+      "path": "docs/KINEMATIC_BODIES.md",
+      "bytes": 5234,
+      "sha256": "a5d738a1bc6b1d75b74ef12c2d0f29dd33e7bb1fa3e21bcdbb3eb0f3b04ecab9"
+    },
+    {
+      "path": "docs/LINUX_BASELINE_BUILD.md",
+      "bytes": 6283,
+      "sha256": "bbf27bffaa50c2c51a073ad6fc3708e063b72507197868fec75b67efb4071221"
+    },
+    {
+      "path": "docs/LOCALIZATION.md",
+      "bytes": 8795,
+      "sha256": "5024b6874efb3209342717439d5fb3a13fcde77ba58dcb4ab3a114e0e1f543b9"
+    },
+    {
+      "path": "docs/LOCAL_MULTIPLAYER.md",
+      "bytes": 3712,
+      "sha256": "8ca2fb81e0e3a4039662c36621e7278def6519948e1439a73993785abe43409a"
+    },
+    {
+      "path": "docs/LUCIFER_V2.md",
+      "bytes": 7184,
+      "sha256": "5cfb63a0e493f081139c83872b38ed3e9db0a01b4e5c6555694093cd9d3360d2"
+    },
+    {
+      "path": "docs/MATERIALS.md",
+      "bytes": 8038,
+      "sha256": "08c027579e228558c3189b8fbf87e9b2727e38d0ccc0792c2998af6dbaa67931"
+    },
+    {
+      "path": "docs/MECHANICAL_DAMAGE.md",
+      "bytes": 7596,
+      "sha256": "386e47d7b03db008ca04125205ab6bd2f0a9df0fc1f23ca672ce58176cc2f0ac"
+    },
+    {
+      "path": "docs/MESH_RELIEF.md",
+      "bytes": 18544,
+      "sha256": "67fe21249f41c0ae486043ddb70ff6788c4243ddd3efb6b3551651854f8e238b"
+    },
+    {
+      "path": "docs/MK2_PHYSICS_ARCHITECTURE.md",
+      "bytes": 8241,
+      "sha256": "bb5bfabfbc8a4be215e470cf58ee89ce780fc60ae9ec38875985af5fb6775585"
+    },
+    {
+      "path": "docs/MODDING.md",
+      "bytes": 14056,
+      "sha256": "bac49217507595920b82e83e8490a0bc25f85d7486a195e511629fa6b7eda583"
+    },
+    {
+      "path": "docs/MODEL_IMPORT.md",
+      "bytes": 21171,
+      "sha256": "9c6068018cdb1998f565456201b25b4a96af756d23bc74aa04bfbfc472e9eff6"
+    },
+    {
+      "path": "docs/MULTI_TARGET_IK.md",
+      "bytes": 9170,
+      "sha256": "690bab227b2080a016d9149ee6028bc201194d9600042515e0998f172d6136f7"
+    },
+    {
+      "path": "docs/NAMED_AUTHORING.md",
+      "bytes": 20750,
+      "sha256": "7fe6445c409b2c52471c43d9730b475867316502662983a0d28d45bd306e9098"
+    },
+    {
+      "path": "docs/NAVIGATION.md",
+      "bytes": 9316,
+      "sha256": "644a5fb27adcb0bb71444e2192c4de7cf84d102b51e912b5b5d3ccf7aabbfd84"
+    },
+    {
+      "path": "docs/NETWORKING.md",
+      "bytes": 23789,
+      "sha256": "6e40026d0217b1e14e11264b9d0c6d68f413b74d6dfb5f76d662b31c3abd27c0"
+    },
+    {
+      "path": "docs/OPAQUE_RENDERING_23.md",
+      "bytes": 36420,
+      "sha256": "556ecd70e04b2cae642a3edb6b5a8fbb3776b7ab803f9ed6379f3720076747ed"
+    },
+    {
+      "path": "docs/PARTICLES_V2.md",
+      "bytes": 18286,
+      "sha256": "527e4c82d4edebf152e61fe7164809f2d943bf104e652564d12565b7d4b3f929"
+    },
+    {
+      "path": "docs/PERSISTENCE.md",
+      "bytes": 12572,
+      "sha256": "664dc480aa3aca412120fe1a931574766d8980c4707e4c0bf13396693bae0aae"
+    },
+    {
+      "path": "docs/PHYSICAL_CONSTRAINT_BATCH.md",
+      "bytes": 5196,
+      "sha256": "dbe86b580b10528c8737a9b7c87cb6cf1435cc48caf6272ab9da1d9f3bd3e5da"
+    },
+    {
+      "path": "docs/PHYSICS_EVENT_DEBUGGER.md",
+      "bytes": 12247,
+      "sha256": "24620c5f4a69569debea56e53168b747f146d1cfd9409fdfc1f62df9ab78ccda"
+    },
+    {
+      "path": "docs/PHYSICS_QUERIES.md",
+      "bytes": 7957,
+      "sha256": "e30ea55e55ec41ec5deaa4a93c11d7e7419120aa65106bf38f20c9e941c5f3e4"
+    },
+    {
+      "path": "docs/PHYSICS_RUNNER.md",
+      "bytes": 2251,
+      "sha256": "0165d62d8e09be77832222c9ba364db7449c7a4725381a8da12fdc4742cd88bf"
+    },
+    {
+      "path": "docs/PHYSICS_SCALING.md",
+      "bytes": 13268,
+      "sha256": "45874f91c52c2136f704e887f3bfcddb50bff7cbb25436477d8666be234387a9"
+    },
+    {
+      "path": "docs/PHYSICS_V2.md",
+      "bytes": 5754,
+      "sha256": "a7efaa799d018de3e116ed560d4c5e49eef753fa9751677b6d84e36723ca7fc8"
+    },
+    {
+      "path": "docs/PLANETARY_TERRAIN.md",
+      "bytes": 36304,
+      "sha256": "c368843af407acde4a870ff97f1d78f7d3083a3626ddf5245cc4e9b34ed7d88d"
+    },
+    {
+      "path": "docs/POWERTRAINS.md",
+      "bytes": 10388,
+      "sha256": "9482a07a949036ed621ab76dca5cba0e82da1ea1ffe1bbe0c176a77221aa8866"
+    },
+    {
+      "path": "docs/PREFABS.md",
+      "bytes": 4762,
+      "sha256": "16537c8b63b51a544e3ca372b64b057e188386f48326f3afe70047ebbef661a7"
+    },
+    {
+      "path": "docs/PROFILER.md",
+      "bytes": 17482,
+      "sha256": "cf58dab722a85771aa818e0ad0e090436e15a76b2c486ce1d6b86472d52aca1b"
+    },
+    {
+      "path": "docs/PROJECT_SETTINGS_AND_WATER.md",
+      "bytes": 26216,
+      "sha256": "4bec3ef11cbd9a5c09fabd8cfb964c03efdac75b533b72818b4ba78bb26b8d1b"
+    },
+    {
+      "path": "docs/RAGDOLLS.md",
+      "bytes": 4654,
+      "sha256": "0189a5e7c86cfbab230980156ec07a6c968036618d654508c0699b63bfbea324"
+    },
+    {
+      "path": "docs/README.md",
+      "bytes": 6402,
+      "sha256": "f38d6b7ee1d005a2356ea4b79e41a2993ebcf68d0aab6cf14022e1c3980331ae"
+    },
+    {
+      "path": "docs/RECT_AREA_LIGHT.md",
+      "bytes": 5801,
+      "sha256": "8249b1216f75e98f156f80ceefe5ce12e468b5b3f7fedd559982adbf2ec44d67"
+    },
+    {
+      "path": "docs/RELEASE_STATUS.json",
+      "bytes": 309,
+      "sha256": "a9b30021b0fd39ac555d680a919bafa9fbb580e1920fb9e70c535427a4294e89"
+    },
+    {
+      "path": "docs/RELEASING.md",
+      "bytes": 9235,
+      "sha256": "bed727c882649aa879ad17e90c6e5e9a54fc232d39ac51ac41ae1738e48b96f0"
+    },
+    {
+      "path": "docs/RENDERER_V2.md",
+      "bytes": 14512,
+      "sha256": "39911979c560bb68bc4df43565498ca5cf2c20094b2341de1abf0f259ac7a5f0"
+    },
+    {
+      "path": "docs/ROAD_SPLINES.md",
+      "bytes": 26046,
+      "sha256": "66de8bff5de5ea4cfbd4de5203a332948c5e1c1618f279e9f95d0d15e7962880"
+    },
+    {
+      "path": "docs/RUNTIME_RENDERING.md",
+      "bytes": 15151,
+      "sha256": "007e1488ef5631ee14cd95a5c54c007a83fe69cbb61034f9e161357f7d5428b9"
+    },
+    {
+      "path": "docs/RUNTIME_UI.md",
+      "bytes": 7272,
+      "sha256": "4831d10f336ee3fa28a8298cc91a5a58d106c5d4c2a62c26e4d84451c3a7732e"
+    },
+    {
+      "path": "docs/SAVE_EVOLUTION.md",
+      "bytes": 9661,
+      "sha256": "5a2cd41906f9ce4aca0334292500a9bd467d2ef22c96e489fa7266e1a2374cb8"
+    },
+    {
+      "path": "docs/SCALABILITY.md",
+      "bytes": 8261,
+      "sha256": "c760113459f671dbd4c5161af284bdfc2d42813ad50307752099dfb217ede94a"
+    },
+    {
+      "path": "docs/SCENE_TRANSITIONS.md",
+      "bytes": 4141,
+      "sha256": "b3a1f297bd2912a46a153d6aa7e6d75061490a20007fd540bbebfe4bf4e98775"
+    },
+    {
+      "path": "docs/SCRIPT_DEBUGGING.md",
+      "bytes": 10703,
+      "sha256": "a68afbad17a8835f28879c15f10c44c14e114994b517d433a12d23f8bb5de4e1"
+    },
+    {
+      "path": "docs/SDK_AUTHORING.md",
+      "bytes": 4906,
+      "sha256": "e2ac248698eface8d9df9c25f5da1e4ab34562d71c486b74f2199cc172aab3e1"
+    },
+    {
+      "path": "docs/SIGNALS.md",
+      "bytes": 4334,
+      "sha256": "60e1cfe2f7f9cd7fc4585b7d902cd3f235169e988a40aacb5de10431628e6f55"
+    },
+    {
+      "path": "docs/STARTUP_LOADING.md",
+      "bytes": 2451,
+      "sha256": "6243538865ba4a2546d5b57fa85191b503f785578ea6dde0a5cc38dc74b0a4f4"
+    },
+    {
+      "path": "docs/STRUCTURES.md",
+      "bytes": 6119,
+      "sha256": "f2c0aa2f5a64a7a7f32857fcc9020a2990aa22c3475018b9c2488a9d04f90ab1"
+    },
+    {
+      "path": "docs/TERRAIN_V2.md",
+      "bytes": 13210,
+      "sha256": "9047e84fab464222298331508b7eac70e473bd2e97cd6917b95e2ad93b179d26"
+    },
+    {
+      "path": "docs/TERRAIN_V2_RESIDENCY.md",
+      "bytes": 8095,
+      "sha256": "a007c1f72ba49f45907191c8d2ed7a8b78394bb959be1fd6ed5f13a43db1c2ab"
+    },
+    {
+      "path": "docs/TEST_HARNESS.md",
+      "bytes": 30738,
+      "sha256": "2523b58443189198afd8abbf89d4cdf776b040335c51f7e5e154bc6689998817"
+    },
+    {
+      "path": "docs/UI_TRANSFERS_AND_PREVIEWS.md",
+      "bytes": 6110,
+      "sha256": "fb8754ccc0326bef41ea88d72b8011cf51d669cb4aad931fac9d28c572548948"
+    },
+    {
+      "path": "docs/V2_BREAKING_CHANGES.md",
+      "bytes": 2891,
+      "sha256": "c4ea22b0e6bbf8aa9fc98a43fc9dc52c997955b46acd9c233fa26343d5b1a6a8"
+    },
+    {
+      "path": "docs/V2_CONSUMER_GUIDE.md",
+      "bytes": 9326,
+      "sha256": "91631130420c7295d66aa479bd1bb1e612bd63a2d67172f8ac700d59e2d384c0"
+    },
+    {
+      "path": "docs/VEHICLES_V2.md",
+      "bytes": 18414,
+      "sha256": "17db9437c9f6128854cd9b3a92cf3990d527807c9885f12c3fcce090eb919e59"
+    },
+    {
+      "path": "docs/VERSIONING.md",
+      "bytes": 5492,
+      "sha256": "a3dc5db1980da1f899723f28f867f70f5e82ac17414f9a22d13981b99dab6607"
+    },
+    {
+      "path": "docs/VISIBLE_OBJECTS_23.md",
+      "bytes": 41787,
+      "sha256": "4b08628c459872fe2d2fa66f857fac602bad6371beb8e957c1b802ba7415cb51"
+    },
+    {
+      "path": "docs/VULKAN_INTEGRATION.md",
+      "bytes": 17304,
+      "sha256": "2d45a9bb73b496f31a6a79f51f8bcc3e45aa5b474d8619199bdf897a764052ce"
+    },
+    {
+      "path": "docs/VULKAN_PARITY.md",
+      "bytes": 11866,
+      "sha256": "6b5bfbdf5fdc52006522880dd251b7e1ec6e9f8c2b234e7f1fbcec2d45a7235a"
+    },
+    {
+      "path": "docs/WATER_V2_PRESENTATION.md",
+      "bytes": 13912,
+      "sha256": "a61654fbbc8bf251d1d2ae8fefc1906d580e12d01c2e039f45277b1bee4e4afc"
+    },
+    {
+      "path": "docs/WEATHER.md",
+      "bytes": 16610,
+      "sha256": "5f8a8511a6f9a3bd9a45f600c6c666087236faf382e4acc2a8976efd62825feb"
+    },
+    {
+      "path": "docs/WHOLE_ENGINE_PERFORMANCE.md",
+      "bytes": 29418,
+      "sha256": "2bfe1992ed2e2b3a158a76e44df4bdb3c68810cff36e4af518cf5355d809ee49"
+    },
+    {
+      "path": "docs/WINDOWS.md",
+      "bytes": 8999,
+      "sha256": "6ad4d153328821a6cb83974ba48297ad83f7d7259bd094e0cd83bb62983c7f06"
+    },
+    {
+      "path": "docs/WINDOWS_CROSS_BUILD.md",
+      "bytes": 4933,
+      "sha256": "59f8e87f477367705f34bec1a7181a2e0682d1f4feddee83d31e3a077f4fe90c"
+    },
+    {
+      "path": "docs/WORKSPACE_STORAGE.md",
+      "bytes": 5518,
+      "sha256": "99fa2877772edcdc4e53621608305838769df55c4a0a4bd529c4cacaf7d01661"
+    },
+    {
+      "path": "docs/WORLD_MAPS.md",
+      "bytes": 5365,
+      "sha256": "6e85a8741c5fcc7ec28ebc695aedba4c475a21697ff959b464ed22df12082c13"
+    },
+    {
+      "path": "docs/WORLD_STREAMING.md",
+      "bytes": 6808,
+      "sha256": "95170d52f4c48b5b15be5755cf97636bcf957e35856003d9f44558f3ed34169b"
+    },
+    {
+      "path": "docs/judas.d.ts",
+      "bytes": 91883,
+      "sha256": "fa4e33bf0887427c409dcad89c0b4d8308d428bc1b157eead3501e30624935f1"
+    },
+    {
+      "path": "docs/judasjs/2d-genres.md",
+      "bytes": 5447,
+      "sha256": "d741c8d83e236b3dae985f6d85113f470551b1d45d7a4022a2be2e9cffd9ec59"
+    },
+    {
+      "path": "docs/judasjs/API_INVENTORY.md",
+      "bytes": 60925,
+      "sha256": "cf8bc6f9c2428a53b0d409f1b7cbc4d664bbcdebbfc80c6caaaff1b619c67dc4"
+    },
+    {
+      "path": "docs/judasjs/ai.md",
+      "bytes": 13079,
+      "sha256": "00bb3535b78a1bb4945b00ed0b271f7ef157f6f3d0e8436c49f4a6b374d748b4"
+    },
+    {
+      "path": "docs/judasjs/animation-ragdolls.md",
+      "bytes": 35162,
+      "sha256": "7a39fd95e1954bdbf829d1266c39083b8a5b3362523cc36044068974983a3f2c"
+    },
+    {
+      "path": "docs/judasjs/api-inventory.json",
+      "bytes": 196373,
+      "sha256": "53badd4f36a0481b7593d43540d62251b919b77e58ec67f7508a79e4fffc1526"
+    },
+    {
+      "path": "docs/judasjs/audio.md",
+      "bytes": 11791,
+      "sha256": "39c188d14ad61ae75be614a2f83582fc18e0c58223816ac1718adb76337d3fcb"
+    },
+    {
+      "path": "docs/judasjs/character.md",
+      "bytes": 7476,
+      "sha256": "89b55d618919266da3453e11cce016ccb417d5cf4a00cbf2b2b207a8c3281061"
+    },
+    {
+      "path": "docs/judasjs/compiled-projects.md",
+      "bytes": 89180,
+      "sha256": "8e2b460e8b0f2c2baf4fb61bd3d3d5cae79eb42321674dcd53bc59a3abcea654"
+    },
+    {
+      "path": "docs/judasjs/cookbook.md",
+      "bytes": 9618,
+      "sha256": "a5105d23ee8a13fb108b47897bdabe6d6a2e0a36f92237e2ae5bbcec53f25fe7"
+    },
+    {
+      "path": "docs/judasjs/deformables.md",
+      "bytes": 10754,
+      "sha256": "c3c7d6f8fd86d43a77fc422f09cc9ae1290964db9f9eafe60e35a4e7fb19d4fe"
+    },
+    {
+      "path": "docs/judasjs/effects-camera.md",
+      "bytes": 20956,
+      "sha256": "e5c2f6d417d91d5d6c853a8cd0e3a570fd01984f323327a29fb7ccd3f1558fe8"
+    },
+    {
+      "path": "docs/judasjs/engine.md",
+      "bytes": 1073,
+      "sha256": "bdc262187a7b64ce21ca7c097d59b50bde7f54587900696cce53e5123ce70c51"
+    },
+    {
+      "path": "docs/judasjs/entities.md",
+      "bytes": 27342,
+      "sha256": "2e1d77750de5153d039c9b5c5ed448a95527e0b54f19cc598aea1667318de97e"
+    },
+    {
+      "path": "docs/judasjs/examples/2d/capsule.png",
+      "bytes": 576,
+      "sha256": "44b833a400db97ef4189310bbf1be7a52e0b4a732a4887d310d8af4d49d62541"
+    },
+    {
+      "path": "docs/judasjs/examples/2d/circle.png",
+      "bytes": 249,
+      "sha256": "20748a2d6364eca43ff0f526c5b47aa02dac6b4e7197665859a512d980156c12"
+    },
+    {
+      "path": "docs/judasjs/examples/2d/explorer.png",
+      "bytes": 204,
+      "sha256": "6562573acbdfb93ef1a16b7932c90a83fa7733e0ad438bce01577da357bf3975"
+    },
+    {
+      "path": "docs/judasjs/examples/animation-motion.js",
+      "bytes": 1421,
+      "sha256": "85c0a378c2bd0b8c4a2869823862c1272dc5084ca9ad15d8823b13256fc5f093"
+    },
+    {
+      "path": "docs/judasjs/examples/animation.js",
+      "bytes": 665,
+      "sha256": "842ff8e38f9b91fcc5da48398e8b37d4bfaa1c1e88444149dc788bcba4fc04ae"
+    },
+    {
+      "path": "docs/judasjs/examples/audio.js",
+      "bytes": 978,
+      "sha256": "177229445fd446b71fabc1a00f505adb73ed5354b8e69507e6321030b846f1ab"
+    },
+    {
+      "path": "docs/judasjs/examples/authoring-runtime.js",
+      "bytes": 2554,
+      "sha256": "f4fae6b5a563343295d253737c6e8f9c9c694a79f6e97108b7f8dac80859ffec"
+    },
+    {
+      "path": "docs/judasjs/examples/character.js",
+      "bytes": 1534,
+      "sha256": "a3b9ef259b93fa17ba76b1a72f29f10af3730c623e7b447df3cb4e12693e8ae9"
+    },
+    {
+      "path": "docs/judasjs/examples/contacts.js",
+      "bytes": 630,
+      "sha256": "b0c7ad4c250c875b8a89e69c8930e9d2e15164b3bba004eb80f1dd36707b3434"
+    },
+    {
+      "path": "docs/judasjs/examples/deformable.js",
+      "bytes": 645,
+      "sha256": "5de995a15d3651b00f93cc1f0b36db08539dc41ec468315865ecffb93e1ab94a"
+    },
+    {
+      "path": "docs/judasjs/examples/developer-integration.js",
+      "bytes": 1654,
+      "sha256": "e9c0cda76144d3d822c568fb98ccc5e61138edefbf5b629e3d952e448d689e5b"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/fonts/DejaVuSans.ttf",
+      "bytes": 759720,
+      "sha256": "b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/fonts/DejaVuSans.ttf.judasmeta",
+      "bytes": 102,
+      "sha256": "2ae0325b6d4f5d38585e3aec70e1bf9fdc6e730ff97a660a9227a42d7d97948e"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/fonts/LICENSE.txt",
+      "bytes": 3859,
+      "sha256": "63d3ba759d12804c5b31a9d5940d855c1820d1f5999e6b0872eb1c7ff045fbc9"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/crate.js",
+      "bytes": 599,
+      "sha256": "c5adb450c6876eb18647de019bb02b80cd958e5fed8d54ca50a3227905d48151"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/crate.js.judasmeta",
+      "bytes": 100,
+      "sha256": "f76633f0090a8ad23102f19c6c8990cadfeb78d2549fd524649ddbb9bf5366dc"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/player.js",
+      "bytes": 8016,
+      "sha256": "6523404b2fca3e5b958da3faf6a79343f752bdffeab34a2b7b8f936653921044"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/player.js.judasmeta",
+      "bytes": 101,
+      "sha256": "6b59e596f07a7862da8d08dd41afdddc1b8e738b0c3c577055c2645659931a75"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/registry.js",
+      "bytes": 252,
+      "sha256": "611e233d246da0f63ea2f88506b1d6f70d723491297ecee7276953717bc2d9bb"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/registry.js.judasmeta",
+      "bytes": 103,
+      "sha256": "79b8fb4a7361859861af3f1a94dc060bd8192e835295cd59785dd2dc98d70e82"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/vehicle.js",
+      "bytes": 1929,
+      "sha256": "b595123d3dcc7a2861ed761f151d8613a665198330515173dacb13f8620d0179"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/scripts/vehicle.js.judasmeta",
+      "bytes": 102,
+      "sha256": "72fd3905e2302cf83624181a31d14e472ac048b2f654029f13e4a4533edd7412"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/ui/lesson.judasui",
+      "bytes": 3395,
+      "sha256": "7b04c2e7f5994e5b668cc355305c83583abd079a675ace8c6ee8387ed49e44fc"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/ui/lesson.judasui.judasmeta",
+      "bytes": 97,
+      "sha256": "7e20560f2629e95be19768be5a51f15b424c077d8c5e5ca8987b3ad4e744c12e"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/worlds/lessons.judasworld",
+      "bytes": 142,
+      "sha256": "2309fc177b9cee941808e2edd982ac8bb94e7dbd1ed0875b305e9a12d062d817"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Assets/worlds/lessons.judasworld.judasmeta",
+      "bytes": 108,
+      "sha256": "7c5db359c713978387d3eb775009e9c1d6b497f4a3512f3e18b7a3a9b16de012"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/LICENSE",
+      "bytes": 1079,
+      "sha256": "0b57ff108ca9cefafc253e848d02e7e6b9ae7c84951961d9712dff6e3aa6533d"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/README.md",
+      "bytes": 2891,
+      "sha256": "03b8211526d7b29c7417b1176d9f07dd6cb6a9c53f395dd2c72dec2e34dbe557"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Scenes/lessons.judas",
+      "bytes": 14957,
+      "sha256": "3e8934af53834da83b13fcd0e2149b884e21665e21ad0dafc06d1dbd6cd81128"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/Scenes/yard.judas",
+      "bytes": 2504,
+      "sha256": "b0c59baad413aadd4786f3dd0e0e938e5abf6d6a35186f71ba976017467e7528"
+    },
+    {
+      "path": "docs/judasjs/examples/developer_workflows/developer_workflows.judasproj",
+      "bytes": 4288,
+      "sha256": "43ec16c2495266e9a315f08901b2b32171ac01fecce5351acee4365d65b043d1"
+    },
+    {
+      "path": "docs/judasjs/examples/first-person-player.js",
+      "bytes": 4284,
+      "sha256": "c57c1bbbb16f20f8452ad2c01a9e67b2b73c16ec8de0e4ca3df6528d0fff1928"
+    },
+    {
+      "path": "docs/judasjs/examples/first-project.js",
+      "bytes": 1154,
+      "sha256": "1beeedfd336e0378baf435d65cfa5c8e4d413f03dd85504908341144a4420c88"
+    },
+    {
+      "path": "docs/judasjs/examples/fracture.js",
+      "bytes": 1364,
+      "sha256": "b41c9e09d86fc80be0844040556ce52087a198e3d222855ffe9a6a4d1a878144"
+    },
+    {
+      "path": "docs/judasjs/examples/graphics-quality.js",
+      "bytes": 1467,
+      "sha256": "8a10d215daf31fe0c8a7fe6b86b7db5e8cac57b5930e45cb6f4ce282e2a73751"
+    },
+    {
+      "path": "docs/judasjs/examples/gravity-selection.js",
+      "bytes": 903,
+      "sha256": "91c449745fb115861c54d26f15621981764d1428d06ef11a6303ea4f5713f368"
+    },
+    {
+      "path": "docs/judasjs/examples/grid-player-2d.js",
+      "bytes": 6147,
+      "sha256": "31a1facb71b5f20b22ccc7043a2527fccab3492411ae37d834ff9b5ccd82af26"
+    },
+    {
+      "path": "docs/judasjs/examples/imported-model.js",
+      "bytes": 954,
+      "sha256": "d17881e90864e829f87e1d08108ac91e16aa7e2717d25ebca99a8186c0babf12"
+    },
+    {
+      "path": "docs/judasjs/examples/impulse-point.js",
+      "bytes": 778,
+      "sha256": "b267518e1e2726782d73d8324d1865091f08a311a58a6a15504d30b36076a993"
+    },
+    {
+      "path": "docs/judasjs/examples/input-motion.js",
+      "bytes": 581,
+      "sha256": "8ad6e9db63f0969226df95015daa88e993e0c8b2060e9252505f2350432493d4"
+    },
+    {
+      "path": "docs/judasjs/examples/joint.js",
+      "bytes": 524,
+      "sha256": "f2c3e99115376ed83c499d3eadd86f5f08bef01a6bd09b0785e7794fbf08bbbd"
+    },
+    {
+      "path": "docs/judasjs/examples/kinematic.js",
+      "bytes": 2312,
+      "sha256": "447a8f6d9a40182e4c20406fa9b42dd82654e23bc5f5ded607e417a41f22ef74"
+    },
+    {
+      "path": "docs/judasjs/examples/lights.js",
+      "bytes": 294,
+      "sha256": "51ec8352355f91c9a6793f372f6e81e89f44f5ff95f882cc13e8e03be154eed6"
+    },
+    {
+      "path": "docs/judasjs/examples/local-multiplayer.js",
+      "bytes": 777,
+      "sha256": "f16533f69e8446afcc579ddcee6fa0183638bf001f268142e2a2b52d74eb0454"
+    },
+    {
+      "path": "docs/judasjs/examples/localization.js",
+      "bytes": 1106,
+      "sha256": "d8ebb5e89ffd181aa7be696e235664c99daeaa1c44856b900db5ac7b45c8d077"
+    },
+    {
+      "path": "docs/judasjs/examples/materials.js",
+      "bytes": 2894,
+      "sha256": "8f1d452b81d9df9fad8dcb0553be1598f8ff317bf9f6195f48a48da43f9af138"
+    },
+    {
+      "path": "docs/judasjs/examples/mechanical-damage.js",
+      "bytes": 1120,
+      "sha256": "4b88103a4154b2e0ad93119047305dede09e42d581efa6a6c13f6ad435709b99"
+    },
+    {
+      "path": "docs/judasjs/examples/melee-2d.js",
+      "bytes": 1594,
+      "sha256": "ca7c8cc426412b9eea8916d25d29e9a45eaa6206f70c5121725a89b81bbafef5"
+    },
+    {
+      "path": "docs/judasjs/examples/minimal.js",
+      "bytes": 529,
+      "sha256": "28ce94e56a153e55b7a91ca6735a72eb543ed40b16a5b4bb0736f31fe73de1a9"
+    },
+    {
+      "path": "docs/judasjs/examples/multi-target-ik.js",
+      "bytes": 2364,
+      "sha256": "bf1ca7ca20517bf10e0700aa40565163ec3c24b22723f33deeaed6114fb34669"
+    },
+    {
+      "path": "docs/judasjs/examples/navigation.js",
+      "bytes": 1360,
+      "sha256": "1516f8c32deacf647a33877017dfce11b9cc9d1c7eac18f52c18ac81429843b2"
+    },
+    {
+      "path": "docs/judasjs/examples/paired-stick.js",
+      "bytes": 1544,
+      "sha256": "b4a08922fefbe9d71cf30ad7e9449eeda3fbe10e39ad6c2543547c8d8f34e27f"
+    },
+    {
+      "path": "docs/judasjs/examples/parallax-2d.js",
+      "bytes": 1530,
+      "sha256": "c8761bdadb2192f30ba8d2554bb84add59db4ea11ec626e8e6a0f6f98f388877"
+    },
+    {
+      "path": "docs/judasjs/examples/particles.js",
+      "bytes": 1164,
+      "sha256": "ea017c55276264d4da563771dce0baa1b744bf079dcb354e86ef49b406ef7b45"
+    },
+    {
+      "path": "docs/judasjs/examples/pause-menu.js",
+      "bytes": 6100,
+      "sha256": "89a6076b52ce5b5eef68ab176b55d9673174d97a5b2a4b7a87516d2299fd5d4f"
+    },
+    {
+      "path": "docs/judasjs/examples/physical-animation.js",
+      "bytes": 1728,
+      "sha256": "989ab1ed2759333fa99fbe91d99f10058db986b92fe72d32dcf0f8adc67027d0"
+    },
+    {
+      "path": "docs/judasjs/examples/physical-balance.js",
+      "bytes": 1349,
+      "sha256": "68fbe01a4d0ceb5d1401acf5520a77067c88a719ad61a5f3d707f0f7ea0d9f3f"
+    },
+    {
+      "path": "docs/judasjs/examples/physical-control.js",
+      "bytes": 887,
+      "sha256": "94b724d84212a9b3fedd05dd94d9e2e2bdb35336bbce194410d329098d4fb56d"
+    },
+    {
+      "path": "docs/judasjs/examples/planar-player.js",
+      "bytes": 3409,
+      "sha256": "72362ff3eda4723e0a202235ffdb4f778c7bad796b3d3d433f91f3a944d91e20"
+    },
+    {
+      "path": "docs/judasjs/examples/portal-camera.js",
+      "bytes": 708,
+      "sha256": "ee079b7d71e9415df43c9583040a380dbb093c65bdfd5fcf7aefc436cf07af14"
+    },
+    {
+      "path": "docs/judasjs/examples/powertrain.js",
+      "bytes": 515,
+      "sha256": "0c7be2d1174e7fc8d2f1d301d53494d95a5b5f8cbe0144d554e5d466e3de5ec4"
+    },
+    {
+      "path": "docs/judasjs/examples/presentation.js",
+      "bytes": 764,
+      "sha256": "553b43fda8274e8ec26d7a2b89b9a5c213951b259ff55b635bd4f9980b0b76b1"
+    },
+    {
+      "path": "docs/judasjs/examples/profiling.js",
+      "bytes": 776,
+      "sha256": "d7b8c13c7c3de265b5ed6aa71944fd9bb789165bc894f5727d4eb417317c7dc9"
+    },
+    {
+      "path": "docs/judasjs/examples/queries.js",
+      "bytes": 913,
+      "sha256": "4c905a1c994ecc9900c7e5fa3b12868a6763034fd685a3302c0a1e03d1c2f7a9"
+    },
+    {
+      "path": "docs/judasjs/examples/ragdoll.js",
+      "bytes": 502,
+      "sha256": "630acb523409965f78c5e3b29cb5a2def2d75f76d0dd49d1f7955bfd8ab2f445"
+    },
+    {
+      "path": "docs/judasjs/examples/rain-wetness.js",
+      "bytes": 3224,
+      "sha256": "9aaa61dff80d709c1567316c093dabcebec5f9e3c592b68ce1d753c4d9610eeb"
+    },
+    {
+      "path": "docs/judasjs/examples/ray-fan.js",
+      "bytes": 3247,
+      "sha256": "ec0699e4cdce11f65e3c4614e2ea4a1ebe2d6e793e33a4e2fad9390b7e94e0dd"
+    },
+    {
+      "path": "docs/judasjs/examples/save-evolution.js",
+      "bytes": 889,
+      "sha256": "ebc77c048ec42757f75e21587736a0583c88139d7ffb352bfcf3541faab339c3"
+    },
+    {
+      "path": "docs/judasjs/examples/saves.js",
+      "bytes": 1445,
+      "sha256": "39dd8e6dade63a947c62adecac8fa0c40e55cdf9cf1a8e9fe779ac6d26cb5741"
+    },
+    {
+      "path": "docs/judasjs/examples/scene-session.js",
+      "bytes": 355,
+      "sha256": "f815541ae10fdcc869e5ab81af11f5b6e2967fae641c710a8abc611e23f5760c"
+    },
+    {
+      "path": "docs/judasjs/examples/signals.js",
+      "bytes": 1198,
+      "sha256": "76eef56106331942e0238f8c574b8ba9406e789ae438e800809ccfb52cad305e"
+    },
+    {
+      "path": "docs/judasjs/examples/spawn.js",
+      "bytes": 612,
+      "sha256": "97a719502e768d2031e17aecf700389067852528d7718c3e23995047454cdbeb"
+    },
+    {
+      "path": "docs/judasjs/examples/sprite-animation.js",
+      "bytes": 873,
+      "sha256": "bbde67b96704f2caf1fcf5d6630f1fed019261e3ec4768cdd6d07c62b56bb2a6"
+    },
+    {
+      "path": "docs/judasjs/examples/sprite-starter.js",
+      "bytes": 1406,
+      "sha256": "5069ba255f98160893efc9a45a6386ae7469b5339e45e28aa57573d032dab987"
+    },
+    {
+      "path": "docs/judasjs/examples/stale-handle.js",
+      "bytes": 850,
+      "sha256": "e3feebd9f464fc7a391d977ee0749de538d40d266a45305e23a96eff452868ac"
+    },
+    {
+      "path": "docs/judasjs/examples/streaming.js",
+      "bytes": 580,
+      "sha256": "36a53e2ec8d5048980bbb7a2350a71f75d91233890acdb8a47fd38cd0ee86b0e"
+    },
+    {
+      "path": "docs/judasjs/examples/surface-effects.js",
+      "bytes": 4033,
+      "sha256": "bc2437909d698f0d864e1159dbc2cb0bdaaaf2c3ade37e196594ed9b3258c7d7"
+    },
+    {
+      "path": "docs/judasjs/examples/surface.js",
+      "bytes": 1187,
+      "sha256": "282b788cbcea2e7883d58962aa7decffc1e5d74983e4759e98a34fce2fada39a"
+    },
+    {
+      "path": "docs/judasjs/examples/terrain.js",
+      "bytes": 676,
+      "sha256": "e50ec8b981583cae8576f7af51f123f01b9b2d6f88bc728841008328f7629f38"
+    },
+    {
+      "path": "docs/judasjs/examples/tyre-effects.js",
+      "bytes": 3773,
+      "sha256": "3db68c789d426941d96b9738bdfc5435321189070ed4803b5711597319c5c1bb"
+    },
+    {
+      "path": "docs/judasjs/examples/ui-controls.js",
+      "bytes": 2171,
+      "sha256": "4cad742bb24d03c34ae18b1afd2c55fae07893f5d240c6027dd9e43d4524fcde"
+    },
+    {
+      "path": "docs/judasjs/examples/ui.js",
+      "bytes": 873,
+      "sha256": "d6c67adc40d0240f5c33d6d4c96ca5c6c4b73a237be003dc64c868c32830c8e7"
+    },
+    {
+      "path": "docs/judasjs/examples/vehicle-driver.js",
+      "bytes": 5748,
+      "sha256": "ea6414c0addb47c9eb47eda39639f0c55c1df5b93038a2f4888fda722a960e44"
+    },
+    {
+      "path": "docs/judasjs/examples/weather.js",
+      "bytes": 758,
+      "sha256": "852d00714dea0b091d5933721809e0e09cec5636cd956df63a410be07b2e1300"
+    },
+    {
+      "path": "docs/judasjs/examples/wheel.js",
+      "bytes": 741,
+      "sha256": "e883291d4185d2e11dbb34f27734da4338f168956bf0f3087723a62affcbfef7"
+    },
+    {
+      "path": "docs/judasjs/examples/world-map-ui.json",
+      "bytes": 705,
+      "sha256": "2bd82237e4f3aa75e2cd751108e6063b198fd0064c1b1baaeed4d95cfabaf258"
+    },
+    {
+      "path": "docs/judasjs/examples/world-map.js",
+      "bytes": 1414,
+      "sha256": "709fdb87cfc5c3bd3ee32d124149cc2249a2ae5d9d948ae2a0fb7f254fa06911"
+    },
+    {
+      "path": "docs/judasjs/fracture.md",
+      "bytes": 7640,
+      "sha256": "c8f00a5a031f3a70962499d94b122acf3f552ca89c2e22f05b4d39363df50f35"
+    },
+    {
+      "path": "docs/judasjs/getting-started.md",
+      "bytes": 10963,
+      "sha256": "a9c76710d0aae1de9d260503c3a91d53872ce7a8852c0b39242659b1a7ee076f"
+    },
+    {
+      "path": "docs/judasjs/input.md",
+      "bytes": 26814,
+      "sha256": "03abba739f8e1617d856f3e3e296fda6f44a6c718521d152a3d2d49ff0957847"
+    },
+    {
+      "path": "docs/judasjs/lifecycle.md",
+      "bytes": 18621,
+      "sha256": "94623343d67ec7bef1dd8b543bbc7812823202ca8463ac9c7e205121b786abde"
+    },
+    {
+      "path": "docs/judasjs/lighting.md",
+      "bytes": 4239,
+      "sha256": "71b8b1da98ceb9cbcd16a0539a9dc79559291fae6257aa412647cdf2140bb9e2"
+    },
+    {
+      "path": "docs/judasjs/local-multiplayer.md",
+      "bytes": 9884,
+      "sha256": "35bf4ee52376fd5daa2057943a0a7990702f39329a85fb22e1db70334472e528"
+    },
+    {
+      "path": "docs/judasjs/localization.md",
+      "bytes": 7348,
+      "sha256": "7c765db6d177b5ee53f99bb8e17bce843bacebceee5cfad396eaf534d24e4661"
+    },
+    {
+      "path": "docs/judasjs/materials.md",
+      "bytes": 10649,
+      "sha256": "a682c9e1d15de8a80d89490c61a3d7b3855a4916c40ff34dfca3212d06150c51"
+    },
+    {
+      "path": "docs/judasjs/mods.md",
+      "bytes": 1887,
+      "sha256": "134ada6cba7990e7fc9adcdeb2dfaaa80df0e64b24ebe542eacdb171085e2802"
+    },
+    {
+      "path": "docs/judasjs/native-export.md",
+      "bytes": 55466,
+      "sha256": "62aae67cfc6f525f0ce47c99b47d59a41057bacb08067f9620bead1ef948f838"
+    },
+    {
+      "path": "docs/judasjs/native-worker-kernel.md",
+      "bytes": 2355,
+      "sha256": "39dc35efe335b90e362e02919ed155cef9969dda9e4e0f9708a78d88adc77c45"
+    },
+    {
+      "path": "docs/judasjs/navigation.md",
+      "bytes": 14749,
+      "sha256": "7f81b421c9411a22110382bd5141dad20661c49e2b0da41b57bd9fbec00fdbe2"
+    },
+    {
+      "path": "docs/judasjs/network.md",
+      "bytes": 15699,
+      "sha256": "e97a3935e894f2724489b402542c732f039aa078136dd7155c0c7ca8abde9103"
+    },
+    {
+      "path": "docs/judasjs/parity-coverage.json",
+      "bytes": 46202,
+      "sha256": "381b72e350c192d35124a745082016a38db9f0e7170db54a20cbdd3401a814c0"
+    },
+    {
+      "path": "docs/judasjs/physics-2d.md",
+      "bytes": 8400,
+      "sha256": "e54b1c5fb772bb1eec53f03568a382dd8c4a5298473af18962aa73da628c9b60"
+    },
+    {
+      "path": "docs/judasjs/physics.md",
+      "bytes": 22584,
+      "sha256": "6805e173ada0ba18ec59590cceab6da6cd84e2eb1261797d5a4cbada81aa65d3"
+    },
+    {
+      "path": "docs/judasjs/planetary-terrain.md",
+      "bytes": 8834,
+      "sha256": "7079578fe5edfb240d3e01ac5491e5c6d810f4fecf03c11400015cf750d5b436"
+    },
+    {
+      "path": "docs/judasjs/powertrains.md",
+      "bytes": 9767,
+      "sha256": "bcc2f967e5e8130e1b89bcaf25e8a9a64238f35a599f63d083b60c286aebcb7c"
+    },
+    {
+      "path": "docs/judasjs/practices.md",
+      "bytes": 3239,
+      "sha256": "6d051149911bc1dad38128b6e69c34de4c178f06dca4486ace257665f9648875"
+    },
+    {
+      "path": "docs/judasjs/profiling.md",
+      "bytes": 2404,
+      "sha256": "1f0746101b12dcf77274db8971b2386071528f6ca59c3a11c3e44589fd4729ce"
+    },
+    {
+      "path": "docs/judasjs/rendering.md",
+      "bytes": 5612,
+      "sha256": "c8621064cde6434749ae95563c91063fe3b6e9981a09bc2dcabe4b89329299b4"
+    },
+    {
+      "path": "docs/judasjs/saves.md",
+      "bytes": 21234,
+      "sha256": "5b4c22965f45a2ab0d85d27bc5225d1ec8030a213ef72e87fcc3f76247873c8b"
+    },
+    {
+      "path": "docs/judasjs/scenes-state.md",
+      "bytes": 7706,
+      "sha256": "73b64d1d349c4fc7b6859d91fc24c50546d81e0cff5e8e0e15d3a69f58ac1e91"
+    },
+    {
+      "path": "docs/judasjs/scripting-diagnostics.md",
+      "bytes": 4190,
+      "sha256": "607573377b98ad29d715e83a0a35d0358a8e0030c1d85c38264dc37d99214d60"
+    },
+    {
+      "path": "docs/judasjs/scripting-v2.md",
+      "bytes": 5116,
+      "sha256": "63e8203c84ec8ea986e720339e969e8b3f7bfd37c2cfcc3f2705f35e4dd4ca7b"
+    },
+    {
+      "path": "docs/judasjs/settings.md",
+      "bytes": 18851,
+      "sha256": "c255aee7e36bcf885e333e3b91e4630c414f2014e5cdbbfc2217b4b3dc8d2086"
+    },
+    {
+      "path": "docs/judasjs/signals.md",
+      "bytes": 6630,
+      "sha256": "23edffe9bcd0ce30f62f6114e9215038d2a468418edb0e50bc56c7e883e1eadd"
+    },
+    {
+      "path": "docs/judasjs/sprite-animation.md",
+      "bytes": 5759,
+      "sha256": "536ba64dcae51582557e1e9388d748d1363aba2de6df70c57d1a0c99ccc1ac23"
+    },
+    {
+      "path": "docs/judasjs/sprites-2d.md",
+      "bytes": 5840,
+      "sha256": "c7147fe7e8d14091d5960a55704d1f3d659f7ea1932c3ed6d51becf20d8f7fbb"
+    },
+    {
+      "path": "docs/judasjs/streaming.md",
+      "bytes": 8315,
+      "sha256": "ad52571839f89c7c997d119031c90304376429c07efa4408f156054e570a767a"
+    },
+    {
+      "path": "docs/judasjs/terrain.md",
+      "bytes": 17111,
+      "sha256": "f64a52fb1e9ff568a6e663042f058e2fc68ef26c11cbab8fcc01fd4b1f8bf8d2"
+    },
+    {
+      "path": "docs/judasjs/tilemaps-2d.md",
+      "bytes": 7245,
+      "sha256": "3cdf19682bd2b8930f1fc44f2097557c4d3402b4b7641f64468fc3d1e4484b05"
+    },
+    {
+      "path": "docs/judasjs/type-contracts.ts",
+      "bytes": 7883,
+      "sha256": "283bca6454c7abcbac3326deef89ccc4ef06aa271841a53c6738e3f055015b57"
+    },
+    {
+      "path": "docs/judasjs/ui.md",
+      "bytes": 9374,
+      "sha256": "1a2455f2e26f824428945a7e2f39ee1ac4e470dfa27294a0aa6c0d2970f83980"
+    },
+    {
+      "path": "docs/judasjs/water.md",
+      "bytes": 8500,
+      "sha256": "101bca1ad10340d1ccd55ea4bd87341fbebb5b47bcb570be418a6e4c811622ce"
+    },
+    {
+      "path": "docs/judasjs/weather.md",
+      "bytes": 14485,
+      "sha256": "64abb042e7194f679a119b20752b6c5142d76f34b97c8e2e101661c85a091b97"
+    },
+    {
+      "path": "docs/judasjs/wheels.md",
+      "bytes": 10679,
+      "sha256": "0b32b66f0bb3b9ee431d203c7bb27461830f012ebaa863747d36333d9153739d"
+    },
+    {
+      "path": "docs/judasmod.example.json",
+      "bytes": 413,
+      "sha256": "eb4a5eaf8dd4be9de229da2c03536b7ae2e81b6871568c60343ef3d3d97849b4"
+    },
+    {
+      "path": "docs/qualification/baseline.json",
+      "bytes": 3245,
+      "sha256": "a7caaba7a3f0ef6f5b0c79c18f46cf337893885a76b51676231a5b15908799c1"
+    },
+    {
+      "path": "docs/qualification/rendering.json",
+      "bytes": 73701,
+      "sha256": "e96d926abbf4fb1029b0013af25070cfb3d512a1afdf49e0426de32987d42f81"
+    },
+    {
+      "path": "docs/qualification/source-boundary.json",
+      "bytes": 2887,
+      "sha256": "5120bd58ebc839a2fc83c7a4bf2de0ddf634b9246f550dec2d8e5a51e3cd53ba"
+    },
+    {
+      "path": "packaging/sdk-inventory.json",
+      "bytes": 2413,
+      "sha256": "5278cb5992c85a5edbf83fab6745e42ab6af83a3b51c9e603bb8cfcb84590cf7"
+    },
+    {
+      "path": "packaging/windows/README.md",
+      "bytes": 1804,
+      "sha256": "34522c94f965354837ba0f540c62b6494fbf1948519ba203b48a8540903dc164"
+    },
+    {
+      "path": "projects/2d_traversal_workshop/README.md",
+      "bytes": 1863,
+      "sha256": "177da19007b6bc9399bb52bab9e45552737f50add91ec6a39fa9c76debc67726"
+    },
+    {
+      "path": "projects/ai_workshop/README.md",
+      "bytes": 6274,
+      "sha256": "15c0c01f24ff21220bdd04345ec615a4e20006063941c26080bf89b0f900dec2"
+    },
+    {
+      "path": "projects/animation_studio/README.md",
+      "bytes": 3174,
+      "sha256": "5c4e82bb70d8e79cb0512b7fbe1b67cc0e010e85f40abe742abec212a9444b01"
+    },
+    {
+      "path": "projects/audio_lab/README.md",
+      "bytes": 2546,
+      "sha256": "ee9e33d9f79e9bc0331c71ca23b235a61f8abdc26c9f06badb85e3ce662b459e"
+    },
+    {
+      "path": "projects/basic_water_lab/README.md",
+      "bytes": 1244,
+      "sha256": "141dae4727bcd1e2cd5d572032d7c390b7747477f8dba9d75394d4015fc1f63d"
+    },
+    {
+      "path": "projects/beacon_grove/README.md",
+      "bytes": 4597,
+      "sha256": "c07a0cbbb7f250a06cf04630d2b0d47b00c145e29b8dd187b0e5992c8961c041"
+    },
+    {
+      "path": "projects/browser_player_lab/README.md",
+      "bytes": 1273,
+      "sha256": "c2c396a3b244a5f740652bae1db397f7e4aaac65afb594700ef398b718b94d41"
+    },
+    {
+      "path": "projects/connected_workshop/README.md",
+      "bytes": 4931,
+      "sha256": "1e44368b4894485eae32d4ecd589c0a278e0ecd5462211d07dd9cb08c9ec8669"
+    },
+    {
+      "path": "projects/construction_crawler/README.md",
+      "bytes": 2158,
+      "sha256": "3352bd869d15fa4472bbf00cd4a5656c1f24e9be7f61283a774b22c1245ee1ee"
+    },
+    {
+      "path": "projects/core_scramble/README.md",
+      "bytes": 3887,
+      "sha256": "1312fdfae29fecf24d48bf081096071e8c00e064023560a6d2949b00e22d3570"
+    },
+    {
+      "path": "projects/crawler_haul_course/README.md",
+      "bytes": 5365,
+      "sha256": "62b6f474785fbff58e82595eab9ab84900f391bead89b7b8fea45166c669563f"
+    },
+    {
+      "path": "projects/developer_lab/README.md",
+      "bytes": 2139,
+      "sha256": "1cc75e61b103fd3b13686dc9cca4ae9fa7b834e1140d959fc5c22311e5555e5d"
+    },
+    {
+      "path": "projects/graffiti_workshop/README.md",
+      "bytes": 5185,
+      "sha256": "cb58dd5642451b3f701d87f3d0e7d950dd489ff8eafa7b9aa061bcba5540b265"
+    },
+    {
+      "path": "projects/hair_fur_lab/README.md",
+      "bytes": 1007,
+      "sha256": "aeeeddecc222874d6ced88a284d8edad1cb5dd4359993f76921121a0a9b2c7af"
+    },
+    {
+      "path": "projects/lucifer_workshop/README.md",
+      "bytes": 480,
+      "sha256": "6f23e5df4630399615de35e619fea7b9296f2a1158428b44d3d101c1c7f71cb4"
+    },
+    {
+      "path": "projects/menu_workshop/README.md",
+      "bytes": 1494,
+      "sha256": "86cfb39738ca61635a97026b4e2c425caeb712022b947e92c55c857ade86f6a7"
+    },
+    {
+      "path": "projects/native_delivery/README.md",
+      "bytes": 26908,
+      "sha256": "3cfd833fb3cda445c068c75fca19a24eed34fbabea4af35a7aad1d3a3c7ce27e"
+    },
+    {
+      "path": "projects/parcel_tug/README.md",
+      "bytes": 3405,
+      "sha256": "7defd44cd2f4d93e21a154522e8405b1adfa2f342a290898afc89b04421c12b6"
+    },
+    {
+      "path": "projects/particle_v2_lab/README.md",
+      "bytes": 6238,
+      "sha256": "323267594625ba8e940a6e21a6deff1a01c6f71116bdb37b979b014f43c5d7e2"
+    },
+    {
+      "path": "projects/physics_stress_lab/README.md",
+      "bytes": 7725,
+      "sha256": "5af4a0f43f9d061c9b698093a3ca077e95c4017569de7cc9f1bbb21264546ee9"
+    },
+    {
+      "path": "projects/portal_trail/MAP_SOURCES.md",
+      "bytes": 859,
+      "sha256": "f2a0818d16a706f3e19bb6420c29567e04403f6005c26bc606378654b3df0de4"
+    },
+    {
+      "path": "projects/portal_trail/README.md",
+      "bytes": 6913,
+      "sha256": "e7a0701a84dc4b02ce48daca5577e7b36c41b8fe19f459ee2152658026c6dd9b"
+    },
+    {
+      "path": "projects/railway_turnout_workshop/README.md",
+      "bytes": 2194,
+      "sha256": "9f15c9629f9db54fca8cb21cb073ff1c27c82ecf3b06aa6c4425ec5a478bf259"
+    },
+    {
+      "path": "projects/railway_turnout_workshop/Shared_Turnout.md",
+      "bytes": 2237,
+      "sha256": "685220ea36fdd89fc75f7eec00adaddd749dc6994894e578ca42b4af84fc0b3d"
+    },
+    {
+      "path": "projects/renderer_v2_lab/README.md",
+      "bytes": 5883,
+      "sha256": "8ebf5f086bd553dbd063e320005a3c139818eb7bae78dd8d62d0f6a7bdbca25f"
+    },
+    {
+      "path": "projects/single_track_ride/README.md",
+      "bytes": 3518,
+      "sha256": "c54cb644928b34ce3db89ca305c569d11dcd39022086b592d17a3c4f74af0b79"
+    },
+    {
+      "path": "projects/sprite_animation_workshop/README.md",
+      "bytes": 899,
+      "sha256": "525a7be888a26a274608f75b0ede707fc5a997b019f6abef64bc4f80eb8b375c"
+    },
+    {
+      "path": "projects/terrain_coast_demo/README.md",
+      "bytes": 2687,
+      "sha256": "338e9c5defb88ab0ef1e9e3f9db93a2afbb0bed8189c4e4abfc8a06819c72172"
+    },
+    {
+      "path": "projects/terrain_river_demo/README.md",
+      "bytes": 4727,
+      "sha256": "f8a2c2ad8f315ca13036a4550f40e7722c286a03d402e979c848e1c6a2443c75"
+    },
+    {
+      "path": "projects/terrain_v2_planet_workshop/README.md",
+      "bytes": 3107,
+      "sha256": "2a98740d787427d8fe6b03028e45dbea4e6d62b12a6e78adcd7fc02c70af22f6"
+    },
+    {
+      "path": "projects/terrain_v2_workshop/README.md",
+      "bytes": 3707,
+      "sha256": "e29379933d1e5a16120855686c938bf4b8e65f5e12de55b2f5d0781bfb2c1674"
+    },
+    {
+      "path": "projects/tilemap_workshop/README.md",
+      "bytes": 733,
+      "sha256": "8d72b7cdbb50d77cf0b471ff4d982eaa623a85257d138c72c5476b3efc34e23d"
+    },
+    {
+      "path": "projects/ui_showcase/README.md",
+      "bytes": 2458,
+      "sha256": "ef6b377abc0c1aa5b975306e16a25c72dc6fc3e7e11c87f5e4fd2e55aeae90e0"
+    },
+    {
+      "path": "projects/vehicle_v2_workshop/README.md",
+      "bytes": 645,
+      "sha256": "45571962a6c9cb8bf4358dcae03e53fabe7c2ca619ab6a37d18e7eb06d45b62c"
+    },
+    {
+      "path": "projects/water_v2_workshop/README.md",
+      "bytes": 3425,
+      "sha256": "81786dfc825d6a2f0f9c1a6db70a02c6b1e06d3c424f831041fed8a8c39ef1ed"
+    },
+    {
+      "path": "projects/willow_town/README.md",
+      "bytes": 10020,
+      "sha256": "5adaa5c92269878491edab0368279902db2ced8fda562b72efaca95b653df232"
+    },
+    {
+      "path": "releases/README.md",
+      "bytes": 1198,
+      "sha256": "fd2984f7248116606ff990d2ee73d14140a3bb9b8384008c2e5af83c0913520f"
+    },
+    {
+      "path": "src/physics/WorldModules.md",
+      "bytes": 7232,
+      "sha256": "3ee274833c3a3b8353672d7b55c69af4274fb5dc403daa220599b365420c1d1e"
+    },
+    {
+      "path": "tests/android/meter/README.md",
+      "bytes": 1441,
+      "sha256": "83ef2d8d15e8df51735558af7354f5d525965bf6abcf1a589c5d40f6b1cc93d5"
+    },
+    {
+      "path": "tests/android_native_smoke/README.md",
+      "bytes": 4564,
+      "sha256": "b3d63f49b48088ffcc83efe516091426c72a2170a1b4d108207f6576f8f9af3e"
+    },
+    {
+      "path": "tests/fixtures/CURRENT_FIXTURES.md",
+      "bytes": 1245,
+      "sha256": "287802f7976cbc1ad5ce3df9449231085468821e4de1eae37335fdf2485c0433"
+    },
+    {
+      "path": "tests/fixtures/ik/ASSET_PROVENANCE.md",
+      "bytes": 1745,
+      "sha256": "6c5b4447c63e66bf2946f41603bc1fd7f051194a99774a1c8decb0bd8db1fc0b"
+    },
+    {
+      "path": "tests/fixtures/m58/README.md",
+      "bytes": 1268,
+      "sha256": "82ea4d931d9dbd92008dd840cbacc8d8f1435c984249025b42929e1ea5a93b81"
+    },
+    {
+      "path": "tests/fixtures/model-runtime/README.md",
+      "bytes": 391,
+      "sha256": "74cec462e4b2a3729bd10292b90e60f027b93753148f9d36752a5c710524c207"
+    },
+    {
+      "path": "tests/gravity_release/README.md",
+      "bytes": 2820,
+      "sha256": "e80eeeacc9478973ee0a5bcce5e0dde38273f89ae3b4a93f1af46e13bc875170"
+    },
+    {
+      "path": "tests/living_world/README.md",
+      "bytes": 37625,
+      "sha256": "7be547f316560608f18f7527de33bcdc7ac09b4ed322bf06610dff759b20eefa"
+    },
+    {
+      "path": "tests/living_world/shop_route/README.md",
+      "bytes": 1692,
+      "sha256": "984460f355bfa3c44efdd6083d59fdfe257cdc376e5f28b61ee6bd42eecd1830"
+    },
+    {
+      "path": "tests/native_wasm/README.md",
+      "bytes": 1605,
+      "sha256": "4be065dd7ad28a0165d19a4fa2b24c287d2ac240b194234055546232e20e85d1"
+    },
+    {
+      "path": "tests/orchard/README.md",
+      "bytes": 3286,
+      "sha256": "b197c1177e30c193ff8ec2c8611a008bbcde90d6a2b6017b55e8a5a2ba446709"
+    },
+    {
+      "path": "tests/recovery_lab/CIVILIAN.md",
+      "bytes": 5797,
+      "sha256": "ebb3ee22586a8592bee3d5f30ce9e2df3038ec1568067fa4ab1cbfb379af7078"
+    },
+    {
+      "path": "tests/recovery_lab/README.md",
+      "bytes": 9689,
+      "sha256": "933cc6a80518591973402299ceeab1f9725434c6b76bef5ee71f073a9d09216a"
+    },
+    {
+      "path": "tests/water_review/README.md",
+      "bytes": 5839,
+      "sha256": "1a645a5114fa5969ebdcf1736c77fa91a15b5d5d8572dcb21c11b40f2c689064"
+    },
+    {
+      "path": "tests/world02/README.md",
+      "bytes": 10200,
+      "sha256": "d353851dd5c3ec03acdfe7de14dbfd9c37c082c44617631f49ab3a6daebf2ade"
+    },
+    {
+      "path": "third_party/STB_DXT_PROVENANCE.md",
+      "bytes": 360,
+      "sha256": "76e98dc2c9fe279ae37b3a8b76b4cae61f474c359368d2719193347195ae20f6"
+    },
+    {
+      "path": "third_party/STB_IMAGE_PROVENANCE.md",
+      "bytes": 662,
+      "sha256": "8b4ee1312b843dd3f74876b764d6e95b83ec09587018f91cbe8a6a5c63fb0c8e"
+    },
+    {
+      "path": "third_party/android/README.md",
+      "bytes": 1108,
+      "sha256": "eaba4483548988f0241278d46f2de33fb507be22471b6d2d365fc417d3f974fc"
+    },
+    {
+      "path": "third_party/cgltf/README.md",
+      "bytes": 518,
+      "sha256": "7efc24a0f6dd0fedfeeaa9fe7180c645fee97770a22105605f695f90ce85fd19"
+    },
+    {
+      "path": "third_party/glad/README.md",
+      "bytes": 2132,
+      "sha256": "11061b3570bdb1486e8d2e4e0a96831220a94c503495bdb2965d1175278470e4"
+    },
+    {
+      "path": "third_party/imgui/README.md",
+      "bytes": 1268,
+      "sha256": "bfbe36ba32209310843a187c8cdb57870fa4f8882f3ee285876f495195328791"
+    },
+    {
+      "path": "third_party/meshoptimizer/LICENSE.md",
+      "bytes": 1079,
+      "sha256": "e4a26033e3551fb2722888949fbb41e77aee628e8e8f04dcffeee301aa7e5634"
+    },
+    {
+      "path": "third_party/meshoptimizer/PROVENANCE.md",
+      "bytes": 468,
+      "sha256": "416bffc79433d3d9911f567047907005ce03fa73304b023d2497bb0e26424e32"
+    },
+    {
+      "path": "third_party/mikktspace/PROVENANCE.md",
+      "bytes": 274,
+      "sha256": "1e37abcd0389e823c9142de5f568a6c46348a0ca3b3557848af7834ab25ee7c7"
+    },
+    {
+      "path": "third_party/quickhull/PROVENANCE.md",
+      "bytes": 317,
+      "sha256": "241075a8c5e048080d98b9ea23e0cb86ae345baca69d2b081c025a3ed759c63c"
+    },
+    {
+      "path": "third_party/recastnavigation/PROVENANCE.md",
+      "bytes": 655,
+      "sha256": "3a8270d515ce8860214d5b83614656089e91a81150929c1a532e2420800fb593"
+    },
+    {
+      "path": "third_party/text/PROVENANCE.md",
+      "bytes": 4332,
+      "sha256": "e32371ea782e590c042866aa55509cbd28ca57328b88af5b04982ebd154b650b"
+    },
+    {
+      "path": "third_party/verblib/PROVENANCE.md",
+      "bytes": 529,
+      "sha256": "fc77c93523479c7357821668af2f28d60350ed2b369285f47095568ca3ac6e16"
+    },
+    {
+      "path": "third_party/windows/README.md",
+      "bytes": 1303,
+      "sha256": "9a30836908bfffd1892b66f3d8ad1e0f97fa7f419563618fb32956039da1b077"
+    },
+    {
+      "path": "tools/benchmarks/playable_combined/README.md",
+      "bytes": 1914,
+      "sha256": "15ff3f88d055a149dcec9b3b516d3a25974f4cffbd97ad1d22bb41a416e9a5fa"
+    },
+    {
+      "path": "tools/benchmarks/stress/README.md",
+      "bytes": 12195,
+      "sha256": "bc865b03381ab41913a1c6f9d781635d69a775889dc290ca29b4328d7ca3d0c3"
+    },
+    {
+      "path": "tools/demos/beacon_grove/README.md",
+      "bytes": 4597,
+      "sha256": "c07a0cbbb7f250a06cf04630d2b0d47b00c145e29b8dd187b0e5992c8961c041"
+    },
+    {
+      "path": "tools/validation/parking/README.md",
+      "bytes": 3158,
+      "sha256": "42e4792acfe915b375102d6734f4be55a5d8407503dc638cfcb2315cc7f49fc7"
+    },
+    {
+      "path": "tools/validation/workshop_drop/README.md",
+      "bytes": 4530,
+      "sha256": "0ffce8710313c90cae67176b85e2eeec1d745eb2d7c17bd3d2f36f0d57e58059"
+    },
+    {
+      "path": "tools/verification/current-docs.json",
+      "bytes": 7148,
+      "sha256": "4b5949dfbda3529b34e0bf01e7be4c1b0ba4a9056ac8f24e71f7a7d009c3cbda"
+    }
+  ]
+}
