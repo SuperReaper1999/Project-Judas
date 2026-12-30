@@ -74,8 +74,7 @@ Existing individual JudasJS vector methods retain `{x,y,z}` / `{x,y,z,w}`.
 
 Exact settings, caps, units, refusal/lifetime rules and executed examples are
 documented in [the animation/ragdoll reference](judasjs/animation-ragdolls.md).
-The lab consumes these public APIs, character-motor motor motion, named-authoring named authoring/import,
-UI UI, save-slot saves and export packaging.
+The lab combines those controls with character motion, named imports, runtime UI, full-world saves and export.
 
 ## Deliberate limits
 
@@ -89,8 +88,7 @@ UI UI, save-slot saves and export packaging.
   regions respond to gravity, contacts, inertia and capped relative torques;
   their bodies can lag or saturate instead of matching animation exactly.
 - There is no balance, foot-placement policy, contact selection, automatic
-  standing/recovery, or fixed-root full-body drive. Those meanings remain outside
-  this milestone. The lab chooses targets and explicit return placement in JS.
+  standing/recovery, or fixed-root full-body drive. The lab chooses targets and explicit return placement in JS.
 - A live articulation cannot silently stream out as ordinary animation.
   Durable configuration/authority survives supported save restoration, while
   sampled target status and drive-motion history start fresh.

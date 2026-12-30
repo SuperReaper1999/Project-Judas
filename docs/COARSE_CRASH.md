@@ -33,8 +33,7 @@ change yield/hardening, not mass, geometry, solver quality or the travel capacit
 at their intact interface. With the opt-in filter, intact local edge/vertex neighbours
 and fixed support pairs are suppressed too: overlapping welded shapes must not fight
 one another's constraints. Distant self-collision remains active. Separate components
-and released supports regain collision. The failed full-car runs and isolated controls
-that established this requirement are retained in the evidence.
+and released supports regain collision.
 
 ## Representation and ownership
 
@@ -44,7 +43,7 @@ fracture, bending, wheel and powertrain content keeps its defaults.
 
 A car has four front crush sections and one supported hollow cabin/rear floor:240 kg
 of partitioned front material plus a336 kg cabin/core. Roof and pillars have actual collision.
-Four independent wheel wheels act on ordinary bodies. Front wheels resolve stable
+Four independent wheels act on ordinary bodies. Front wheels resolve stable
 partition-part keys through the existing owner, not cached native body slots.
 powertrain power sources, couplings and brakes act through the actual wheel DOFs.
 
@@ -105,11 +104,9 @@ scene-name or object-name physics branches.
 
 ## Persistence, streaming and lifetime
 
-Finite partition assets use `JudasDeformable5`. Full saves use deformables participant
-6, preserving material history, ordinary body motion, joint warm history, wheels and
-powertrains. Existing default asset/save versions retain their routes.
+Finite material partitions use `JudasDeformable5` and connected hulls use `JudasDeformable7`. Full saves require version 7 of the `deformables` participant. The complete snapshot includes material history, body motion, joint warm history, wheels and powertrains.
 
-Retained material families use `Judas.DeformableState.4`. Their bounded bundle owns
+Retained material families use `Judas.DeformableState.5`. Their bounded bundle owns
 its generated bodies and remaps their logical identities during staged restoration.
 Private restored bodies stay disabled until their region publishes. Their owner
 retires their constraints/bodies on destruction, reload or suspension. Streaming

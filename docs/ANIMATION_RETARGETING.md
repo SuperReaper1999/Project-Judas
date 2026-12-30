@@ -141,6 +141,4 @@ promises.
 Cancellation is checked while sampling. Reported working memory is an estimate,
 not complete allocator accounting. Runtime has no retarget evaluation or source
 skeleton demand; ordinary joint-palette uploads still occur for animation skinning.
-The existing Windows import/cache staging path can exceed the ordinary Win32
-path limit in deeply nested project/test directories. retargeting's native cook proof
-uses a short test root; it does not claim general long-path support.
+Use a short project root for independent Windows source builds. Import and cache staging can exceed ordinary Win32 path limits.

@@ -71,17 +71,9 @@ not-instantiated, waiting-for-start/restore, callbacks-started, disabled and fau
 
 The lesson's vehicle visual has a parent and no Body. Its script never copies a
 presented pose into that child. The camera reads the vehicle's presented pose.
-Lunar Island's former mistake produced `P_presented * inverse(P_current) * P_presented`
-when a presented child-world write was converted through the current parent and
-then inherited the presented parent again. This is double interpolation, not an
-insufficient physics rate. We do not emit a speculative runtime warning for every
-presentation transform write: legitimate detached visual animation uses those too.
+Writing a presented world pose into a child under a simulated parent can apply interpolation twice. The conversion uses the current parent, then rendering applies the presented parent again. Animate a detached visual directly or set the child's local offset and let its parent supply motion.
 
-The small lesson camera intentionally omits collision-boom handling and uses flat
-uniform gravity. For a fuller public-API example, source checkouts also contain
-Lunar Island's `camera.js` and the wheel/powertrain labs. Those larger games are not
-required SDK dependencies. No generic camera framework or extra physics system is
-introduced by the lesson.
+The lesson camera assumes uniform gravity and does not detect obstacles along the camera boom.
 
 ## 4. Why won't my save load?
 

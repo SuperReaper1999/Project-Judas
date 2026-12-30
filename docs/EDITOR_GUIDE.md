@@ -428,11 +428,10 @@ requires [presentation fence support](VULKAN_INTEGRATION.md#detached-editor-wind
 Drag a panel out of the editor to detach it, or back to a docking target to
 reattach it. Native Wayland retains docking and floating inside the main window.
 On a Wayland desktop, `SDL_VIDEODRIVER=x11 ./judas_editor` requests the XWayland
-route when X11 is available. See the [detachment evidence](VULKAN_PARITY.md#editor-detachment-evidence)
-for the scope of detached Scene/Game qualification.
+route when X11 is available. See [detaching Scene and Game](VULKAN_PARITY.md#editor-detachment-evidence).
 Scene/Game render targets currently use one pixel per logical UI unit, including
 on HiDPI displays; native backing-pixel rendering at higher display scales is not
-implemented. See the [qualification receipt](DEVELOPMENT_READINESS.md).
+implemented.
 
 Layouts and colours are personal preferences, outside projects/exports. See
 [appearance and saved layouts](#personal-appearance-and-saved-layouts) for storage,
@@ -734,7 +733,6 @@ layouts for different tasks, including panel visibility, dock splits/tabs and
 floating-window placement. Themes,
 custom colours and UI scale apply to the common editing controls.
 
-
 ## Inspect runtime ownership, readiness and saves
 
 During Play use **Window → Debug → Runtime Inspector**, or a
@@ -811,11 +809,7 @@ draw callback borrows `EditorContext`; it must not retain it or create a runtime
 Use `BeginEditorPanel` for dock-aware windows, and pair every ImGui Begin with
 End even when its content is collapsed.
 
-The Console is the focused extension proof: its registration lives in its own
-module and is called from the core catalogue. Qualification must demonstrate
-that enabling it changes only the panel/catalogue wiring while the application
-frame remains byte-identical, and that the registered callback actually draws.
-Source locations alone are not that proof.
+For a registration example, follow `EditorConsolePanel.cpp` into `EditorCorePanels.cpp`. Check that opening the panel actually invokes its draw callback.
 
 Build registration and persistent preference visibility are still explicit.
 Adding a panel is not a dynamic plug-in loader or automatic schema generator;

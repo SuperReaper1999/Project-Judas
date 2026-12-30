@@ -64,7 +64,7 @@ rules; `number()` uses **the published display locale**.
 
 Locale state is project/runtime-session owned. Scene load/reload preserves it;
 Stop/project replacement creates fresh defaults. It is not persistent user settings,
-a legacy save delta or fingerprint input. Explicit [save-slot slots](saves.md) preserve
+a legacy save delta or fingerprint input. Explicit [full-world save slots](saves.md) preserve
 the selected locale alongside session state; this is not automatic user-preference
 storage. Authored catalogs/font bytes/configuration are
 content fingerprint inputs. Resource replacement publishes a complete validated

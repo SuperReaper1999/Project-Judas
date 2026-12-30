@@ -131,12 +131,11 @@ not general deformable-mesh CCD. Native rigid capsules support dynamic and
 kinematic motion. Soft samples can contact a rotated capsule at its prescribed
 pose. Query-only capsules remain separate. Character
 blocking by arbitrary soft sheets, soft-material buoyancy and per-render-polygon
-particle collisions are not implied by this milestone. Actual MK2 structural
+particle collisions are unsupported. Actual MK2 structural
 section geometry remains available to existing world integrations.
 
 See [the numerical/ownership contract](DEFORMABLES.md) and
 [current qualification boundary](DEVELOPMENT_READINESS.md).
-
 
 ## Connected vehicle hulls
 

@@ -133,7 +133,6 @@ Grid Water counters distinguish geometry preparation, physical transport,
 pressure, air accounting, coupling and visual reconstruction. They are separate
 from Basic Water and do not imply per-subsystem frame allowances.
 
-
 Audio backend callbacks are deliberately not instrumented: the collector has
 registration/clock machinery not certified for that real-time callback.
 The legacy specialized diagnostics remain in a labelled collapsible section.
@@ -173,8 +172,7 @@ and contact-island discovery, so these categories **overlap**. Do not sum them.
 This avoids emitting one scope event per contact/search predicate. The aggregate
 geometry-call counter counts nested calls; it is work, not unique body pairs.
 
-The live-slowdown follow-up adds these bounded observations (its impact
-observation publication timer belonged to the removed MK1 pipeline):
+Use these bounded observations to investigate a live slowdown.
 
 - `Physics initial geometry worker lanes`: configured/used batch contexts,
   including the caller; zero when no joined batch was selected.
@@ -196,7 +194,7 @@ the caller, with 256–16,384 eligible primitive pairs; fallback is serial. Thes
 measurements do not imply parallel event scheduling or contact/constraint solving.
 
 These diagnostics do not change solver iterations, physical thresholds, wake
-semantics or scheduling. The [physics-scaling scaling report](PHYSICS_SCALING.md) explains
+semantics or scheduling. The [physics scaling guide](PHYSICS_SCALING.md) explains
 the separate owner-thread allocation probe used by its benchmark; ordinary profiler
 capture is not a general-purpose heap-allocation tracer.
 

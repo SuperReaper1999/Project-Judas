@@ -67,8 +67,7 @@ transparent surfaces, refraction and coloured transparent shadows are unsupporte
 
 `clearOverrides()` removes the runtime patch at this target, including runtime
 material assignment, and returns true. Authored assignment/factors/maps reappear,
-with any remaining runtime patches at other targets still applied. This runtime-rendering reset
-supersedes material's narrower parameter-only reset that kept runtime assignment.
+with any remaining runtime patches at other targets still applied. To keep the runtime assignment, reapply it after resetting.
 Runtime calls never rewrite material files, model imports or scene/prefab sources.
 
 ### Readback and asynchronous textures
@@ -135,7 +134,7 @@ synchronous loading.
 `world.resetAppearance()` restores the root scene's authored settings and returns
 true. Additive region defaults do not take ownership of the root sun/environment.
 Whole-scene replacement/reload and Play/Stop reconstruct authored defaults. Modern
-[save-slot save slots](saves.md) preserve supported live appearance, material selections
+[full-world slots](saves.md) preserve supported live appearance, material selections
 and visibility; [region retention](streaming.md) preserves per-entity instance state.
 GPU handles/loading caches are rebuilt rather than serialized.
 
@@ -152,7 +151,6 @@ luminance-Reinhard and sRGB conversion before their display tint/opacity. The
 shared source remains scene-linear for material consumers; legacy/display targets
 are not converted again. Feedback protection and target ownership remain in force.
 Visibility governs supported submissions in every view. UI/debug display colours
-remain independent of world exposure. Point/spot counts and controls retain their
-existing bounded authoring surface; runtime-rendering adds no new light classes or counts.
+remain independent of world exposure. Material overrides cannot change the number or type of lights.
 
 Physical contact materials remain independent [resources](physics.md#gravity-physical-materials-and-runtime-joint-configuration).

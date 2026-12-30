@@ -7,7 +7,7 @@ Start with [the rotating box](../FIRST_PROJECT.md). Open the example source befo
 Import/register a script, attach an enabled slot and author its required properties,
 assets, actions and components. These are scripts, not standalone games. Clip/joint/
 entity names are fixture content, not engine conventions. Relative modules also
-need registered identities. Never infer that a retired lab project is bundled.
+need registered identities. Check the SDK inventory for bundled examples.
 
 All shipped examples have source/type/signature checks. The focused
 `judas_cookbook_tests` executes minimal lifecycle, profiling, queries, off-centre
@@ -76,8 +76,7 @@ Use the matching [typed API](../judas.d.ts) for exact options and the subsystem
 reference for coordinate, phase, ownership, error and save rules. Read the example's
 properties/comments before attaching it. Imported-model examples need a cooked
 model with the explicitly requested clips; native IK fixture mappings require
-source assets with matching keys. Supply your own compatible content rather than
-expecting private original models or retired lab directories.
+source assets with matching keys. Supply compatible models and clips.
 
 For the fully editable SDK example, open
 [Developer Workflows](examples/developer_workflows/README.md). Use

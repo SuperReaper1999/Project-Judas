@@ -79,9 +79,7 @@ accepted at a time per project session; conflicting requests/scene replacement
 throw a useful busy error. Request records and cached lists do not survive process
 restart; slot files do. A caller's entity may disappear while its write completes.
 
-New slot diagnostics record the actual engine build ID rather than a milestone
-label. An older envelope without that optional diagnostic reads as `unknown`;
-no historical build is guessed. This field is provenance, not migration policy
+Slot diagnostics include the engine build ID. Missing IDs read as `unknown`. This field identifies provenance and does not define migration policy
 or a compatibility promise. Unsupported native participants still reject with
 their entity/component named, including unsupported global thermal state even
 when an actor is marked ephemeral. Failed native capture preserves the caller's
@@ -169,16 +167,11 @@ namespace unless an explicit `save-identity` is authored. Copies of an identity
 intentionally represent the same game. Editor Play uses `EditorSlots`. Runtime
 packages do not need write access to their installed content.
 
-## Deformable/fracture participation/fracture
+## Deformable and fracture state
 
-A scene containing deformables adds a required version-1 `deformables` participant;
-fracture fracture scenes require version 2 of that participant, including irreversible
-topology/material removal and owned rigid-joint state. Scenes without deformables
-omit this participant. It preserves authoritative nodes/velocities, plastic rest state, runtime materials/attachments, enabled/sleep
-state. Missing or failed required simulations reject save capture. Runtime handles,
-contact candidates and presentation buffers rebuild on restore. Retained independent
-region deformables use streaming participant version 2. See [Deformable](deformables.md)
-for supported contact, scale and attachment semantics.
+A world with deformable owners requires the `deformables` participant at version 7. The loader rejects a missing or differently versioned block. It restores node positions and velocities, material reference and plastic state, attachments, enabled and sleep state, and committed fracture topology and owned rigid-joint state where applicable. Required failed instances block capture. Reacquire runtime handles. Contact candidates and presentation buffers rebuild.
+
+An independently retained region uses `Judas.DeformableState.5` inside its streaming data. This is distinct from the cooked asset header. See [deformable authoring](deformables.md).
 
 ## Other modern state and legacy boundaries
 
@@ -222,8 +215,7 @@ reapply authored initial velocity over a captured command. The legacy pose-delta
 
 ## Joint continuation and legacy compatibility
 
-Joint-bearing modern slots pair articulation participant version 5 (version 4
-introduced continuation) with contact participant version 2. They retain actual latched angular-drive commands,
+A world with ordinary joint owners writes articulation version 5. Ragdoll joints alone select version 4. Both pair with contact layout 2, or 4 if warm history is present. The owner-table wrapper uses contact version 5 and embeds the layout. They retain actual latched angular-drive commands,
 the selected finite-pass joint impulse history, and a separate completed contact
 observation with its real epoch/timestep. Safe native handles reconstruct from
 existing identities; no contact impulse is replayed and no enter callback is
@@ -241,11 +233,9 @@ distinct from an unpublished one.
 
 Slots include committed [Terrain](terrain.md) instance fields/settings. Pending edits
 defer capture; cold restore reconstructs actual collision and navigation. Retained
-regional terrain and supported primitive construction use streaming archive v9.
-Ordinary joints now preserve exact native physical settings (articulation v5) before
-strict warm-history validation; moving-owner frame round trips are not used as a
-substitute for those settings. Earlier save formats retain their existing contracts.
+regional terrain and supported primitive construction require streaming archive version 9 or higher. The coordinator picks one enclosing version for the entire composition. Retained deformables require at least 2, animation 3, kinematic state 4, wheels 5, powertrains 6, displaced origins 7, weather 8 and particle impacts 10. This does not relax any nested format check.
 
+Ordinary joints preserve native physical settings before strict warm-history validation. Moving-owner frame round trips cannot replace those settings.
 
 ## Save evolution
 

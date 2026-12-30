@@ -72,9 +72,7 @@ chart; origin services preserve absolute double positions separately.
 
 ## Supported envelope and limits
 
-The fast-body pass sweeps ledger segments with the shared CCD search. Successful
-responses continue without the former four-distinct-arrival body freeze. Search
-work is bounded at 256 response iterations per native interval. This is an
+The fast-body pass sweeps ledger segments with the shared CCD search. Responses can continue across multiple arrivals. Search work is bounded at 256 response iterations per native interval. This is an
 interval guard, not a 256-event bound across all four intervals of a public Step.
 Same-instant iterations count against the global bound without exhausting distinct
 future-arrival slots. A certified static-planar sphere fallback can retain tangential

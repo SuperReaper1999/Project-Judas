@@ -86,7 +86,4 @@ Scene format 3 gains optional `render-camera` / `camera.*` fields and
 enabled. The optional `camera.shadows` field records an authored opt-out; world
 snapshots store the current runtime setting. Invalid settings and
 missing/conflicting camera references fail rather than silently selecting an asset.
-Camera settings and stable material references enter canonical fingerprint
-**schema 3**. Under the existing strict FTFT1 policy, schema-2 saves are rejected;
-there is no silent migration, deletion or reinterpretation. Authored scenes remain
-separate from runtime images, cadence counters and world deltas.
+Camera settings and stable material references contribute to save compatibility. Rebuild derived images after loading. Check the [save policy](PERSISTENCE.md) before changing references.

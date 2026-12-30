@@ -49,13 +49,7 @@ avoids two redundant outer cross products; normal mass, Coulomb limits and
 iteration policy remain unchanged. Floating association can change trajectories.
 
 `RigidBody::InverseInertiaWorld` publishes symmetric authored tensors with exactly
-matching mirrored entries. Independent float rounding previously made the world
-tensor slightly asymmetric; completing a four-point normal matrix from its upper
-triangle could then create a false negative eigenvalue. Contacts, joints, direct
-impulses and impact energy observations now share the corrected tensor. The native
-quaternion-to-rotation mapping and normal solver tolerances remain unchanged.
-Malformed or already asymmetric authored local tensors retain the original path;
-the correction does not invent positive inertia for locked or invalid axes.
+matching mirrored entries. Completing a four-point normal matrix from its upper triangle assumes this symmetry. Contacts, joints, impulses and impact energy observations use the same tensor. Asymmetric local input follows the general path. Do not assume locked or invalid axes acquire positive inertia.
 
 ## Ordering and interfaces
 
@@ -65,9 +59,7 @@ Methods in the modules operate on that coordinator's private state; scratch data
 must not become another source of physical truth.
 
 `WorldMk2Solver.cpp` solves every step, `StepCoupled` intervals and
-`VelocityCoupling` participants included. (MK1's time-of-impact event pipeline
-was retired; docs/MK2_PHYSICS_ARCHITECTURE.md records the replacement.) A
-coupling keeps its per-step
+`VelocityCoupling` participants included. See [MK2](../../docs/MK2_PHYSICS_ARCHITECTURE.md). A coupling has this per-step
 contract: `begin(dt)` once after row preparation, exactly `iterations`
 `solve(dt, round)` calls spread across the substeps' velocity rounds, and
 `finish(dt)` once after the last pose advance. Every awake dynamic body is then
@@ -94,13 +86,7 @@ headless fixtures that compile the world directly. Configuration rejects a
 fixture that selects only part of that list. Add a cohesive module there rather
 than copying its path across individual targets.
 
-The extraction is checked independently of functional corrections using exact
-method-body/state tokens, unchanged public headers, identical test objects linked
-against old/new engine archives, physical trajectory digests and matched timing
-workloads. See `docs/evidence/prealpha-pass4/refactor/` for the actual receipts.
-Those comparisons establish preservation for the measured contracts; they do
-not certify previously failing CCD cases or every possible physical trajectory.
-
+When changing the solver, compare ordered contacts, trajectory digests and the same public input stream across both builds. Include coupled and uncoupled worlds.
 The scoped `.clang-format` expands dense code for readability. Do not shorten
 formatting to meet a line count or move unrelated code into a replacement giant
 file. Keep functional changes separable from extraction and formatting evidence.

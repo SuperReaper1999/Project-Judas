@@ -286,7 +286,7 @@ native dispatch function; `globalThis.console` aliases the public logging object
 ## Modern save restoration
 
 The constructor context includes `restored`; restored construction has
-`initialState:null`. Loaded script state is installed before `restore(dt)`, which replaces `start(dt)` for modern slots. Reacquire handles and UI in restore; do not replay new-game side effects. [Save contract](saves.md). Legacy delta restoration retains its historical lifecycle.
+`initialState:null`. Loaded script state is installed before `restore(dt)`, which replaces `start(dt)` for modern slots. Reacquire handles and UI in restore; do not replay new-game side effects. [Save contract](saves.md).
 
 <a id="owned-signals-m73-candidate"></a>
 

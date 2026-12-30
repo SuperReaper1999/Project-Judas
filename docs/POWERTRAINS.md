@@ -36,7 +36,7 @@ An assembly owns bounded arrays of named **shafts**, **sources**, **links** and
 **brakes**. It may belong to any ordinary entity. Shafts can be:
 
 - **Internal:** explicit finite scalar inertia, optional rigid bearing or wheel-carrier reference.
-- **Wheel:** the existing wheel wheel spin degree of freedom and chassis reaction.
+- **Wheel:** the wheel spin degree of freedom and chassis reaction.
 - **Body:** angular motion of an ordinary rigid body about an authored axis,
   optionally measured relative to another rigid bearing or wheel carrier.
 

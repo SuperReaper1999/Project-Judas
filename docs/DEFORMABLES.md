@@ -51,7 +51,7 @@ is handled separately from material constraints.
 | Cloth self-contact | Swept vertex/face side test + discrete edge/edge proximity; one-ring exclusions |
 | Cloth/solid and deformable/deformable | Same accelerated boundary contacts; bilateral layer/mask filtering |
 | Terrain | Not an deformable contact primitive |
-| CharacterMotor blocking, collision-event events | Unchanged; no deformable contact/event expansion |
+| CharacterMotor blocking, collision events | Unchanged; no deformable contact/event expansion |
 | shape-query casts | Continue querying rigid geometry |
 | Deformable ray picking | Current triangles; checked generation/triangle/barycentric location |
 
@@ -124,14 +124,12 @@ No raw node arrays/pointers are exposed to JS.
 
 ## Persistence and residency
 
-save-slot adds a required conditional version-1 `deformables` participant. Scenes without
-deformables keep their previous participant set. Saves include positions/velocities,
+Worlds with deformable owners require the version-7 `deformables` participant. Other worlds omit it. Saves include positions/velocities,
 plastic matrices, runtime materials/attachments, release/enabled/sleep state; handles,
 GPU buffers and candidate caches are rebuilt. Missing/failed required instances
 reject capture. Asset bytes remain covered by existing content compatibility.
 
-region captures independent state once before sliced teardown, using streaming
-participant version 2 only when retained deformable state exists. Fresh owner IDs
+Region teardown captures independent state once before sliced removal. Retained blobs require `Judas.DeformableState.5` inside streaming archive version 2 or higher. Fresh owner IDs
 remap internal and qualified attachment references. Live cross-region attachments
 pin their target region, including runtime-changed bindings; released pins do not.
 Animation/ragdoll regions retain their existing explicit residency limitations.

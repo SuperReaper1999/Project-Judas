@@ -283,10 +283,7 @@ receiving array can reject the write before conversion. A conversion can
 itself freeze or resize the array. The final definition checks the new
 length and flags.
 
-One proxy case has different completion results. If a `defineProperty`
-trap forwards a value-only descriptor to a writable array length, the
-former QuickJS version can throw `TypeError` **after** changing the array.
-Native returns true for this successful write, following the
+When a proxy `defineProperty` trap forwards a value-only descriptor to writable array length, a successful write returns true under the
 [ECMAScript proxy definition rules](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-proxy-object-internal-methods-and-internal-slots-defineownproperty-p-desc).
 An omitted `writable` flag preserves the existing setting. Explicitly
 reporting a locked length while leaving it writable still fails. Avoid
@@ -295,8 +292,7 @@ in `tests/compiled_language/reference_order.js`.
 
 Native `Object.prototype.propertyIsEnumerable` converts the key before
 validating the receiver, as [ECMAScript specifies](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.prototype.propertyisenumerable).
-The former QuickJS rejects a nullish receiver before calling key
-conversion. The `enumerableKeyBeforeReceiver` case checks both results.
+The `enumerableKeyBeforeReceiver` fixture covers side effects during conversion.
 
 Functions can capture `arguments` and `new.target` through arrows. Function
 constructors, bound calls, class expressions, computed fields, static blocks
@@ -312,9 +308,7 @@ Native `bind` captures the target's internal prototype before reading its
 `length` and `name`, as required by
 [ECMAScript](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-function.prototype.bind).
 A proxy's `getPrototypeOf` trap therefore runs first and can stop the
-operation. The former QuickJS instead uses the ordinary Function
-prototype; `boundTargetPrototype` pins both results. This does not change
-whether the function accepts `new` or give the bound function its own
+operation. See `boundTargetPrototype`. Binding does not change whether the function accepts `new` or give the bound function its own
 `prototype` property. A generator's own `prototype` property still controls
 new iterators; existing iterators retain the previous object.
 
@@ -360,7 +354,6 @@ Once the iterator is exhausted, later insertions do not restart it.
 The collection constructors respect inherited initializers. Maps support
 `getOrInsert` and `getOrInsertComputed`. Set operations such as `union` and
 `intersection` accept set-like operands with `size`, `has` and `keys`.
-For grouping, the compiled player follows the former QuickJS behavior.
 If the callback passed to `Map.groupBy` or `Object.groupBy` throws, neither
 calls the underlying iterator's `return`. This differs from ECMAScript.
 Keep required cleanup in the caller's `finally` block.
@@ -470,7 +463,7 @@ abbreviations. In legacy numeric dates, two-digit years 00–49 select
 or 127 UTF-16 code units. Store a timestamp or an ISO string with an
 explicit zone to avoid ambiguous local dates.
 
-As in the legacy player, calendar field setters can return `NaN` after
+Calendar field setters can return `NaN` after
 a nonfinite argument without replacing the receiver's time. Check the
 return value. Use simulation time for deterministic gameplay.
 
@@ -518,8 +511,7 @@ select their slice, subarray, map and filter result constructors with
 elements per typed view.
 
 A `SharedArrayBuffer` has fixed storage in Judas. Setting `maxByteLength`
-above its initial length raises a `TypeError`, just as it does in the
-legacy QuickJS host without a worker allocator. Use a resizable
+above its initial length raises a `TypeError`. Use a resizable
 `ArrayBuffer` for tracking views that need to grow. `Atomics` operations
 accept integer typed arrays and perform input conversions before committing
 a change. Each world has a single synchronous script agent. Buffers stay

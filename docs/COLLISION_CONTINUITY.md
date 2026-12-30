@@ -2,33 +2,13 @@
 
 Reproduce from the same saved state with a fixed tick. Record first contact, subsequent motion and any safety hold. A changed trajectory can invalidate predicted future hits. Check the event order as well as the final pose.
 
-## What changes
+## When a support can continue
 
-The existing chronological CCD event loop remains authoritative. New separated
-pairs still use the existing first-touch search and actual-contact impact solver.
-The fixed cadence, materials, gravity integration, contact manifolds, ten velocity
-iterations, restitution/energy policy, sleeping rules and sampling budgets remain.
-No distance-based freezing, reduced contact fidelity or scene-specific path exists.
-
-contact-continuity changes **persistent-contact continuation**, not the definition of geometric
-contact. Numerical trajectories can change; this is not a bit-identical simulation
-optimization. In particular, retaining an already-established support is allowed
-only by the bounded geometric rule below. A strictly zero-overlap simulator is not
-claimed: Judas already has a 5 mm position-solver allowance and approximate CCD
-fallbacks. Their limitations must not be confused with exact predicate truth.
+MK2 searches for first contact in time order. It can keep an established support after an impact if a conservative bound covers the rest of the interval. Continuation permits bounded overlap within the position solver’s 5 mm allowance. It cannot establish a new contact.
 
 ### Eligibility and compatibility
 
-The new continuation policy applies only to **free, inelastic native-primitive
-contact events**. Hard-jointed islands, external physics couplers, elastic flights
-and events containing cooked/compound/displaced geometry retain the original
-contact-cache invalidation and CCD event policy. Geometry bounds alone do not
-certify a mechanism’s reaction history. An unrestricted prototype regressed the
-unchanged balance corrective-step controller; isolated controls showed both new
-identity retention and support certification could alter that coupled response.
-The restricted implementation restores the baseline output without changing the
-controller, fixtures, iterations or acceptance thresholds. Exact arithmetic and
-derived-work optimizations remain applicable to those systems.
+Continuation is restricted to free, inelastic native primitive events. Use ordinary CCD for hard-jointed islands, external coupling, elastic flight and cooked, compound or displaced geometry. A separating bound cannot establish the reaction history of a mechanism.
 
 ### Contact identity is distinct from an impulse guess
 
@@ -45,17 +25,11 @@ features disappear. Destruction, filtering/material changes and slot generations
 retain their existing lifetime rules. Completed load/contact observations remain
 separate and continue to contain actual solved rows, not certificates.
 
-This is not new save state. The existing limitation around missing warm-contact
-continuation for arbitrary unjointed piles remains; a cold save is not promised to
-reproduce an uninterrupted pile bit for bit. Articulated IK/physical-animation/balance contracts are
-validated independently.
+A support certificate is temporary. For a pile, compare the first resumed contacts and impulses against a control. A saved pose alone does not guarantee a bit-identical continuation.
 
 ### A support survives a changed trajectory only with a proof
 
-Previously, changing a body's velocity discarded other support-pair exemptions
-unless those pairs happened to be touching at that event. Small positive gaps then
-re-entered first-touch CCD repeatedly. contact-continuity tries to certify the complete remaining
-motion before discarding an already-established support.
+After a velocity change, re-evaluate incident supports against the changed motion. A support can continue only when its geometric bound holds throughout the remaining interval.
 
 For centred native boxes and spheres, choose a current geometric normal `n` and
 outward interval bounds over the actual anchored trajectories. Certify
@@ -76,7 +50,7 @@ rotation/discontinuities, uncertain arithmetic and unsuccessful proofs retain th
 original CCD invalidation/search path. Other objects and newly encountered pairs
 always retain ordinary CCD.
 
-The rotation enclosure follows physics-scaling's represented quaternion arithmetic, factored
+The rotation enclosure uses the solver’s represented quaternion arithmetic, factored
 into a shared helper. If an interval is too wide, at most three subdivisions
 (eight terminal intervals) tighten it. Each accepted interval encloses **all**
 represented times; this is not collision sampling. Exhaustion means ordinary CCD,
@@ -99,23 +73,9 @@ This accounts for staggered segment anchors and float quantization; assuming an
 exact-real affine path alone is demonstrably insufficient. At coordinates too
 coarse for the proof, it fails closed. No world-up direction is used.
 
-### Derived work and arithmetic
+### Invalidation
 
-- Stable cache publication runs only after TOI identities change its order,
-  including cleanup on failure. Already ordered event-free steps avoid a sort
-  and its temporary allocation.
-- An unchanged trajectory's earlier conservative sweep bound may cover a later
-  subinterval. Velocity/generation changes invalidate it; geometry remains the
-  authority.
-- Impact-island traversal visits a step-local joint adjacency list in original
-  joint encounter order instead of scanning every unrelated joint per body. It
-  allocates/builds only when an actual event needs it; free flight and fully quiet
-  worlds avoid this new adjacency scratch allocation.
-- Interval scalar multiplication/division avoids duplicated endpoint operations.
-  The normal binary64 exponent test uses exact exponent bits instead of two
-  library `ilogb` calls; subnormals retain the original calculation. Outward
-  endpoints, expression order and exact fallback remain. Reference tests compare
-  endpoint bits over ordinary and extreme IEEE inputs.
+A conservative bound for an unchanged trajectory also covers its remaining subinterval. Invalidate it when velocity or trajectory generation changes. Preserve the encounter order of coupled joints. Publish solved contacts separately from temporary certificates.
 
 ## Profiling
 

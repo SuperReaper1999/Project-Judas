@@ -27,7 +27,7 @@ Body participants remain Full fidelity while active. Disabling a participating c
 
 Prefab source IDs remap through the normal stable instance mapping. Joint settings use generic serialized-property overrides. Runtime `SpawnPrefab` creates ordinary bodies and joints after the complete hierarchy exists.
 
-Canonical fingerprint schema remains **5**: a tagged `Judas.RigidJoints.1` extension includes all joint settings and references only for scenes containing joints. Existing no-joint fingerprints remain unchanged. Created runtime joint definitions use ordinary world-state entity serialization; references are preflighted before mutation. Under the original joint legacy-save contract, runtime motor configuration and warm impulses were transient. Modern save-slot slots preserve runtime enabled/limits/motor/spring settings and references; numerical solver caches are rebuilt. See [current save contracts](PERSISTENCE.md).
+Fingerprint schema **5** includes `Judas.RigidJoints.1` settings and references only in scenes with joints. Created joints use world-state entity serialization. The loader checks references before mutation. Full-world slots preserve enabled state, limits, motor and spring settings and references. The solver rebuilds numerical caches. See [save contracts](PERSISTENCE.md).
 
 ## JavaScript
 

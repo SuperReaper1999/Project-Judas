@@ -4,15 +4,12 @@ Choose the smallest query that answers the gameplay question. Set layers, sensor
 
 ## Supported query families
 
-batch-query adds `physics.raycastMany`, `sphereCastMany` and `capsuleCastMany`: at most
-256 requests, one shared normal filter and ordered scalar-style hit/null results.
-See [current batch contracts](judasjs/physics.md). Existing geometry is unchanged.
+Use `physics.raycastMany`, `sphereCastMany` or `capsuleCastMany` for up to 256 requests with one shared filter. Results preserve request order and use null for misses. See [batch queries](judasjs/physics.md).
 
-collision-authoring extends these existing queries to actual cooked hulls, static triangle surfaces
-and oriented compound children. It adds `physics.closestPoint` and read-only
+Queries can hit cooked hulls, static triangle surfaces and oriented compound children. Inspect `physics.closestPoint` and read-only
 `Entity.collider` metadata. See [current geometry contracts](COLLISION_AUTHORING.md) and
 [JudasJS physics](judasjs/physics.md) for surface/containment, sidedness, feature keys
-and bounded convergence. The shape-query sections below retain their milestone context.
+and bounded convergence.
 
 ## API
 
@@ -80,14 +77,9 @@ meshes without colliders are not physics targets. CharacterMotor registers
 massless capsule geometry for queries and contact events; it never participates
 as a responding rigid body.
 
-## Editable terrain products
+## Query lifetime
 
-
-Current public JavaScript signatures, examples and lifetime rules: [JudasJS reference](JUDASJS.md). This document retains milestone architecture and evidence context.
-
-Judas answers geometric questions; project JavaScript gives the answers meaning.
-These are **read-only queries of resolved colliders**, separate from collision-event events,
-player locomotion sweeps and the impact solver.
+Read-only queries observe resolved colliders. They are separate from collision events,
 
 ## Terrain and deliberate limits
 

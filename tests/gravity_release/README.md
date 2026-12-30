@@ -41,11 +41,7 @@ retaining warm contacts while clearing touch events. It also checks ordinary
 wet and dry floors, a contact-free interval, and rejects changed, missing,
 duplicate and truncated terrain identities.
 
-In the original release the first sampled marker error was 0.022 mm and
-grew to 10.43 cm. A newly loaded sleeping marker had lost its four support
-rows. Keeping the warm rows alone restored the measured trajectory. Touch
-history separately preserves Stay events. See the [contact participant](../../docs/PERSISTENCE.md).
-A save written before that history was recorded still loads with cold contacts.
+Use [contact persistence](../../docs/PERSISTENCE.md) to check two independent properties. Warm support rows affect the sleeping marker's trajectory. Touch history determines whether the next event is Stay. Slots without this history load with cold contacts and the marker can drift even when water quantity matches.
 
 The copied Water Brush recipe describes the original flat river bed.
 Reapplying **Edit selected** can replace the derived slope. This is a

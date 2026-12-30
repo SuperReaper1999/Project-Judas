@@ -50,14 +50,11 @@ judas_mod inspect /new/my-mod.judasmod
 
 Use the project filename actually printed by `new`. Its `mod.json` is an author
 draft: change the name, licence, notices and declarations before packaging.
-The [minimal manifest](judasmod.example.json) has no historical lab dependencies.
+Start with the [minimal manifest](judasmod.example.json).
 The packer fills and verifies owned asset/file inventories. Base kit resources
 are read-only; copy an explicitly published source before editing it.
 
-Kits use `Judas-ModKit-1`. Previous milestone-labelled kits are intentionally
-retired. The kit copies only declared base resources and matching offline docs;
-it never copies the private game wholesale. Terrain V2 authoring uses the normal
-native terrain pipeline; retired terrain fork/cook commands no longer exist.
+Use `Judas-ModKit-1` kits. A kit contains only declared base resources and matching offline docs. Author Terrain V2 through the native terrain pipeline.
 A game can allow ordinary native `.judasterrain` additions by including
 `"terrain"` in its contract's `additions`. In a kit-bound mod project, track
 the native file in Assets and use its assigned ID in a landscape's
@@ -141,8 +138,7 @@ the [native Linux prerequisites](judasjs/compiled-projects.md). The exported
 game and base scripts stay unchanged. At launch the player checks the
 selection again, loads only prepared modules for the matching build and
 content, and checks their identities and imports. It needs no compiler or
-SDK at play time. Existing binaries from before this feature need a new
-export once. No QuickJS fallback is provided.
+SDK at play time. Export the prepared modules for the target player. There is no interpreter fallback.
 
 The private receipt binds the image digest and cache identity to the
 matching compiler inputs, flags and toolchain identity. Older receipts

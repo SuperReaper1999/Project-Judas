@@ -14,7 +14,8 @@
     ],
     "docs/2D_TRAVERSAL.md": [
       "docs/judasjs/examples/grid-player-2d.js",
-      "src/scripting/modules/PhysicsQueries.cpp"
+      "src/scripting/modules/PhysicsQueries.cpp",
+      "src/PlanarGeometry.cpp"
     ],
     "docs/ADAPTIVE_RELIEF.md": [
       "src/render/ReliefPatches.inl",
@@ -129,7 +130,8 @@
     ],
     "docs/COARSE_CRASH.md": [
       "src/Fracture.cpp",
-      "src/WorldDeformables.cpp"
+      "src/WorldDeformables.cpp",
+      "src/DeformableAsset.cpp"
     ],
     "docs/COLLISION_AUTHORING.md": [
       "src/physics/WorldBodies.cpp",
@@ -146,7 +148,8 @@
     ],
     "docs/DEFORMABLES.md": [
       "src/Deformable.cpp",
-      "src/WorldDeformables.cpp"
+      "src/WorldDeformables.cpp",
+      "src/WorldPersistence.cpp"
     ],
     "docs/DEFORMABLES_V2_AUTHORING.md": [
       "src/DeformableAsset.cpp",
@@ -228,7 +231,8 @@
     "docs/FRACTURE.md": [
       "src/Fracture.cpp",
       "src/WorldFracture.cpp",
-      "docs/judasjs/examples/fracture.js"
+      "docs/judasjs/examples/fracture.js",
+      "src/WorldPersistence.cpp"
     ],
     "docs/GAME_AI.md": [
       "src/ScriptUtilityAI.cpp",
@@ -302,7 +306,8 @@
     "docs/MECHANICAL_DAMAGE.md": [
       "src/physics/WorldJoints.cpp",
       "src/WorldWheels.cpp",
-      "docs/judasjs/examples/mechanical-damage.js"
+      "docs/judasjs/examples/mechanical-damage.js",
+      "src/WorldDeformables.cpp"
     ],
     "docs/MESH_RELIEF.md": [
       "src/render/ReliefPatches.inl",
@@ -325,7 +330,8 @@
       "src/GltfLoader.cpp",
       "src/FbxImport.cpp",
       "src/ObjImport.cpp",
-      "src/RigNormalization.cpp"
+      "src/RigNormalization.cpp",
+      "src/WorldStreaming.cpp"
     ],
     "docs/MULTI_TARGET_IK.md": [
       "src/FullBodyIK.cpp",
@@ -355,7 +361,8 @@
     "docs/PARTICLES_V2.md": [
       "src/VisualParticles.cpp",
       "src/render/GpuParticlePass.cpp",
-      "src/render/ParticlePass.cpp"
+      "src/render/ParticlePass.cpp",
+      "src/scripting/modules/Particles.cpp"
     ],
     "docs/PERSISTENCE.md": [
       "src/WorldPersistence.cpp",
@@ -539,7 +546,8 @@
     ],
     "docs/VULKAN_PARITY.md": [
       "src/render/GraphicsCapabilities.cpp",
-      "src/vulkan/VkDraw.cpp"
+      "src/vulkan/VkDraw.cpp",
+      "src/render/NativeMeshPass.inl"
     ],
     "docs/WATER_V2_PRESENTATION.md": [
       "src/render/WaterPass.cpp",
@@ -605,7 +613,8 @@
     ],
     "docs/judasjs/deformables.md": [
       "src/scripting/modules/Mechanics.cpp",
-      "docs/judasjs/examples/deformable.js"
+      "docs/judasjs/examples/deformable.js",
+      "src/WorldDeformables.cpp"
     ],
     "docs/judasjs/effects-camera.md": [
       "src/scripting/modules/Particles.cpp",
@@ -706,11 +715,13 @@
       "src/WorldPersistence.cpp",
       "docs/judasjs/examples/saves.js",
       "docs/judasjs/examples/save-evolution.js",
-      "src/SaveService.cpp"
+      "src/SaveService.cpp",
+      "src/WorldStreaming.cpp"
     ],
     "docs/judasjs/scenes-state.md": [
       "src/WorldPersistence.cpp",
-      "docs/judasjs/examples/scene-session.js"
+      "docs/judasjs/examples/scene-session.js",
+      "src/ScriptSystem.cpp"
     ],
     "docs/judasjs/scripting-diagnostics.md": [
       "src/scripting/modules/Runtime.cpp",
@@ -1203,5 +1214,848 @@
     "Joints": "src/scripting/modules/Joints.cpp::RegisterJointsBindings",
     "Runtime": "src/scripting/modules/Runtime.cpp::RegisterRuntimeBindings",
     "AI": "src/scripting/modules/AI.cpp::RegisterAIBindings"
+  },
+  "reviewScope": {
+    "basis": "Source and fixture review against sourceRevision. Each entry names a contract or usage check. Corresponding paths are in guides. The disposition refers to the handbook correction after c307a8371.",
+    "checks": "Historical narrative, usage, stated limits, local links and plain paths including generated examples. API header is generated separately.",
+    "limits": "Representative static checks, not execution of each workflow or confirmation of every sentence. Generated and user-supplied paths require the described setup. Device behavior, subjective quality and performance require separate testing. The local hinge response is a review candidate."
+  },
+  "semanticReview": {
+    "README.md": {
+      "check": "Starter creation, Play session and game export are separate entry points.",
+      "guide": "retained"
+    },
+    "docs/2D_QUICKSTART.md": {
+      "check": "Select a sprite and paint tiles via the World panel.",
+      "guide": "retained"
+    },
+    "docs/2D_TRAVERSAL.md": {
+      "check": "One-way edges block on their authored left side.",
+      "guide": "revised"
+    },
+    "docs/ADAPTIVE_RELIEF.md": {
+      "check": "Patch edges require matching incidence for continuous relief.",
+      "guide": "retained"
+    },
+    "docs/ADVANCED_FLUIDS_V2.md": {
+      "check": "Liquid motion and diffusion use bounded grid state.",
+      "guide": "retained"
+    },
+    "docs/ANDROID.md": {
+      "check": "Configure the Android SDK and orientation before packaging.",
+      "guide": "revised"
+    },
+    "docs/ANIMATION.md": {
+      "check": "Mix skeletal contributors before reading the pose.",
+      "guide": "retained"
+    },
+    "docs/ANIMATION_RETARGETING.md": {
+      "check": "A retarget map includes model alignment.",
+      "guide": "revised"
+    },
+    "docs/ANIMATION_WORKFLOW.md": {
+      "check": "Timeline markers belong to clips.",
+      "guide": "retained"
+    },
+    "docs/ARCHITECTURE.md": {
+      "check": "Step authoritative world state before presenting it.",
+      "guide": "retained"
+    },
+    "docs/ASSEMBLY_TRAVEL.md": {
+      "check": "Shift local coordinates during travel, retaining global destinations.",
+      "guide": "revised"
+    },
+    "docs/ASSET_PIPELINE.md": {
+      "check": "Cooked mesh LOD indices do not replace base collision geometry.",
+      "guide": "retained"
+    },
+    "docs/AUDIO_AUTHORING.md": {
+      "check": "Check host audio enablement before diagnosing inaudible emitters.",
+      "guide": "revised"
+    },
+    "docs/AUDIO_STREAMING.md": {
+      "check": "Content identity still covers streamed audio bytes.",
+      "guide": "revised"
+    },
+    "docs/BALANCE.md": {
+      "check": "Motor handoff and planted orientation are separate controls.",
+      "guide": "retained"
+    },
+    "docs/BATCHED_QUERIES.md": {
+      "check": "A batch returns observations in request order.",
+      "guide": "retained"
+    },
+    "docs/BENDING.md": {
+      "check": "Retained constitutive state requires Judas.DeformableState.5.",
+      "guide": "revised"
+    },
+    "docs/BROWSER_SUPPORT.md": {
+      "check": "Browser connectors require an explicit isolated host.",
+      "guide": "revised"
+    },
+    "docs/BUILD_RELEASES.md": {
+      "check": "Check build identity before staging tools.",
+      "guide": "retained"
+    },
+    "docs/CAMERA_TARGETS.md": {
+      "check": "A target renders another view of a scene.",
+      "guide": "revised"
+    },
+    "docs/CARNAGE_PERFORMANCE.md": {
+      "check": "Compare wall intervals with the same simulation workload.",
+      "guide": "retained"
+    },
+    "docs/CHALLENGER_CRUMPLING_CHECKPOINT.md": {
+      "check": "Specialised hull deformation requires the build option.",
+      "guide": "retained"
+    },
+    "docs/CHARACTER_MOTOR.md": {
+      "check": "Ground support carries a normal and surface velocity.",
+      "guide": "revised"
+    },
+    "docs/CI.md": {
+      "check": "Release-only checks have a separate trigger.",
+      "guide": "retained"
+    },
+    "docs/CLASSIFICATION.md": {
+      "check": "Query filters apply when collecting AABB candidates.",
+      "guide": "retained"
+    },
+    "docs/COARSE_CRASH.md": {
+      "check": "Finite partitions and connected hulls have distinct asset headers.",
+      "guide": "revised"
+    },
+    "docs/COLLISION_AUTHORING.md": {
+      "check": "Cook collision independently of display meshes.",
+      "guide": "revised"
+    },
+    "docs/COLLISION_CONTINUITY.md": {
+      "check": "A continuation certificate covers only its proven interval.",
+      "guide": "revised"
+    },
+    "docs/COLLISION_EVENTS.md": {
+      "check": "Exit events can outlive another actor.",
+      "guide": "retained"
+    },
+    "docs/DEFORMABLES.md": {
+      "check": "World restoration requires deformables participant 7 when owners exist.",
+      "guide": "revised"
+    },
+    "docs/DEFORMABLES_V2_AUTHORING.md": {
+      "check": "Author structural exterior data in the deformable asset.",
+      "guide": "revised"
+    },
+    "docs/DEVELOPER_WORKFLOWS.md": {
+      "check": "Visual readiness is separate from gameplay activation.",
+      "guide": "revised"
+    },
+    "docs/DIFFUSE_PROBE.md": {
+      "check": "Probe samples approximate diffuse illumination.",
+      "guide": "revised"
+    },
+    "docs/DISTANT_GROUPS_23.md": {
+      "check": "Grouping changes eligible submissions only.",
+      "guide": "retained"
+    },
+    "docs/DISTRIBUTION.md": {
+      "check": "Check host compatibility before replacing an installation.",
+      "guide": "retained"
+    },
+    "docs/DOCUMENTATION_MAINTENANCE.md": {
+      "check": "Validate both tracked links and generated release metadata.",
+      "guide": "revised"
+    },
+    "docs/EDITOR_GUIDE.md": {
+      "check": "Register an editor panel through its draw context.",
+      "guide": "revised"
+    },
+    "docs/EDITOR_PLUGINS.md": {
+      "check": "Plugin paths can be supplied explicitly at launch.",
+      "guide": "retained"
+    },
+    "docs/EDITOR_RENATUS.md": {
+      "check": "Draft tools operate on editor state before commit.",
+      "guide": "retained"
+    },
+    "docs/EXPORTS.md": {
+      "check": "Exported content includes runtime requirements.",
+      "guide": "revised"
+    },
+    "docs/FEATURES.md": {
+      "check": "Release metadata distinguishes opt-in features.",
+      "guide": "retained"
+    },
+    "docs/FIRST_PROJECT.md": {
+      "check": "SDK first game can be created and exported outside a checkout.",
+      "guide": "retained"
+    },
+    "docs/FRACTURE.md": {
+      "check": "Fracture uses the same deformables participant as other soft bodies.",
+      "guide": "revised"
+    },
+    "docs/GAME_AI.md": {
+      "check": "Utility decisions use game-supplied inputs.",
+      "guide": "retained"
+    },
+    "docs/GAME_PATCHING.md": {
+      "check": "Check the expected digest before applying a game delta.",
+      "guide": "retained"
+    },
+    "docs/GAME_WATER_PREVIEW.md": {
+      "check": "Inspect simulation suspension before reading fluid timings.",
+      "guide": "retained"
+    },
+    "docs/GRAVITY_SELECTION.md": {
+      "check": "Gravity selection controls the sampled field.",
+      "guide": "revised"
+    },
+    "docs/HAIR_AND_FUR.md": {
+      "check": "Groom guides control visual strands.",
+      "guide": "retained"
+    },
+    "docs/INPUT.md": {
+      "check": "Fixed-step input samples are distinct from presentation.",
+      "guide": "retained"
+    },
+    "docs/JOINTS.md": {
+      "check": "Ball resistance opposes rotation but sets no stop. Travel-aware hinge response is local only.",
+      "guide": "revised"
+    },
+    "docs/JUDASJS.md": {
+      "check": "Check the inventory against runtime exports separately.",
+      "guide": "retained"
+    },
+    "docs/KINEMATIC_BODIES.md": {
+      "check": "Queue kinematic motion at fixed-step boundaries.",
+      "guide": "revised"
+    },
+    "docs/LINUX_BASELINE_BUILD.md": {
+      "check": "The packaged Linux baseline targets amd64.",
+      "guide": "retained"
+    },
+    "docs/LOCALIZATION.md": {
+      "check": "Message formatting uses the active localization session.",
+      "guide": "revised"
+    },
+    "docs/LOCAL_MULTIPLAYER.md": {
+      "check": "Device routing and local player slots are separate.",
+      "guide": "revised"
+    },
+    "docs/LUCIFER_V2.md": {
+      "check": "Cache reuse does not remove receiver shading.",
+      "guide": "revised"
+    },
+    "docs/MATERIALS.md": {
+      "check": "Metallic and specular parameters affect shading.",
+      "guide": "revised"
+    },
+    "docs/MECHANICAL_DAMAGE.md": {
+      "check": "Finite strengths use the same retained state header as unlimited attachments.",
+      "guide": "revised"
+    },
+    "docs/MESH_RELIEF.md": {
+      "check": "Geometry displacement requires a compatible render path.",
+      "guide": "retained"
+    },
+    "docs/MK2_PHYSICS_ARCHITECTURE.md": {
+      "check": "Velocity coupling participates in solver substeps.",
+      "guide": "revised"
+    },
+    "docs/MODDING.md": {
+      "check": "Mods declare compatible game identities.",
+      "guide": "revised"
+    },
+    "docs/MODEL_IMPORT.md": {
+      "check": "Retained animation requires at least streaming archive 3.",
+      "guide": "revised"
+    },
+    "docs/MULTI_TARGET_IK.md": {
+      "check": "Configure IK before submitting targets.",
+      "guide": "revised"
+    },
+    "docs/NAMED_AUTHORING.md": {
+      "check": "Validate named references before publication.",
+      "guide": "retained"
+    },
+    "docs/NAVIGATION.md": {
+      "check": "Changing obstacles can require navigation rebuilding.",
+      "guide": "retained"
+    },
+    "docs/NETWORKING.md": {
+      "check": "Transport reachability does not imply authenticated identity.",
+      "guide": "retained"
+    },
+    "docs/OPAQUE_RENDERING_23.md": {
+      "check": "Opaque draw grouping depends on bindings.",
+      "guide": "retained"
+    },
+    "docs/PARTICLES_V2.md": {
+      "check": "Burst counts must be integers from 0 through 100000.",
+      "guide": "revised"
+    },
+    "docs/PERSISTENCE.md": {
+      "check": "Editor progress slots and ordinary progress slots use distinct roots.",
+      "guide": "retained"
+    },
+    "docs/PHYSICAL_CONSTRAINT_BATCH.md": {
+      "check": "Constraint participants submit bounded work.",
+      "guide": "retained"
+    },
+    "docs/PHYSICS_EVENT_DEBUGGER.md": {
+      "check": "Impact and deformable events have different observation boundaries.",
+      "guide": "revised"
+    },
+    "docs/PHYSICS_QUERIES.md": {
+      "check": "A cast returns geometric information independent of gameplay.",
+      "guide": "revised"
+    },
+    "docs/PHYSICS_RUNNER.md": {
+      "check": "Select a supported experiment in the runner.",
+      "guide": "retained"
+    },
+    "docs/PHYSICS_SCALING.md": {
+      "check": "Sleeping bodies affect the active collision workload.",
+      "guide": "retained"
+    },
+    "docs/PHYSICS_V2.md": {
+      "check": "Chronological collision processing retains ordering constraints.",
+      "guide": "retained"
+    },
+    "docs/PLANETARY_TERRAIN.md": {
+      "check": "Planetary sampling uses origin-aware coordinates.",
+      "guide": "retained"
+    },
+    "docs/POWERTRAINS.md": {
+      "check": "Torque limits are part of drivetrain configuration.",
+      "guide": "revised"
+    },
+    "docs/PREFABS.md": {
+      "check": "Hierarchy destruction includes prefab descendants.",
+      "guide": "retained"
+    },
+    "docs/PROFILER.md": {
+      "check": "Use hitch capture separately from regular frame timing.",
+      "guide": "revised"
+    },
+    "docs/PROJECT_SETTINGS_AND_WATER.md": {
+      "check": "Water state is sampled independently of the displayed surface.",
+      "guide": "retained"
+    },
+    "docs/RAGDOLLS.md": {
+      "check": "Effort and pose weights control different parts of a drive.",
+      "guide": "retained"
+    },
+    "docs/README.md": {
+      "check": "Workshop projects have distinct entry points.",
+      "guide": "retained"
+    },
+    "docs/RECT_AREA_LIGHT.md": {
+      "check": "Rectangle lights require an oriented width axis.",
+      "guide": "retained"
+    },
+    "docs/RENDERER_V2.md": {
+      "check": "Shader preparation and submission use separate owners.",
+      "guide": "retained"
+    },
+    "docs/ROAD_SPLINES.md": {
+      "check": "Junction profiles determine both deck and collision geometry.",
+      "guide": "retained"
+    },
+    "docs/RUNTIME_RENDERING.md": {
+      "check": "Runtime material edits affect presentation.",
+      "guide": "revised"
+    },
+    "docs/RUNTIME_UI.md": {
+      "check": "Restore UI state explicitly after reconstruction.",
+      "guide": "retained"
+    },
+    "docs/SAVE_EVOLUTION.md": {
+      "check": "Migration requires supported identities and slot mappings.",
+      "guide": "retained"
+    },
+    "docs/SCALABILITY.md": {
+      "check": "Use tagged queries for filtered script enumeration.",
+      "guide": "revised"
+    },
+    "docs/SCENE_TRANSITIONS.md": {
+      "check": "A scene switch reconstructs the destination.",
+      "guide": "revised"
+    },
+    "docs/SCRIPT_DEBUGGING.md": {
+      "check": "Script inspection observes a specific runtime instance.",
+      "guide": "retained"
+    },
+    "docs/SDK_AUTHORING.md": {
+      "check": "Navigation bake inputs include region bounds and body filters.",
+      "guide": "retained"
+    },
+    "docs/SIGNALS.md": {
+      "check": "Signals carry serializable payloads.",
+      "guide": "revised"
+    },
+    "docs/STARTUP_LOADING.md": {
+      "check": "Startup preparation is distinct from the movie.",
+      "guide": "retained"
+    },
+    "docs/STRUCTURES.md": {
+      "check": "Structural breakage depends on the authored fracture source.",
+      "guide": "revised"
+    },
+    "docs/TERRAIN_V2.md": {
+      "check": "Terrain layers refer to surface definitions.",
+      "guide": "retained"
+    },
+    "docs/TERRAIN_V2_RESIDENCY.md": {
+      "check": "Paged sources partition material and geometry work.",
+      "guide": "retained"
+    },
+    "docs/TEST_HARNESS.md": {
+      "check": "Use explicit assertions for input and pause state.",
+      "guide": "revised"
+    },
+    "docs/UI_TRANSFERS_AND_PREVIEWS.md": {
+      "check": "Drag cancellation is distinct from drop acceptance.",
+      "guide": "revised"
+    },
+    "docs/V2_CONSUMER_GUIDE.md": {
+      "check": "Verify tool identity before switching projects.",
+      "guide": "revised"
+    },
+    "docs/VEHICLES_V2.md": {
+      "check": "Wheel lateral response depends on surface contact.",
+      "guide": "revised"
+    },
+    "docs/VISIBLE_OBJECTS_23.md": {
+      "check": "Caster visibility is evaluated per shadow view.",
+      "guide": "retained"
+    },
+    "docs/VULKAN_INTEGRATION.md": {
+      "check": "Trace the actual swapchain extent after resize.",
+      "guide": "revised"
+    },
+    "docs/VULKAN_PARITY.md": {
+      "check": "Vulkan normally uses the bridge. Native mesh pass requires explicit opt-in.",
+      "guide": "revised"
+    },
+    "docs/WATER_V2_PRESENTATION.md": {
+      "check": "Water shaders present the simulated grid separately.",
+      "guide": "revised"
+    },
+    "docs/WEATHER.md": {
+      "check": "Lightning and thunder have separate presentation times.",
+      "guide": "revised"
+    },
+    "docs/WHOLE_ENGINE_PERFORMANCE.md": {
+      "check": "Use equal observation depth for performance comparisons.",
+      "guide": "retained"
+    },
+    "docs/WINDOWS.md": {
+      "check": "Windows packaging tools do not establish distribution support.",
+      "guide": "revised"
+    },
+    "docs/WINDOWS_CROSS_BUILD.md": {
+      "check": "Cross-build export needs matching host tools.",
+      "guide": "retained"
+    },
+    "docs/WORLD_MAPS.md": {
+      "check": "Map markers use the configured world projection.",
+      "guide": "revised"
+    },
+    "docs/WORLD_STREAMING.md": {
+      "check": "Check visual readiness separately from region activation.",
+      "guide": "retained"
+    },
+    "docs/judasjs/2d-genres.md": {
+      "check": "Use an orthographic camera for the sprite workflow.",
+      "guide": "retained"
+    },
+    "docs/judasjs/ai.md": {
+      "check": "Reservations are distinct from utility scoring.",
+      "guide": "retained"
+    },
+    "docs/judasjs/animation-ragdolls.md": {
+      "check": "Bound recovery displacement when requesting motor return.",
+      "guide": "revised"
+    },
+    "docs/judasjs/audio.md": {
+      "check": "One-shot playback is separate from persistent voices.",
+      "guide": "revised"
+    },
+    "docs/judasjs/character.md": {
+      "check": "Read support velocity together with its normal.",
+      "guide": "revised"
+    },
+    "docs/judasjs/compiled-projects.md": {
+      "check": "Parallel map uses an explicit execution path.",
+      "guide": "revised"
+    },
+    "docs/judasjs/cookbook.md": {
+      "check": "Register identifiers before running the cookbook.",
+      "guide": "revised"
+    },
+    "docs/judasjs/deformables.md": {
+      "check": "Retained deformable instances require state header 5.",
+      "guide": "revised"
+    },
+    "docs/judasjs/effects-camera.md": {
+      "check": "A camera clip plane does not define physical collision.",
+      "guide": "revised"
+    },
+    "docs/judasjs/engine.md": {
+      "check": "Read build identity from the engine object.",
+      "guide": "retained"
+    },
+    "docs/judasjs/entities.md": {
+      "check": "Batch reads depend on live entity identity.",
+      "guide": "retained"
+    },
+    "docs/judasjs/examples/developer_workflows/README.md": {
+      "check": "Debug against registered scripts in the lesson project.",
+      "guide": "retained"
+    },
+    "docs/judasjs/fracture.md": {
+      "check": "Fracture observations separate translation from rotation.",
+      "guide": "revised"
+    },
+    "docs/judasjs/getting-started.md": {
+      "check": "Initialize script state before gameplay.",
+      "guide": "retained"
+    },
+    "docs/judasjs/input.md": {
+      "check": "Stick samples and tilt support are distinct inputs.",
+      "guide": "retained"
+    },
+    "docs/judasjs/lifecycle.md": {
+      "check": "Reacquire origin-relative references on a shift.",
+      "guide": "revised"
+    },
+    "docs/judasjs/lighting.md": {
+      "check": "Light observations expose a finite ray budget.",
+      "guide": "retained"
+    },
+    "docs/judasjs/local-multiplayer.md": {
+      "check": "Route pointers through the owning player view.",
+      "guide": "retained"
+    },
+    "docs/judasjs/localization.md": {
+      "check": "Configure fraction digits when formatting quantities.",
+      "guide": "revised"
+    },
+    "docs/judasjs/materials.md": {
+      "check": "Resetting runtime parameters can also clear assignment.",
+      "guide": "revised"
+    },
+    "docs/judasjs/mods.md": {
+      "check": "Resolve optional contributions before using their IDs.",
+      "guide": "retained"
+    },
+    "docs/judasjs/navigation.md": {
+      "check": "Path selection respects area filters.",
+      "guide": "revised"
+    },
+    "docs/judasjs/network.md": {
+      "check": "Transport counters distinguish frames from bytes.",
+      "guide": "retained"
+    },
+    "docs/judasjs/physics-2d.md": {
+      "check": "Use planar point velocity for moving supports.",
+      "guide": "revised"
+    },
+    "docs/judasjs/physics.md": {
+      "check": "Overlap and motion type changes are separate operations.",
+      "guide": "retained"
+    },
+    "docs/judasjs/planetary-terrain.md": {
+      "check": "A budget-limited terrain view may be unsettled.",
+      "guide": "revised"
+    },
+    "docs/judasjs/powertrains.md": {
+      "check": "Read energy terms separately from torque settings.",
+      "guide": "revised"
+    },
+    "docs/judasjs/practices.md": {
+      "check": "Keep visual updates separate from authoritative simulation.",
+      "guide": "retained"
+    },
+    "docs/judasjs/profiling.md": {
+      "check": "Read published profiler snapshots.",
+      "guide": "retained"
+    },
+    "docs/judasjs/rendering.md": {
+      "check": "Shadow priority is distinct from light intensity.",
+      "guide": "retained"
+    },
+    "docs/judasjs/saves.md": {
+      "check": "Joint observations can use layout 2 or 4, wrapped as contact version 5 with an owner table.",
+      "guide": "revised"
+    },
+    "docs/judasjs/scenes-state.md": {
+      "check": "Loaded script instances invoke restore instead of start.",
+      "guide": "revised"
+    },
+    "docs/judasjs/scripting-diagnostics.md": {
+      "check": "A reload can replace script instances.",
+      "guide": "retained"
+    },
+    "docs/judasjs/scripting-v2.md": {
+      "check": "Inventory generation checks the public binding surface.",
+      "guide": "retained"
+    },
+    "docs/judasjs/settings.md": {
+      "check": "Apply quality settings explicitly.",
+      "guide": "retained"
+    },
+    "docs/judasjs/signals.md": {
+      "check": "Subscribe before expecting signal delivery.",
+      "guide": "retained"
+    },
+    "docs/judasjs/sprite-animation.md": {
+      "check": "Select authored sprite animations at runtime.",
+      "guide": "retained"
+    },
+    "docs/judasjs/sprites-2d.md": {
+      "check": "Sprite rendering depends on the view scale.",
+      "guide": "revised"
+    },
+    "docs/judasjs/streaming.md": {
+      "check": "Request activation then observe the region status.",
+      "guide": "revised"
+    },
+    "docs/judasjs/terrain.md": {
+      "check": "Check publication after issuing a brush command.",
+      "guide": "revised"
+    },
+    "docs/judasjs/tilemaps-2d.md": {
+      "check": "Tile flips are part of the placement data.",
+      "guide": "revised"
+    },
+    "docs/judasjs/ui.md": {
+      "check": "Validate text size and layout before restoring UI.",
+      "guide": "retained"
+    },
+    "docs/judasjs/water.md": {
+      "check": "Use accepted volume changes for the water ledger.",
+      "guide": "retained"
+    },
+    "docs/judasjs/weather.md": {
+      "check": "Cloud cover and lightning have separate controls.",
+      "guide": "revised"
+    },
+    "docs/judasjs/wheels.md": {
+      "check": "Belt sample placement is distinct from wheel steering.",
+      "guide": "retained"
+    },
+    "packaging/windows/README.md": {
+      "check": "Dependency checks do not establish a supported Windows SDK.",
+      "guide": "retained"
+    },
+    "projects/2d_traversal_workshop/README.md": {
+      "check": "One-way traversal relies on collision eligibility.",
+      "guide": "retained"
+    },
+    "projects/ai_workshop/README.md": {
+      "check": "Residents evaluate competing needs.",
+      "guide": "retained"
+    },
+    "projects/animation_studio/README.md": {
+      "check": "Animation feedback uses authored clip timing.",
+      "guide": "retained"
+    },
+    "projects/audio_lab/README.md": {
+      "check": "Compare source playback with listener position.",
+      "guide": "retained"
+    },
+    "projects/basic_water_lab/README.md": {
+      "check": "Enter the volume to check swimming.",
+      "guide": "retained"
+    },
+    "projects/beacon_grove/README.md": {
+      "check": "Use the strike marker to trigger the gate.",
+      "guide": "revised"
+    },
+    "projects/browser_player_lab/README.md": {
+      "check": "Fullscreen requires browser interaction.",
+      "guide": "retained"
+    },
+    "projects/connected_workshop/README.md": {
+      "check": "Configure the server address before joining.",
+      "guide": "retained"
+    },
+    "projects/construction_crawler/README.md": {
+      "check": "Separate lever inputs drive the two sides.",
+      "guide": "retained"
+    },
+    "projects/core_scramble/README.md": {
+      "check": "Local players use separate controls.",
+      "guide": "retained"
+    },
+    "projects/crawler_haul_course/README.md": {
+      "check": "Drive roller motion with actual wheel state.",
+      "guide": "retained"
+    },
+    "projects/developer_lab/README.md": {
+      "check": "Use the calibration game for script debugging.",
+      "guide": "retained"
+    },
+    "projects/graffiti_workshop/README.md": {
+      "check": "The project bounds the active mark count.",
+      "guide": "retained"
+    },
+    "projects/hair_fur_lab/README.md": {
+      "check": "Inspect groom detail at close range.",
+      "guide": "retained"
+    },
+    "projects/lucifer_workshop/README.md": {
+      "check": "Change lighting while observing fixed casters.",
+      "guide": "retained"
+    },
+    "projects/menu_workshop/README.md": {
+      "check": "Check transfer between bag and equipment.",
+      "guide": "revised"
+    },
+    "projects/native_delivery/README.md": {
+      "check": "Compare the same compiled delivery project in both hosts.",
+      "guide": "retained"
+    },
+    "projects/parcel_tug/README.md": {
+      "check": "Inspect section shortening separately from cover release.",
+      "guide": "retained"
+    },
+    "projects/particle_v2_lab/README.md": {
+      "check": "Observe deposition in addition to visible particles.",
+      "guide": "retained"
+    },
+    "projects/physics_stress_lab/README.md": {
+      "check": "Match the loose piece inventory before comparing runs.",
+      "guide": "retained"
+    },
+    "projects/portal_trail/README.md": {
+      "check": "Use the touch input route for mobile checks.",
+      "guide": "retained"
+    },
+    "projects/railway_turnout_workshop/README.md": {
+      "check": "Throw the turnout before dispatch.",
+      "guide": "retained"
+    },
+    "projects/railway_turnout_workshop/Shared_Turnout.md": {
+      "check": "Two trolleys share one turnout.",
+      "guide": "retained"
+    },
+    "projects/renderer_v2_lab/README.md": {
+      "check": "Compare a fixed material case and camera.",
+      "guide": "revised"
+    },
+    "projects/single_track_ride/README.md": {
+      "check": "Release throttle to clear automatic cruise drive.",
+      "guide": "revised"
+    },
+    "projects/sprite_animation_workshop/README.md": {
+      "check": "Use animation events for interaction timing.",
+      "guide": "retained"
+    },
+    "projects/terrain_coast_demo/README.md": {
+      "check": "The sea boundary supplies a finite coast grid.",
+      "guide": "revised"
+    },
+    "projects/terrain_river_demo/README.md": {
+      "check": "The inlet and outlet share a finite circulation budget.",
+      "guide": "retained"
+    },
+    "projects/terrain_v2_planet_workshop/README.md": {
+      "check": "Revisit edits by geographic location.",
+      "guide": "retained"
+    },
+    "projects/terrain_v2_workshop/README.md": {
+      "check": "Inspect the tunnel separately from the surface.",
+      "guide": "retained"
+    },
+    "projects/tilemap_workshop/README.md": {
+      "check": "Restart to check tile state.",
+      "guide": "retained"
+    },
+    "projects/ui_showcase/README.md": {
+      "check": "Test dialogue readability at the chosen contrast.",
+      "guide": "retained"
+    },
+    "projects/vehicle_v2_workshop/README.md": {
+      "check": "Check brake response under load.",
+      "guide": "retained"
+    },
+    "projects/water_v2_workshop/README.md": {
+      "check": "Switch circulation and inspect the surface.",
+      "guide": "retained"
+    },
+    "projects/willow_town/README.md": {
+      "check": "Vacancies affect resident employment.",
+      "guide": "retained"
+    },
+    "src/physics/WorldModules.md": {
+      "check": "Build the world modules together.",
+      "guide": "revised"
+    },
+    "tests/android/meter/README.md": {
+      "check": "The microphone meter needs explicit permission.",
+      "guide": "retained"
+    },
+    "tests/android_native_smoke/README.md": {
+      "check": "Link inspection differs from on-device execution.",
+      "guide": "retained"
+    },
+    "tests/gravity_release/README.md": {
+      "check": "A finite release can move the marker without a pump.",
+      "guide": "revised"
+    },
+    "tests/living_world/README.md": {
+      "check": "Restore the memory ledger before delivering new observations.",
+      "guide": "revised"
+    },
+    "tests/living_world/shop_route/README.md": {
+      "check": "The courier follows a project-authored route.",
+      "guide": "retained"
+    },
+    "tests/native_wasm/README.md": {
+      "check": "Compiling a script alone does not qualify a browser export.",
+      "guide": "retained"
+    },
+    "tests/orchard/README.md": {
+      "check": "Compare the crew schedule with the full update control.",
+      "guide": "retained"
+    },
+    "tests/recovery_lab/CIVILIAN.md": {
+      "check": "Compare rise clips under the same effort policy.",
+      "guide": "retained"
+    },
+    "tests/recovery_lab/README.md": {
+      "check": "A failed brace returns the body to passive physics.",
+      "guide": "revised"
+    },
+    "tests/water_review/README.md": {
+      "check": "Water stations use separate scenes.",
+      "guide": "retained"
+    },
+    "tests/world02/README.md": {
+      "check": "Check edit ownership across regional boundaries.",
+      "guide": "retained"
+    },
+    "tools/benchmarks/playable_combined/README.md": {
+      "check": "Keep playable and frozen inputs separate.",
+      "guide": "retained"
+    },
+    "tools/benchmarks/stress/README.md": {
+      "check": "Compare equal timed exposure with the same neck configuration.",
+      "guide": "revised"
+    },
+    "tools/demos/beacon_grove/README.md": {
+      "check": "Edit the grove palette before rebuilding tiles.",
+      "guide": "revised"
+    },
+    "tools/validation/parking/README.md": {
+      "check": "Enable the optional hull fixture only in its intended build.",
+      "guide": "retained"
+    },
+    "tools/validation/workshop_drop/README.md": {
+      "check": "Keep drop height and step policy fixed between comparisons.",
+      "guide": "retained"
+    }
   }
 }

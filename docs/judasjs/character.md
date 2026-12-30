@@ -42,7 +42,7 @@ motor, including an initial overlap at distance zero. For environment probes
 (walls, ledges, headroom), pass `{ignored: [entity]}` to each cast. The motor's
 `ignore(entities)` setting affects its movement solver, not separate public queries.
 
-The physical-correction lifecycle correction publishes authored enabled/layer/mask/tag metadata
+The motor publishes authored enabled, layer, mask and tag metadata
 when the capsule is constructed and restores enabled state when a retained region
 becomes public. A fixed step is not required to make those authored filters work.
 Capsule resize, local offset changes and explicit teleports update query geometry;
@@ -50,7 +50,7 @@ region retirement destroys its owned capsule and invalidates the old body handle
 Frame and UI-only script startup register published motor geometry before callbacks.
 
 Current limits: query-only motors don't physically block each other; endpoint sensors and coalesced
-sweep/support contacts now produce normal collision-event events without fabricated mass/impulse;
+sweep/support contacts produce collision events without fabricated mass/impulse;
 unit entity scale, no simultaneous root rigid-body authority, bounded recovery/slide,
 short lip probe can add up to0.08m reported travel, approximate capped dynamic push,
 teleported supports aren't continuous motion. Skeleton/animation is independent.
@@ -60,7 +60,7 @@ This is not two systems simultaneously owning the root motion.
 Disabling/removing scripts does not inherently disable their motor; last velocity
 and gravity remain until explicitly changed/disabled. No fluid solver is owned.
 
-Ordinary reload/Stop reconstructs authored motor state. Explicit [save-slot slots](saves.md)
+Ordinary reload/Stop reconstructs authored motor state. Explicit [full-world save slots](saves.md)
 preserve velocity/orientation, support state and its supporting identity, then
 reconstruct generation-safe handles. Do not retain a support wrapper across Load.
 

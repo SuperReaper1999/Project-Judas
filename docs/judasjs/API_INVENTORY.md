@@ -1,6 +1,6 @@
 # Current public JudasJS inventory
 
-Current public surface identity: `Current public module including Utility AI sensing/reservations and authoring, native 2D and consumer lifecycle diagnostics; source version in engine-version.json`. Includes optional network sessions and NetworkEntity handles; see [networking](network.md). Human/platform acceptance is recorded separately in [the current documentation](../JUDASJS.md), not inferred from API coverage.
+Current public surface identity: `Current public module including Utility AI sensing/reservations and authoring, native 2D and consumer lifecycle diagnostics; source version in engine-version.json`. Includes optional network sessions and NetworkEntity handles; see [networking](network.md). Use the [scripting guide](../JUDASJS.md) for project setup and lifecycle rules.
 Each row is a runtime export/member (constructors and plain handle fields included).
 Native dispatcher operations are implementation details, not additional JS APIs.
 

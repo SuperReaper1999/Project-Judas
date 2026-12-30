@@ -62,9 +62,7 @@ Intentional differences relevant to older projects:
   JavaScript error types pass through. Check actual runtime diagnostics instead
   of interpreting a failed call as a successful default result.
 
-No script conversion tool or wholesale API renaming is required for this pass.
-These changes do not certify compatibility of every old game or save: check
-the project and its real gameplay before removing its previous SDK.
+Check the project and its gameplay with the target SDK before switching. Use separate save slots for incompatible engine versions.
 
 ## Terrain, navigation and NPC authoring
 

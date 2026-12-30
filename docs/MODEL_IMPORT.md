@@ -280,11 +280,9 @@ conditional so default legacy scenes retain their prior fingerprint.
 Snapshot streaming retires an ordinary animated region using the existing save-slot
 instance pose serializer (clip/mixer/layers/external/source/final poses). Revisit
 gets fresh generation-safe handles. The bounded retained record participates in
-modern saves: streaming participant version 3 only when animation snapshots exist;
-versions 1/2 remain supported. Active ragdolls and visual return transitions stay
-pinned until physics authority ends. No runtime FBX cook or streaming redesign.
+full saves. Animation requires streaming archive version 3 or higher. Active ragdolls and visual return transitions stay pinned until physics authority ends. Cook FBX before export.
 
-export exports cooked runtime assets and regular dependencies, not `Sources/`,
+A game export contains cooked runtime assets and regular dependencies, not `Sources/`,
 `Imports/`, caches or import tools. Player contains archive decoding, not ufbx.
 Moved, read-only packages use the normal writable save location. Authoring dependency
 licenses/provenance remain in `third_party`; runtime notices include the archive

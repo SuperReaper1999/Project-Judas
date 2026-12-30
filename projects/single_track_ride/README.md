@@ -24,6 +24,6 @@ Open **Single_Track_Crest.judasproj** and press Play. Hold **W** from the start 
 
 ## Authoring
 
-Select **Bicycle frame and rider**. `front` and `rear` refer to the two wheel entities. `play.js` inherits the P2 rider shipped beside it. It reads the project's logical input map every fixed tick. Releasing W clears the automatic cruise torque before the wheel solver runs. The timed demonstration script is absent from this project.
+Select **Bicycle frame and rider**. `front` and `rear` refer to the two wheel entities. `play.js` imports the adjacent `rider.js`. It reads the project's logical input map every fixed tick. Releasing W clears the automatic cruise torque before the wheel solver runs. The timed demonstration script is absent from this project.
 
 | Property | Default | Effective range |

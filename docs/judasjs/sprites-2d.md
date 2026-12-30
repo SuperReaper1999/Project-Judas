@@ -32,8 +32,7 @@ steal selection from the sprite underneath.
 an atomic partial patch, returning false on a non-sprite; invalid values or
 unknown options throw. It changes presentation only, not collision or velocity.
 The image remains the renderer's ordinary texture AssetId, authored in the
-inspector. Runtime image replacement and atlas import automation are not part
-of this stage.
+inspector. Runtime image replacement and automated atlas import are unsupported.
 
 ```js
 entity.setSprite({size:{x:1,y:1.25},pivot:{x:.5,y:.9},flipX:true,

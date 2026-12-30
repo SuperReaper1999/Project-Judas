@@ -21,10 +21,7 @@ maintenance and qualification have ended. No future official Windows SDKs or
 release packages will be published. Windows-specific bugs may remain unresolved
 indefinitely.
 
-Judas previously built and ran on Windows. Earlier technical results remain
-valid for their recorded builds and environments. Existing source and instructions
-below are available for independent use. Previously published Windows packages
-remain available as historical artifacts without current support.
+Windows instructions below apply to independent source builds. There is no supported Windows SDK distribution.
 
 Windows 11 Smart App Control blocked components of the tested
 [native source build](https://github.com/SuperReaper1999/Project-Judas/issues/34)

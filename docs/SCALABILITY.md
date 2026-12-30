@@ -29,8 +29,7 @@ existing lifecycle and reference contracts.
 Existing WorldStreaming preparation, budgets, pins, retention and coherent region
 publication remain authoritative. Live ID snapshots follow entity membership
 changes. Typed script references still read current slot properties; relationship
-pins read current definitions. The measured streaming units fit their existing
-2 ms target; no speculative replacement state machine was introduced.
+pins read current definitions.
 
 ResourceManager bounds admitted CPU/private-GPU work to three requests and an
 estimated decoded envelope (file bytes × 8 against the existing cache budget).
@@ -98,10 +97,9 @@ Every package includes `DEPENDENCIES.json`: selected scenes, reasons, asset IDs,
 relative paths, types, byte counts, SHA-256, shared payloads, excluded assets and
 auxiliary files. Byte-identical same-type immutable payloads use hard links within
 staging where supported, with copy fallback. Logical IDs/metadata and runtime mutable
-instances remain independent. `du` physical bytes differ from a logical sum of file
-sizes; no lossy compression or archive representation change was introduced.
+instances remain independent. Compare allocated bytes when assessing hard links.
 
-The save-slot project save-content fingerprint normalizes the new packaging-only policy
+The project save-content fingerprint normalizes the packaging policy
 and root fields to their legacy defaults. Actual packaged files are still hashed.
 For excluded assets, the same dependency report retains ID/type/content hashes so
 pruning unused bytes does not change the original project identity. Those records

@@ -294,7 +294,7 @@ with Create Document on API 26+, sharing the import slot and byte limit.
   is retried. This initial packaging path bounds content to 50,000 files / 1 GiB
   and temporarily needs space for current plus staging generations. Upgrades retire only engine-owned content generations. Project
   content remains filesystem-compatible; no external-storage permission is used.
-- save-slot slots live separately under private `files/judas/games/<save-id>/Saves`.
+- full-world save slots live separately under private `files/judas/games/<save-id>/Saves`.
   They survive process death, rotation and same-key APK reinstall/update. Existing
   content-identity checks still apply; edits can make old saves incompatible.
   Uninstall/clear-data removes them. Backup/cloud sync is not enabled.

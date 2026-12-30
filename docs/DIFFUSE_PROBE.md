@@ -107,4 +107,4 @@ live. There is no additional sampler. Outside, absent, invalid in-memory or
 nonlinear probes fall back to ordinary lighting. Origin shifts translate the
 centre and discard the probe if it leaves the supported coordinate range.
 Terrain, hair, water, legacy, unlit, mobile, web and experimental native mesh
-overrides are outside this slice. There is no automatic rebake.
+overrides are unsupported. Rebake explicitly after changing the scene.

@@ -2,9 +2,7 @@
 
 Open `renderer_v2_lab.judasproj` in the editor. Set a repeatable camera and change one setting. Verify visible geometry and the selected backend before reading the frame counters.
 
-An ordinary editable project for comparing real rendering workloads. It reuses
-The Light Factory's authoring foundation and public JudasJS/scene APIs, with a new
-save identity. The original `projects/rendering_lab` and its fixtures are unchanged.
+This editable project uses its own save identity. Keep the same starting state when comparing captures.
 
 Start here:
 

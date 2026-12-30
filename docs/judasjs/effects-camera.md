@@ -51,8 +51,7 @@ backends, collision snapshots, bounded work and persistence contract.
 
 `entity.burst(count)` emits up to the available capacity and returns success,
 or false without an emitter. Count must be an integer number from 0 to 100000;
-fractions, numeric strings, negative and nonfinite values throw. This deliberately
-replaces the former uint32 coercion. Changing the authored `burst` setting does
+fractions, numeric strings, negative and nonfinite values throw. Changing the authored `burst` setting does
 not replay startup emission; call `burst` explicitly.
 
 `entity.setParticles(patch)` updates an existing emitter transactionally. The

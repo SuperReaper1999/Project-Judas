@@ -56,9 +56,7 @@ remain connected. There is no health counter or scripted neighbour cascade.
   material density and plastic yield remain separate. Default compression does not
   crush; an optional positive compression threshold enables brittle crushing.
   No fatigue, healing, damage-per-frame or arbitrary crack propagation.
-- The core specimen survives 5 N and fails at 400 N at 4×4 and 8×6 quality. Force
-  estimates differ materially between those settings; evidence reports that
-  sensitivity rather than claiming invariance or certified stress accuracy.
+- Recheck break thresholds when changing specimen resolution. The same load can produce different force estimates at 4×4 and 8×6.
 
 ## Fixed boundary and physical pieces
 
@@ -89,7 +87,7 @@ rigid one are unsupported. Nonuniform cell-density weights are rejected.
 Supports use existing named deformable groups in world or body-local frames. Rigid world
 supports are ordinary fixed joints; dynamic supports get normal joint reaction.
 Rigid bone supports/runtime support additions are rejected. An ordinary external
-joint joint anchored on a surviving cell survives other material removal. A missing
+joint anchored on a surviving cell survives other material removal. A missing
 support releases safely; it cannot alias a reused body generation.
 
 ## Rendering and collision support
@@ -105,7 +103,7 @@ revision, while normal vertex updates use the deformable presentation path.
 | Ordinary rigid contact, gravity, impulses | PhysicsWorld boxes/compound primitives | Existing sampled deformable surface contact/reaction |
 | Other soft surfaces | Existing deformable-to-rigid contacts | Existing deformable surface/self-contact, separate components |
 | shape-query ray/shape casts; CharacterMotor | Normal public physics geometry | General blocking/casts unsupported; `deformable.raycast` available |
-| collision-event events | Normal body semantics, other handle is physical child | Soft-surface events unsupported |
+| collision events | Normal body semantics, other handle is physical child | Soft-surface events unsupported |
 | Audio obstruction | Normal rigid query path | No new soft occlusion path |
 
 No stale family AABB is a narrowphase collider. The game fixture proves a real
@@ -123,8 +121,7 @@ handles stay normal generation-safe handles. `onFracture` runs after coherent
 publication, with source keys and physical/explicit cause; reacquire current parts.
 Destroying a family in a callback is safe. Restore never replays break notifications.
 
-save-slot deformable participant is version 2 **only when fracture is present**, otherwise
-version 1. Saves include tombstones, broken bonds, demand peaks, plastic rest,
+The version-7 `deformables` participant includes tombstones, broken bonds, demand peaks, plastic rest,
 physical child identity/motion/inertia reconstruction and owned fixed-joint warm
 history. No global scene-fingerprint bump. Source identity remains content-based.
 Pending cuts are not saved; capture records the last committed state. Required

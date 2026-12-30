@@ -48,9 +48,7 @@ per-frame participant scan; the extra work is requested origin publication.
 
 ## Streaming, saves and lifecycle
 
-Snapshot records retain their capture origin. Previously wheels, mechanical and
-other opaque component records prohibited origin changes while suspended. origin-shift
-removes that blanket rejection and performs explicit reconstruction:
+A suspended region retains its capture origin. On restoration, reconstruct positions in the destination chart before publishing motion. Do not apply the translation to directions or relative offsets.
 
 - Kinematic target points shift **before** the existing motion validation. Staged
   publication replays re-encoded current-chart commands, not old-chart bytes.

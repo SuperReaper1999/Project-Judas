@@ -6,7 +6,7 @@ An editable inventory/pause menu demonstrating native drag requests and a live
 3D equipment preview. Requires Alpha 1.2.2 or a newer compatible engine build.
 
 Open `Satchel_Menu_Workshop.judasproj` in the editor and press Play, or run the
-standalone package produced for this pass. Escape resumes/reopens the menu.
+standalone export. Escape resumes or reopens the menu.
 Drag bag/chest/equipment slots, or focus and Activate. Use the visible action
 buttons for consuming, equipping, splitting, transferring, saving and loading.
 Left/right rotates the mannequin. Inventory, Character and Settings tabs work.

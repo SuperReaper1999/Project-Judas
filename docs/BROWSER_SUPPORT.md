@@ -162,23 +162,13 @@ migration contracts still apply.
 
 - Same C++ engine, compiled JudasJS gameplay and MK2 solver; same sprite/tilemap renderer
   through the existing GLES3 facilities. No second JS game implementation.
-- Script-owned projects only. Advanced Fluid Dynamics must be disabled: both the browser compiler preflight
-  and runtime reject enabled projects. Retired native gameplay is absent.
-- Only the ordinary save-service publication path has browser durability proof;
-  regional streaming archives, mods, user filesystem pickers and other direct
-  file-writing workflows are not independently qualified.
+- Use a script-owned project with Advanced Fluid Dynamics disabled. Browser preflight and runtime reject the enabled setting.
+- Use the save service for durable data. The browser storage contract does not cover arbitrary filesystem writes, mod installations or streaming archives.
 - Browsers cannot host or use direct TCP. A client-only
   [loopback transport experiment](#loopback-transport-experiment)
   is available with a separate local WebSocket bridge.
 - Responsive browser-owned canvas, optional fullscreen and bounded high-DPI rendering.
-  Harness RESIZE still rejects: resize the page viewport instead. Touch has bounded
-  Android phone/emulator qualification; physical controllers and every 3D effect
-  remain unqualified. See the later qualification records.
-- Loading/errors, keyboard focus and cold saves have actual Chromium tests.
-  Browser audio mixing and Firefox offline-game checks are covered by the next-stage qualification below; physical audio hardware, controllers and other browser families remain unqualified;
-  later records cover bounded Android touch tests.
-  Reload after graphics-context loss; automatic GPU resource restoration is not
-  implemented or qualified by this port.
+  Resize the browser viewport directly. The harness cannot issue a browser window resize. Test touch, focus and controller input on the intended device. Reload the page after graphics context loss.
 - A worker owns the WebGL context and yields to requestAnimationFrame through
   Asyncify; SDL still owns input/window events. Memory growth and
   these scheduling facilities have costs; no native-equivalent performance claim.
@@ -199,34 +189,11 @@ L to load, with F6/F7 retained as desktop alternatives.
 
 ## Browser audio and durable storage
 
-The next bounded qualification uses Beacon Grove and Traversal in Chromium and
-Firefox on Linux. See [the offline qualification procedure](BROWSER_SUPPORT.md)
-and its evidence status; this does not certify the entire engine for the web.
-Beacon Grove now offers K/L save/load alongside desktop F6/F7.
+Bind save and load to actions the browser will deliver. In Beacon Grove use **K/L** when the browser consumes function keys. Wait for the save to finish, close the page and reopen it at the same origin.
 
-The default miniaudio Web Audio backend previously looked for `window` on the game
-pthread and returned no-backend (-203). Its DOM/Web Audio operations now use
-synchronous Emscripten main-thread proxies. The normal native mixer, decoder,
-voices and game-side audio APIs remain in use; there is no second browser game
-implementation or JavaScript-only sound generator. Native backends are unchanged.
-The vendored adjustment is marked at the Web Audio implementation entry.
-
-This first audio path uses miniaudio's existing ScriptProcessorNode backend. It is
-deprecated in browsers and runs mixing callbacks on the UI thread. AudioWorklet,
-capture, audible physical-device output and latency guarantees remain
-unqualified. Bounded background/lock and mobile audio-graph qualification is
-recorded below; it is not a speaker-quality certificate. Click the canvas after Play to unlock audio if the browser blocks
-autoplay. Quality/speaker output still needs human listening; measured Web Audio
-output is functional evidence, not a hardware listening test.
+The player runs on a worker. Web Audio interactions that need the DOM use main-thread proxies. Start playback from a user gesture. The miniaudio path uses ScriptProcessorNode, so a busy main thread can interrupt mixing. Test actual sound after hiding and restoring the tab. An active mixer does not establish audible output.
 
 ## Canvas, focus and lifecycle
-
-The shared shadow filter now compares each PCF texel with the receiver plane at
-that texel's center. This corrects the repeating flat-face shadow pattern without
-disabling shadows or increasing bias/resolution. The follow-up includes native,
-Chromium and Firefox checks, plus ten minutes of active installed-Firefox play
-and three close/reopen cycles. See [the correction and memory evidence](BROWSER_SUPPORT.md).
-It remains bounded Experimental qualification, not general browser certification.
 
 The shell offers Fullscreen only after Play, with a separate exit strip that does
 not cover the game HUD. CSS owns the available rectangle;
@@ -248,7 +215,6 @@ transitions even if the browser freezes the worker. These changes reset the cloc
 avoiding a catch-up burst on return. Already-dispatched durable
 save work retains its existing completion contract. Context loss still requires
 reload. No mobile/browser-family or autoplay guarantee follows from these paths.
-
 
 ## Download delivery and repeat loads
 
@@ -278,21 +244,12 @@ presented as a misleading percentage. Errors stop the indicator and keep Play
 disabled. Compression changes transferred bytes, not gameplay cadence, rendering
 quality, Unicode coverage or the in-memory engine representation.
 
-
-The preview explicitly uses HTTP/1.1: Chromium does not use ETag validation from
-HTTP/1.0 responses in its HTTP cache. Sending ETag headers alone was insufficient;
-real repeat-fetch tests caught this after manual conditional requests had passed.
+The preview server uses HTTP/1.1. Check a real repeat fetch as well as the presence of ETag headers. A successful manual conditional request alone cannot establish cache reuse.
 See the [Chromium cache implementation](https://chromium.googlesource.com/chromium/src/net/+/master/http/http_cache_transaction.cc#3299).
-
 
 ## Touch and mobile browser limits
 
-A bounded Android 16 / Chrome 133 emulator pass verifies rotation, real physical
-paddle restoration after fresh-process save loading, genuine Home/lock suspension
-without hidden-time catch-up, and nonzero native PCM plus Web Audio suspend/resume.
-The emulator host audio driver did not initialize, so audible speaker output remains
-unqualified. The original large emulator exceeded its contained memory budget;
-a smaller read-only session passed. See [exact scope, failures and evidence](BROWSER_SUPPORT.md).
+Test a drag through an orientation change. Background the page, return and check focus, sound and elapsed game time. Repeat a save and load after restarting the browser. A responsive canvas does not provide a touch control scheme or guarantee enough memory on a phone.
 
 ## Loopback transport experiment
 

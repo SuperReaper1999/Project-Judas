@@ -90,7 +90,7 @@ world, flattens its hierarchy, rebuilds the entire map or roundtrips the scene
 through serialization. The bounded recipe is still parsed/validated/encoded,
 palette/image admission is checked, and live references are scanned without
 copying definitions. Calls are therefore not constant-cost or free; avoid
-rewriting every tile every frame. See the [measured qualification](tilemaps-2d.md).
+rewriting every tile every frame. See [tilemap authoring](../2D_QUICKSTART.md).
 
 Normal world saves retain the updated recipe and generated entities.
 Unchanged generated children keep their IDs. Replacement children get
@@ -119,8 +119,4 @@ anything is retired or the durable recipe is published. Invalid requests, manual
 target changes, user children and live joint anchors reject without replacing
 existing geometry. Decorative edits never rebuild colliders.
 
-Generated replacements now own and release their atlas demand. The independent
-reference-count control failed before the ownership correction; one replacement
-and forty repeated replacements now retain the same reference count. Authored
-atlas demand transfers to removable ownership when its tile is first retired.
-Rollback releases staged demand too.
+Each generated replacement owns and releases its atlas demand. Retiring an authored tile transfers its atlas reference to removable ownership. Rollback releases staged references too. Repeated replacements must not accumulate references.

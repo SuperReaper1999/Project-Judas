@@ -145,6 +145,6 @@ Stop/reload restores authored settings. Stale JS owners/sources fail safely;
 invalid writes are atomic and identical writes do not repeatedly wake bodies.
 
 Canonical fingerprint schema remains 5: only non-default selections contribute a
-new tagged extension. No save archive participant/version was added. Uniform
+tagged extension. Uniform
 vectors are explicitly world-space; if content is relocated into a rotated frame,
 its author must express that intent in the target world frame.

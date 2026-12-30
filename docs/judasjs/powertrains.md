@@ -22,9 +22,7 @@ using a partially available network.
 Mutations belong in `fixedUpdate`. Other phases, invalid names, duplicate patch
 names, unknown fields, nonfinite values and out-of-range commands throw
 `TypeError`; the whole request is rejected. No partial publication occurs.
-Reads can be used in presentation/UI callbacks. There is no graph construction
-or topology-changing JavaScript API in this milestone; author the component in
-the editor/scene/prefab.
+Read the graph during presentation or UI callbacks. Define its topology in the editor, scene or prefab. Scripts cannot create or rewire it.
 
 ## `Powertrain.set(commands)`
 
@@ -118,7 +116,7 @@ place tightly coupled shaft networks in one authored graph.
 
 ## Physical connection prerequisite
 
-mechanical-damage adds an optional authored link record:
+To require a mechanical connection, author this optional link record:
 
 ```json
 "connection": {"owner":"102", "attachment":"right", "rootAttachment":"left"}

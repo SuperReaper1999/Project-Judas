@@ -77,7 +77,7 @@ The menu has sixteen bag slots, nearby-container transfers, three equipment slot
 stack merging/splitting, capacity checks, consumables, a character tab, text-size
 settings and genuine Save/Load. Rules and item definitions live in
 `Assets/menu.js` and `items.js`. Extend those definitions and replace the
-preview meshes to build your own game; no inventory policy was added to C++.
+preview meshes to build your own game. Keep item rules in the project.
 
 Use Escape to resume/reopen, drag slots to transfer/equip, or focus a slot and use
 Activate. Left/right rotates the preview. Buttons inspect, use/equip, split, move

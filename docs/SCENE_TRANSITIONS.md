@@ -54,8 +54,4 @@ The store belongs to one project runtime/Play session and is destroyed on exit,
 project change or Stop. Scene changes/reloads retain it. It is not automatically
 saved, and scene-local script persistence never migrates to another scene.
 
-Transitions load the authored baseline without automatically applying saved deltas
-(reload must reset runtime state). Initial startup's existing save overlay is
-unchanged. F6/F7 target the new current scene's save path; FTFT1 strict authored
-baseline validation is unchanged. `JUDAS_WORLD_STATE=none` disables saves for the
-whole standalone run; a custom initial override applies to initial startup only.
+Scene changes load the authored baseline. A reload resets runtime edits. Initial startup can overlay a save. F6/F7 apply to the current scene and require a matching authored baseline. `JUDAS_WORLD_STATE=none` disables saves for the standalone run. A custom initial override applies only at startup.

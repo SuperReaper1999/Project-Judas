@@ -214,7 +214,7 @@ At 1,280 × 720, one default-quality primary scratch allocation plus noise/cover
 uses approximately 4.24 MiB of estimated texture payload. A cached 64 × 64
 secondary view brings the measured allocation accounting to 4,464,713 bytes.
 This excludes the existing scene HDR buffers, renderer resources and driver
-allocation overhead. Rendered timings and full-lab timings are separate receipts.
+allocation overhead.
 
 ## Lightning and thunder
 
@@ -244,7 +244,7 @@ advection, tornado travel, last lightning and pending thunder. Missing or mismat
 required records reject restoration. Weather owners cannot opt out as transient
 entities while still contributing required world state.
 
-region retained weather uses streaming archive version 8. A region contributes no
+retained regional weather requires streaming archive version 8 or higher. A region contributes no
 weather until atomic publication, retires its field on unload and retains its
 continuation. Its clock freezes while nonresident. Reactivation rebuilds the
 ordinary component and restores state before publication, including capture-origin
@@ -270,6 +270,4 @@ there is no hidden engine demo mode or downloaded weather service.
   conduction. Visual debris does not create physical collision bodies.
 - Radial weather uses a reference sphere, not a terrain-conforming cloud/funnel
   base or a planetary climate/circulation model.
-- Scene/quality/resolution comparisons require separate CPU/GPU timing and memory
-  receipts. The evidence report separates the matched render workload, whole-lab
-  responsiveness and physical wind workload; none is a universal timing guarantee.
+- Measure CPU, GPU and memory separately at the target resolution and quality level.

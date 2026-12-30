@@ -85,7 +85,7 @@ A project's `world-manifest` is a stable `.judasworld` asset ID. Manifest versio
 uses unit-scale placements: an absolute **double** source-origin destination and
 quaternion `x y z w`. Source object positions remain local to that origin. The
 session origin is subtracted in double precision before converting to float;
-planetary-terrain adds opt-in checked live-origin changes for a supported component subset; see [planetary terrain and origins](planetary-terrain.md). Bounds are oriented 3D half extents for interest.
+Live origin changes require compatible components; see [planetary terrain and origins](planetary-terrain.md). Bounds are oriented 3D half extents for interest.
 
 See [the authoring/component matrix](../WORLD_STREAMING.md) and the executable
 [streaming cookbook](examples/streaming.js). Related APIs:

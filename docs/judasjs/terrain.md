@@ -122,7 +122,7 @@ Procedural sources continue to use complete native snapshots within the existing
 8 MiB save-string limit. Existing journal-only reference saves remain readable.
 Invalid sample indices, weights and changed base assets are rejected.
 
-Independent baked navigation surfaces require explicit rebaking. Source-owned live navigation follows terrain publication. Advanced Fluids V2 uses its own current collision preparation; no retired liquid bake is produced.
+Rebake independent navigation surfaces explicitly. Source-owned live navigation follows terrain publication. Advanced Fluids V2 prepares collision separately.
 
 Native landscapes can opt into source-owned navigation through the existing
 Navigation Surface component, using an empty baked-asset reference. The editor's

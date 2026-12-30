@@ -97,7 +97,7 @@ renaming either intentionally selects a new namespace. Equally named projects
 with the same project filename share a namespace, but the existing strict
 content-based baseline fingerprint rejects incompatible saves. Explicit developer
 `JUDAS_WORLD_STATE` overrides still work. No authored project path is rewritten
-into an absolute installation/save path. Existing FTFT1 failure atomicity remains.
+into an absolute installation or save path. A failed load leaves the current world intact.
 
 ## Platform and limitations
 

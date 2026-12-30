@@ -29,14 +29,7 @@ mixer read; this is **not** a strict lock-free backend claim. Normal region remo
 first detaches then submits decoder/page cleanup asynchronously. It never waits on
 a decoder job. Shutdown drains detached streams before destroying the JobSystem.
 
-region's composed identity worker formerly read entire registered files with a
-128 MiB limit. It now uses 64 KiB incremental SHA-256, producing the same digest,
-with cooperative cancellation. This shared correction prevents long music being
-whole-file-loaded by unrelated identity work. Canonical fingerprint schema remains
-5; optional authored fields use existing tagged conditional-extension conventions.
-The broad gate also exposed the accepted icon PNG's missing asset metadata. Its
-bytes remain unchanged; an ordinary texture sidecar now registers it, and the
-technology-project asset integrity test reflects that tenth asset.
+A streamed clip still contributes to content identity. Long files can therefore add load time even when playback buffers only part of a clip. Keep files accessible for the lifetime of the region.
 
 ## Motion, geometry and environments
 
@@ -46,9 +39,9 @@ sources and active views use coherent frame finite differences; explicit source
 velocity is available. Initialization, view clear/first selection, >.25 s gaps and
 large discontinuities reset estimates. See the [API reference](judasjs/audio.md)
 for threshold and finite approximation limits. Uniform stationary air is assumed
-in the same fixed simulation frame, c=343.3 m/s. Backend Doppler is disabled;
+in the local simulation frame, c=343.3 m/s. Backend Doppler is disabled.
 Judas's projected source/listener ratio composes with authored pitch. Gravity is
-not a stereo up vector. No live origin rebasing was added.
+not a stereo up vector. Origin changes translate the active audio positions with the scene. Update any separately cached local points on an origin shift.
 
 At most eight audible eligible source rays every 50 ms use resident authoritative
 PhysicsWorld geometry, existing collision masks, source/listener body exclusion
@@ -92,6 +85,4 @@ one-shots. Stale entity handles use existing ReferenceError behaviour.
 
 Persistent root music keeps one voice/cursor across region requests. Local streams,
 queries and zones disappear on removal and retire safely. Adopted emitters keep
-voice identity; cancellation cannot resurrect removed sources. region suspension
-still restarts region sounds on reconstruction; decoder/DSP snapshot suspension
-was not invented. Script destroy callbacks run while world audio is valid.
+voice identity. Cancellation cannot resurrect a removed source. A suspended region restarts its local sounds on reconstruction. Decoder memory and DSP history are transient. Script destruction runs while world audio is available.

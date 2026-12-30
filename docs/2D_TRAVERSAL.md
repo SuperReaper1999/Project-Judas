@@ -12,8 +12,7 @@ Draw a horizontal edge from left to right. Approach from below, land from above 
 - Response/CCD eligibility uses support geometry at the start of a fixed step,
   within the existing native 2 mm minimum contact margin. Broadphase pairs remain
   independent of transient eligibility. Core distance geometry remains continuous
-  during CCD. No global collider enable/disable, extra timer, volume/velocity
-  repair, solver-budget increase or private save cache was introduced.
+  during CCD.
 - Dynamic and kinematic non-sensor observations respect the blocking side;
   explicit sensors still report geometric overlap. Casts use their current start
   side. Simultaneous upward/downward actors make independent decisions.

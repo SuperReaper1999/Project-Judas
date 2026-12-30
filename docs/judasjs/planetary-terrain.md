@@ -36,7 +36,7 @@ and carrier handles. This does not imply unsupported atmosphere/combustion
 save or regional suspension combinations.
 
 **Remaining boundaries:** enabled Advanced Fluids has explicit origin/region
-restrictions; Basic Water is independent. Retired PBF/liquid owners are absent.
+restrictions. Basic Water is independent.
 An in-flight region residency transaction defers the shift
 until it reaches a safe boundary. A live articulation still pins its streamed
 source region under the existing suspension rules; translating it does not add

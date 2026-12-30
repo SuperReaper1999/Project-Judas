@@ -143,8 +143,7 @@ This is convincing prescribed weather, not a climate simulator. No flooding,
 physical snowpack, droplet rigid bodies or storm-scale fluid simulation is
 provided. The cloud/precipitation renderer has bounded visual quality and local
 effect ranges; rendering and shadow approximations are separate from CPU force
-semantics. See the weather implementation report for measured costs and the current
-renderer limitations.
+semantics. See [weather](../WEATHER.md) for renderer limits.
 
 Clouds sample actual three-dimensional density in a flat slab or spherical
 shell. Quality 1 uses quarter-resolution cloud pixels and 28 primary steps;

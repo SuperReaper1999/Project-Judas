@@ -108,22 +108,13 @@ stops with a diagnostic; that diagnostic is not material-strength fracture.
 The current [Deformable](judasjs/deformables.md) and
 [Fracture](judasjs/fracture.md) APIs are reused. Project scripts choose forces,
 impulses, support release and gameplay meaning in `fixedUpdate`; they cannot
-mutate node memory or substitute their own deformation solver. This milestone
-adds no public binding, declaration or API inventory entry.
+mutate node memory or substitute their own deformation solver.
 
 Ordinary scene/prefab properties, async resources and standalone export carry
 the same component/cook. Saves retain node motion, plastic rest, attachments,
 sleep/enabled state and committed broken interfaces. Derived section weights,
 collision candidates and GPU data rebuild; restoring does not replay fracture
-events. New world saves use **deformables participant version 3**, including the
-historical constitutive reference frame. Retained streaming state has the
-`Judas.DeformableState.1` envelope and carries that same reference. Asset cooks
-remain version 1/2 or the existing `JudasDeformable3` section format.
-
-Earlier save participants (1/2) and raw retained-state blobs still decode using
-the initialization reference. They cannot guarantee exact continuation after a
-historical owner rotation: that missing reference is not invented from deformed
-plastic matrices. Unsupported newer versions fail diagnostically. Plain solids
+events. Full saves require version 7 of the `deformables` participant. Retained regions require `Judas.DeformableState.5`. Both preserve the constitutive reference frame independently of owner rotation. Other participant or retained-state versions are rejected. Cooked asset versions describe the input geometry and are checked separately. Plain solids
 can suspend/revisit with independent retained state and fresh
 handles. A live fracture family retains its existing explicit source-region pin
 until destruction/adoption, rather than silently discarding travelling material.

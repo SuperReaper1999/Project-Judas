@@ -81,11 +81,7 @@ The fixed-step script waits for 18 consecutive low-speed, load-bearing samples,
 checks facing and support distribution and switches targets on the existing
 rig. It does not place the body at either clip's starting pose.
 
-The backward case must brace, transfer load and walk. The tested forward fall
-leaves a hand unsupported, so it must release after sustained imbalance. The
-side and torso cases must remain passive. These checks describe the measured
-landings of this stock rig, not a promise about arbitrary impacts. The pose
-test assumes the performer's local forward axis and world-Y gravity.
+For the stock rig, expect the backward fall to brace, transfer load and walk. The forward case loses hand support and must release after sustained imbalance. The side and torso cases must remain passive. Facing assumes the performer's local forward axis and world-Y gravity.
 
 ### Motor return preflight
 
@@ -109,7 +105,7 @@ humanoid controller. These are geometric checks, not learned motion.
 
 ## Weakened brace after a gameplay fall
 
-For an additional bounded proof, run the normal game with a fresh output directory:
+Run the same game with a fresh output directory.
 
 ```sh
 SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/recovery_lab/hand_support.py build/native .cache/recovery-hand --size 1280x720 --graphics opengl
@@ -130,24 +126,6 @@ SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/
 Both 65% cases recover in this fixture. The 8% case remains passive.
 The adjustment changes the palm path. Keep it confined to this experiment.
 
-### Effort sweep (P7)
+### Choosing an effort policy
 
-The follow-up found **no net benefit**. On one fixed backward fall at 60 Hz,
-the original brace recovered at **3 of 7** preselected intermediate effort
-settings. The alternate brace recovered at **2 of 7**. Fresh and separate-process
-restore outcomes agreed throughout the cloud OpenGL run (llvmpipe, 1280×720).
-
-| Arm A effort | Original brace | Alternate brace |
-| --- | --- | --- |
-| 40%, 45% | Passive | Passive |
-| 50%, 55% | Released at rise ticks 141 and 137 respectively | Released later at tick 351 for both |
-| 60% | Walked 1.02 m | Released at tick 351 |
-| 65%, 70% | Walked 1.02 m | Walked 1.02 m |
-
-Both also passed the separate controls for refusal at 8% and walking at 100%.
-At the two settings where both recovered, mean foot-load imbalance over the
-last 24 rise samples fell from 0.252 to 0.191, short of the predeclared 0.10
-absolute improvement. Mean maximum sole-centre travel increased from 7.0 to
-10.3 mm, including rocking. Losing the 60% recovery also failed the no-loss
-criterion. These results describe one rig and landing. The game and engine
-defaults remain unchanged.
+Keep the alternate brace opt-in. It can release at 60% effort where the unadjusted brace walks. A change in palm trajectory alone does not justify switching policy. Compare successful returns, slip and sustained support over the same landings, including a reload during the decision.

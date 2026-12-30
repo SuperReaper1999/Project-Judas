@@ -29,7 +29,7 @@ project SceneSession; isolated no-session worlds throw.
 maximum 256 keys/64 KiB combined. Values obey the same bounded plain-data checks
 below. Invalid values/budgets throw TypeError. get/delete missing keys are safe.
 Session data survives scene replacement/reload but ends when Play/application
-session ends. It is not automatically disk-persistent; explicit [save-slot slots](saves.md)
+session ends. It is not automatically disk-persistent; explicit [full-world save slots](saves.md)
 include the bounded session map. Re-fetch values after modification:
 mutating `session.get('x')` does not update the stored value.
 
@@ -44,15 +44,10 @@ must be an object/array for restore; prefer an object. Do not put handles in sta
 store [durable references](saves.md) and reacquire/validate, or game facts.
 
 The save service captures `this.state`, keyed by entity/slot, validates the authored
-baseline and restores before `start`. Invalid captured state prevents valid save
-serialization; faulted slots are omitted. `entity.scriptState(slot)` reads a
+baseline and installs the state before `restore(dt)` instead of calling `start(dt)`. Invalid state or missing required script records prevent a complete world save. `entity.scriptState(slot)` reads a
 detached JSON snapshot or null. This is not live inter-script object sharing.
 
-**Historical scripting–streaming-audio contract, superseded for modern slots by save-slot:** no JS save/load-disk binding existed. The runtime/editor's existing save controls
-are separate. Session is not saved automatically. Private instance fields/module
-globals/animation mixer/active ragdoll/UI/live voices are not VM-persisted. Authored
-script/UI/prefab content contributes strict content fingerprints; don't assume
-save compatibility after changing source. [Persistence architecture](scripting-v2.md).
+Use [project slots](#project-slots) for data that must survive closing the game. A full-world save includes supported native participants and the bounded session map. Saving a script object does not capture its closures, module globals or live handles. Keep persistent fields in `this.state` and reacquire handles on restore. Check [compatibility](../SAVE_EVOLUTION.md) after editing project content.
 
 ## Safe handle rules
 

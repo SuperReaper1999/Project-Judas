@@ -9,7 +9,7 @@ From an existing source build, launch an ordinary offline project:
 ```sh
 JUDAS_PHYSICS_DEBUG=1 \
 JUDAS_PHYSICS_DEBUG_REPORT=/tmp/judas-physics-debug.json \
-/home/conner/Documents/GitHub/Project-Judas/build/judas /absolute/path/Game.judasproj
+./build/native/judas /absolute/path/Game.judasproj
 ```
 
 `JUDAS_PHYSICS_DEBUG=1` enables the runtime inspector and initially pauses at a

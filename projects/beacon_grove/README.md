@@ -32,8 +32,8 @@ intentionally dangerous; staying in it causes repeated damage, not a single hit.
 ## Edit and extend
 
 - `Scenes/main.judas`: native sprite, planar physics and editable tilemap entities.
-  Select the Grove grid, then View → 2D authoring → Tilemap painter. Turn painting
-  off to select objects normally. Stop Play before saving authored changes.
+  Select the Grove grid, then Window → World → Tilemap painter.
+  Turn painting off to select objects normally. Stop Play before saving authored changes.
 - `Assets/grove.judassprite`: 32×32 tile palette. Edit/slice it in the sheet editor;
   deliberately rebuild the tilemap after changing palette frames.
 - `Assets/traveller.judassprite`: idle/run/interaction clips and the `strike` marker.

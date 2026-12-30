@@ -165,8 +165,7 @@ This is not a new universal high-speed/angular CCD guarantee.
   shared dependencies and removes body/query registrations on unload. Adoption uses
   existing entity identity. Save restoration recooks nothing and creates fresh handles.
 - save-slot root saves include authored asset IDs/transforms and cooked identity in the
-  runtime baseline. **Additive compositions still do not support disk saves**;
-  the lab has a separate ordinary root-project configuration for cold-save proof.
+  runtime baseline. Use a single root for disk saves. Additive compositions cannot be saved to disk.
 - Export follows normal all-registered-runtime-assets policy, copies cooked and
   source identities, and rejects stale source/settings instead of inventing a box.
 

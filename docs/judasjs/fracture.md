@@ -81,11 +81,11 @@ subsequent physical step; requests are not recursive fracture transactions.
 
 shape-query queries, CharacterMotor, collision-event contacts and audio obstruction see ordinary rigid
 cell colliders; they never hit a duplicate intact-parent AABB. Soft fragments keep
-deformable surface contacts and per-instance `deformable.raycast`; general shape-query shape
+deformable surface contacts and per-instance `deformable.raycast`; general shape
 casts/motor blocking/collision-event soft-surface callbacks are still unsupported.
 `DeformableHit.location.revision` makes pre-cut picks reject after topology change.
 
-save-slot saves persist broken interfaces, material removal, deformed/plastic state,
+Full-world slots persist broken interfaces, material removal, deformed/plastic state,
 rigid transforms/motion and owned support/bond solver history. Source assets must
 match. Pending requests are not saved: capture records the last coherent published
 state. Live region-owned families explicitly pin their source region, with a
@@ -103,7 +103,7 @@ See [fracture architecture/authoring](../FRACTURE.md), [deformables](deformables
 
 Pending topology requests on a disabled family are deferred until it is enabled.
 Required material/owner entities marked transient cannot be silently omitted from
-an save-slot save; capture fails with a diagnostic before replacing a good slot.
+a full-world save; capture fails with a diagnostic before replacing a good slot.
 
 ## finite physical material sections
 

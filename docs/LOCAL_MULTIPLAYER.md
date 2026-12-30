@@ -27,7 +27,7 @@ Start with two independent actor identities. Assign a device and a view to each.
   flip FBO UVs on composition and scale proportionally to a 2048-pixel longest side.
   Failed allocations are bounded/retried on meaningful changes. UI draws once after
   composition. With no dedicated views, the existing single shared-view path runs.
-- export export discovers normal project assets/modules; no project-name branches.
+- Export discovers normal project assets/modules; no project-name branches.
   Prefabs/motors/rigid bodies remain ordinary entities. Saves persist project seat
   state plus save-slot entity references, reconstructing transient identities/device/UI
   resources in `restore`. There is no second physics world or networking system.

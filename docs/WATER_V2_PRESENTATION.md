@@ -160,7 +160,7 @@ scissor, depth, winding and blend state.
   fallback avoids empty reflections; it is not a planar reflection render or
   ray-traced scene. Refraction is a depth-aware screen-space approximation.
 - Interface highlights currently use the scene sun, environment and visible
-  reflections. This pass does not add a second clustered-light/shadow system.
+  reflections.
 - Underwater interval stepping can approximate thin gaps along a ray; the actual
   physics and air accounting retain their own, stricter geometry contracts.
 - Refraction uses an opaque-depth snapshot. Transparent objects/particles do not

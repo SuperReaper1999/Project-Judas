@@ -62,11 +62,7 @@ are resolved by the same PhysicsWorld; there is no parallel load graph solver.
 
 ## Compatibility and lifecycle
 
-Legacy `.judasdeform` versions 1/2 and their square-section estimate remain unchanged.
-Only opted-in assets write **JudasDeformable3** with an explicit extension containing
-the model flag and interface strengths. Section caches are derived, not persisted.
-Scene/prefab properties and runtime save participant layout remain unchanged.
-Source assets are hashed normally; old executables cannot read version 3.
+Basic and fracture assets without the structural extension use versions 1 and 2. A structural cook without partition materials uses `JudasDeformable3` and includes the model flag and interface strengths. Material partitions and connected hulls have their own formats. Rebuild section caches from the asset. Check [runtime save requirements](judasjs/saves.md#deformable-and-fracture-state) independently.
 
 Public `entity.fracture` and `entity.deformable` APIs are reused without new bindings.
 `state.interfaces` reports peak stress and physical/explicit failure causes;
@@ -79,7 +75,7 @@ The existing save path retains broken connections, tombstones, supports, physica
 poses/motion and owned joint continuation. Saves do not heal or replay fracture
 callbacks. Destroying an owner cleans its bodies and constraints. Live region
 families explicitly pin their source region; this is retention, not streaming
-of freely moving rubble. Normal export export includes the cooked assets.
+of freely moving rubble. Normal export includes the cooked assets.
 
 ## Limits
 

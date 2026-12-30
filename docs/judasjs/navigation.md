@@ -159,7 +159,7 @@ setters cover agents, obstacles and links, not moving/enabling surfaces.
 Scene replacement, reload and Stop discard routes, agents, links and mutable caches.
 Snapshots are detached values; entity wrappers remain subject to normal safe-handle
 rules. Session JSON can store game intent, not a live navmesh/path pointer.
-[save-slot slots](saves.md) preserve destination/settings, stop and link-progress state;
+[full-world save slots](saves.md) preserve destination/settings, stop and link-progress state;
 restoration rebuilds corridors against ordinary baked resources, not saved Detour pointers.
 
 Recast is locally 2.5D; arbitrary **orientation** is supported, whole-planet continuous

@@ -181,7 +181,7 @@ multi-player device assignment. A successful exit also does not prove every
 physical endpoint: add an explicit oracle for the behaviour under investigation.
 Any script diagnostic fails the normal harness run; output alone is not a pass.
 
-## Shared application services (post-authoring correction)
+## Shared application services
 
 The Application harness now uses the shipping outer boundary after each frame:
 streaming, save/load publication, then queued scene replacement. A request issued

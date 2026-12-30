@@ -76,9 +76,9 @@ export default class Fabric {
 
 See [lifecycle](lifecycle.md), [physics](physics.md),
 [animation](animation-ragdolls.md), [saves](saves.md) and [streaming](streaming.md).
-collision-authoring extends sampled rigid contact to cooked static meshes, convex hulls and
+Sampled rigid contacts support cooked static meshes, convex hulls and
 oriented compound children through the same authoritative geometry path. This
-does not add exact mesh/cloth CCD, motor blocking or deformable collision-event events.
+does not add exact mesh/cloth CCD, motor blocking or deformable collision events.
 See [collision-authoring geometry coverage](../COLLISION_AUTHORING.md) and the
 [deformable implementation/limits](../DEFORMABLES.md) for the physical support envelope.
 
@@ -90,7 +90,7 @@ topology-aware picks, support release and the restrictions on reset/material/att
 
 ## elastic/plastic structural solids
 
-[bending bending](../BENDING.md) reuses this API for physically deforming
+[bending](../BENDING.md) reuses this API for physically deforming
 tetrahedral solids and optional soft section-based failure. Solid elastic strain
 uses `shearCompliance`; `volumeCompliance` controls volume preservation.
 `stretchCompliance`/`bendCompliance` remain cloth parameters. Yield/rate/capped
@@ -100,11 +100,7 @@ failure threshold. Optional cooked interface strength determines physical fractu
 Current node geometry still supplies contact, rendering and `raycast`; no new
 shape-query cast, CharacterMotor blocking or collision-event soft-event contract is implied.
 
-Without finite attachment strengths, new saves use deformables participant 3 and versioned retained streaming state to
-preserve the original material basis independently of a moved owner/support frame.
-Older records still decode, but cannot promise historical owner-rotation
-continuation when that reference was absent. These are internal persistence
-versions; the JavaScript handle API and cooked asset format are unchanged.
+The save carries the material reference separately from a moved support frame. A cooked asset alone cannot restore the running instance.
 Within a still-connected cohesive component, self-contact is suppressed;
 separated components use normal deformable surface contact. Extreme intact folds
 remain outside the supported envelope.
@@ -139,10 +135,7 @@ reconstructed after load and are zero until reevaluated. Released state, materia
 geometry, velocity and plastic rest persist normally. Explicit `reset`/`attach`
 are project-directed reconstruction operations, not automatic healing.
 
-Saves containing finite strengths use deformables participant 4; retained region
-state uses `Judas.DeformableState.2`. Default unlimited content retains participant
-3 / retained-state 1 and unchanged authored attachment rows. Older formats decode
-with unlimited historical strength; no absent strength history is invented.
+Both finite and unlimited attachments require the same [save formats](saves.md#deformable-and-fracture-state). Full captures use participant version 7 and retained regions use `Judas.DeformableState.5`.
 
 A [Powertrain connection prerequisite](powertrains.md#physical-connection-prerequisite)
 can require this patch and an intact structure material path. The next mechanical fixed

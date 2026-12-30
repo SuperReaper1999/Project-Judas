@@ -17,8 +17,7 @@ Use a kinematic target for a moving support. Step onto it and compare a normal m
 Static, dynamic and kinematic authority are explicit. Prescribed motion is not
 collision-free routing: static/kinematic obstacles do not automatically stop its
 trajectory, and trapping requires project policy. Explicit transform placement
-remains a separate operation. No world-up, camera, vehicle or gameplay policy is
-introduced. Measured candidate results and remaining limits follow below.
+remains a separate operation.
 
 ## Authoring and runtime controls
 
@@ -63,7 +62,7 @@ use the original proxy rebuild. Older readers reject version 2. This does not
 persist sensor results or guarantee matching order for auxiliary bodies.
 
 Regional retention uses the
-existing streaming archive extended to version 4. Retained target/stopped state
+streaming archive at version 4 or higher. Retained target/stopped state
 replaces authored initial velocity at publication. Legacy `.judasstate` explicitly
 refuses kinematic or changed authority and directs the consumer to modern slots.
 Unchanged historical scene fingerprints are retained.

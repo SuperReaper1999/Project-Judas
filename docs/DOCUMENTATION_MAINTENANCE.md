@@ -90,7 +90,7 @@ manifest and exact baseline receipts, not this table alone.
 
 | Guide family | Current source / integration boundary |
 | --- | --- |
-| Application, editor, SDK | EngineHost, Application, InteractivePlay, SceneSession; `src/editor/EditorPanels.*`, workspace/presenter, CMake and `packaging/sdk-inventory.json` |
+| Application, editor, SDK | EngineHost, Application, InteractivePlay, SceneSession, `src/editor/EditorCorePanels.cpp`, `src/editor/EditorToolPanels.cpp`, workspace/presenter, CMake and `packaging/sdk-inventory.json` |
 | Scripts, lifecycle, debugging | ScriptSystem, `src/scripting/Modules.json`, module handlers/library fragments and debugger, compiled project modules |
 | Assets, import, named content, exports | AssetDatabase/ResourceManager, ModelImport, NamedAuthoring/AuthoringDocument, `tools/SceneAuthor.cpp`, build/export services |
 | Animation, retargeting, IK, physical poses | SkeletalAnimation, WorldAnimation, AnimationRetarget, FullBodyIK/PhysicalAnimation, WorldPersistence, animation binding module |

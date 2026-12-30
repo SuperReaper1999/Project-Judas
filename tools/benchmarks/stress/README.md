@@ -160,21 +160,9 @@ tick. Report the interval crossing the deadline, actual ticks per elapsed
 second, clipping, cap hits and discarded time. Frame-count-only live runs
 do not measure a common duration.
 
-The passive rig uses a hinge between Cranial and Pivot. Its stops are set at
-±0.65 radians (37.24°) about local X. After contacts and again at an
-impact, MK2 checks the remaining hinge travel before publishing motion.
-It limits outward relative speed by impulse and accounts for split drift
-separately. It never snaps the head back to a particular pose. The solver
-uses finite time steps, so a stop is not an exact geometric bound. The
-100-rig pile reached 37.38° on the hinge coordinate and 38.39° total
-relative rotation including off-axis motion (previously 62.56° total).
-This changes pile motion and can substantially increase simulation cost.
-The hinge allows a nod. Independent tilt and turn would need a bounded
-multi-axis joint. Free ball joints and Recovery Lab's rig definition are
-unchanged.
-For historical timings, regenerate in a separate fresh directory with
-`--free-neck` to restore the original unrestricted ball joint. Compare like
-with like because the extra angular constraints change how the pile lands.
+The default Cranial–Pivot hinge permits a nod of ±0.65 radians (37.24°) about local X. A finite-step impulse limit can overshoot. Measure hinge angle separately from total off-axis rotation. Independent tilt and turn would need a bounded multi-axis joint.
+
+The local limit response is a review candidate with a substantial pile cost. Generate `--free-neck` in another directory for the unrestricted ball-joint control. The two configurations produce different collisions. Compare timings only within a configuration.
 
 To check both stops, floor impact, visible pose and a mid-fall restore, run
 the focused test against the default generated rig after building

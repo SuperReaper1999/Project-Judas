@@ -179,7 +179,7 @@ tags extend canonical schema 5; unchanged defaults omit them and preserve histor
 identity. Asset dependency gathering includes every override texture/material and
 the reset baseline's environment reference.
 
-Scene/prefab/reload/Play/Stop use ordinary authored defaults. Explicit save-slot slots
+Scene/prefab/reload/Play/Stop use ordinary authored defaults. Explicit full-world save slots
 and region retained definitions preserve live visibility/material IDs and root
 appearance/reset state, reconstructing disposable GPU/load caches. Restored scripts
 use the existing restore lifecycle; initialization must not replay to reconstruct

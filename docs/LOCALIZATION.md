@@ -63,8 +63,7 @@ Runtime packages omit development docs/typings; developers obtain them from `doc
 `TextFont` retains immutable validated font bytes/revision. `TextEngine` resolves
 logical UTF-8 into immutable `TextLayout` glyph/font identities, positions, lines
 and real metrics. RuntimeUI measurement and Renderer submission consume this same
-layout. Compatibility `DrawUIText`/`MeasureUIText` now delegate to it; old ASCII
-FontLoader fixtures remain historical CPU tests rather than the runtime renderer.
+layout, including callers of `DrawUIText` and `MeasureUIText`.
 Editor chrome remains Dear ImGui; selected runtime labels have a real Renderer preview.
 
 Pinned local source inputs: FreeType **2.13.3**, HarfBuzz **10.4.0**, ICU4C **76.1**;

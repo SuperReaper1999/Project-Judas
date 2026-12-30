@@ -97,9 +97,7 @@ be one; author capsule dimensions explicitly. Children remain ordinary hierarchy
 A conditional `Judas.CharacterMotor.1` fingerprint extension includes every
 motor-authored setting; canonical schema remains 5 and motor-free hashes are
 unchanged. Existing entity-state persistence carries motor position/velocity.
-Under the legacy persistence contract, support/camera/one-step acceleration were
-transient. Modern save-slot slots preserve motor motion/support identity; presentation
-is reinitialized and camera/input remain project policy. See [save contracts](PERSISTENCE.md).
+Full-world save slots preserve motor motion and support identity. Presentation restarts on load. Decide how your game resets the camera and held input. See [save contracts](PERSISTENCE.md).
 Disable clears support; destruction, reset, Stop and transitions invalidate state.
 Script removal leaves an enabled component's last resolved velocity/normal gravity
 active; games may explicitly disable it. No script owns the component's lifetime.

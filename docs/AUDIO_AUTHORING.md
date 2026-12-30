@@ -48,7 +48,7 @@ contract; use the service voice API for transient game sounds.
 
 Only the ordinary InteractivePlay frame updates audio, once per rendered frame.
 It observes the same world; secondary camera-target cameras do not move the listener or tick
-audio. Old scripted blocking screenshot harnesses are not audio playback evidence.
+audio. To check panning, listen in the primary view.
 Edit mode plays no runtime sounds. Play constructs runtime state; Stop releases it
 without modifying authored data. There is no editor clip-preview tool in audio.
 

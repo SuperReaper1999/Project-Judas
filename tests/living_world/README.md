@@ -2,7 +2,7 @@
 
 Start with one verified interaction and an uninformed control. Use stable project IDs and save each resident’s state. Add reports or commitments only after a cold load preserves the original event without repeating its reward. These helpers are optional game code.
 
-For a 3D route, begin with [Mill Survey](#mill-survey-p13), then compare [a blocked lane](#eastern-field-gate-p14) and [a delivery](#mill-exchange-p15). Scheduled movement assumes the supplied routes and gates. Arbitrary geometry needs its own admission checks.
+For a 3D route, begin with [Mill Survey](#mill-survey), then compare [a blocked lane](#eastern-field-gate) and [a delivery](#mill-exchange). Scheduled movement assumes the supplied routes and gates. Arbitrary geometry needs its own admission checks.
 
 ## Use in another project
 
@@ -100,11 +100,7 @@ The high water mark also suppresses older unseen events. This deliberately
 bounded policy suits ordered streams, not arbitrary out-of-order replication.
 The example assumes trusted game code, not authenticated reports.
 
-The companion evidence.js imports the unchanged memory.js. Use
-`restoreWitnessMemory` on load for either v1 or v2. The original workshop
-does not import the companion, preserving its original script fingerprint. Witnessing or accepting a report upgrades that ledger to v2 with
-provenance. Older helpers reject v2. Unwitnessed rows cannot be forwarded.
-The example's own slot is separate from the P1 game. Adding
+Use `restoreWitnessMemory` from `evidence.js` for v1 and v2 ledger data. The base memory helper cannot read v2. Unwitnessed rows cannot be forwarded. Keep the witness example in its own slot. Adding
 the companion to an existing game changes its content fingerprint. Keep the
 old build and slot, and use an explicit [Save Evolution](../../docs/judasjs/saves.md)
 migration if the game must carry full saves across that change. Ledger
@@ -136,8 +132,8 @@ speaks first. By default Eli approaches while Ada hears nothing.
 - The first exchange is deliberately quick. The automated test saves at
   tick 60 between the two reports and checks continuation in a new process.
 
-For your own script use [accounts.js](social/accounts.js) alongside the P1
-ledger and P2 witness helper. Save one `emptyAccounts()` object per listener
+For your own script use [accounts.js](social/accounts.js) alongside the memory
+ledger and witness helper. Save one `emptyAccounts()` object per listener
 and call `restoreAccounts(snapshot, ownerId, tick)` on load. In a targeted
 signal handler check the game channel, participants, live subject and expected
 event before calling `accept(state,ownerId,senderId,message,tick,lifetime)`.
@@ -154,7 +150,7 @@ recent accepted event and the first four distinct witnesses in delivery order.
 Expired evidence scores zero. The record remains until replaced to prevent
 replay. Reports never write relationship rewards. This example assumes trusted
 game scripts, fixed participants and one active dispute, with no forwarding
-or durable message queue. P1 and P2 assets and save identities stay separate.
+or durable message queue. memory and witness assets and save identities stay separate.
 
 Run `node tests/living_world/social/check.mjs` and append `--social` to the
 desktop qualification command with a new output directory.
@@ -178,7 +174,7 @@ event. Try F on a fresh run to see the opposite outcome. A listener who
 stays away may never learn that the stall reopened. **D** removes the stall.
 **K** saves and **L** loads. This variant has its own save identity.
 
-The [derived behaviour](reputation/resident.js) uses the P3 agents and
+The [derived behaviour](reputation/resident.js) uses the social agents and
 addressed reports. Only the game decides what counts as proof. Every six
 fixed ticks an informed listener within the evidence lifetime can check
 fresh planar sight within 1.35 m. A visible shutter means closed. Opening
@@ -190,7 +186,7 @@ for one event. Changing the state starts a new event.
 [reputation.js](reputation/reputation.js) scores only reports held at the
 first verification. Store the returned changes in the listener's script
 state together with its receipt. The receipt uses the original event sequence,
-separate from the P1 relationship delivery counter. The helper stages a
+separate from the memory relationship delivery counter. The helper stages a
 bounded batch, adding or subtracting the authored weight once per distinct
 source. Check the receipt with `checkReceipt` after restoring the ledger and
 accounts. Late reports cannot reopen a verdict. This example uses a deliberately
@@ -202,7 +198,7 @@ with the desktop qualification command and a fresh output directory. The
 test saves before and after verification, starts a new player for each load
 and compares the original and resumed trust, decisions and physical positions.
 
-## Personal goals and promises (P5)
+## Personal goals and promises
 
 Run `python3 -B tests/living_world/commitments/prepare.py build/my-promises` from the checkout with
 a fresh destination. Open its Community.judasproj and press Play. Mara collects a meal and carries
@@ -223,7 +219,7 @@ general inventory or automatic social rules.
 Run `node tests/living_world/commitments/check.mjs` and use `--commitments` with qualify.py
 for the Editor Play and relocated game checks, including fresh processes before and after outcomes.
 
-## Village Shifts (P6)
+## Village Shifts
 
 Generate a separate game with `python3 -B tests/living_world/routines/prepare.py build/my-village`.
 Open its Community.judasproj and press Play. Watch for about 25 seconds. At 60 fixed
@@ -254,7 +250,7 @@ simulation or daily reissue of the promise. Earlier workshops keep separate save
 Run `node tests/living_world/routines/check.mjs` and append `--routines` to the
 desktop qualification command above with a fresh output directory.
 
-## Garden Partners (P7)
+## Garden Partners
 
 Create a fresh project with `python3 -B tests/living_world/cooperation/prepare.py build/my-garden`.
 Open Community.judasproj and press Play. Mara prepares the east bed and asks Eli to
@@ -288,7 +284,7 @@ does not supply general inventory, offscreen scheduling or network arbitration.
 Run `node tests/living_world/cooperation/check.mjs` and add `--cooperation`
 to the desktop qualification command with a fresh output directory.
 
-## Village Store (P8)
+## Village Store
 
 Run `python3 -B tests/living_world/commons/prepare.py build/my-village` with a fresh
 destination and open its Community.judasproj. In Play, Ridge visitor Ren asks
@@ -316,7 +312,7 @@ arbitration or automatic sharing of private memories.
 Run `node tests/living_world/commons/check.mjs` and the workshop qualification
 command with `--commons` for the ballot, movement and cold-load checks.
 
-## Village Harvest (P9)
+## Village Harvest
 
 Run `python3 -B tests/living_world/harvest/prepare.py build/my-harvest` with a
 fresh destination. Open Community.judasproj and press Play. Eli eats the
@@ -340,12 +336,12 @@ plus completed crops minus meals against the saved balance.
 This is a two-person, one-resource example with dedicated stations. Crops
 enter shared storage directly. A missing counter can block its owner's share.
 There is no hauling, trading or offline simulation. This independent example
-leaves the council vote in P8 unchanged.
+leaves the council vote in Village Store unchanged.
 
 Run `node tests/living_world/harvest/check.mjs` and use `--harvest` with the
 workshop qualification command for actual movement and cold loads.
 
-## Market Day (P10)
+## Market Day
 
 Generate a fresh project with `python3 -B tests/living_world/barter/prepare.py build/my-market`.
 Open Community.judasproj and press Play. Vale has two grain and needs timber.
@@ -371,7 +367,7 @@ negotiate prices or implement multiplayer.
 Run `node tests/living_world/barter/check.mjs` and use `--barter` with the
 workshop qualification command for real movement, interruption and cold loads.
 
-## Harvest Pact (P11)
+## Harvest Pact
 
 Run `python3 -B tests/living_world/settlement/prepare.py build/my-pact` with a fresh
 destination and open Community.judasproj. Watch Vale eat its only ration and
@@ -388,7 +384,7 @@ loads and **R** restarts.
 One host owns the pantry, market receipts, meals, promise and Ridge's memory.
 Vale starts with one grain, Ridge with three timber. Each exchange transfers
 one of each and protects one reserve. Use the settlement ledger for stock,
-not the standalone P10 fixture's initial balances. Each step settles local
+not the standalone Market Day fixture's initial balances. Each step settles local
 needs before trade. The first deadline is tick 450, the second 1500. The
 second demand opens 400 ticks after Ridge eats. Production continues after
 the two market windows. The sample has two agents, fixed terms and stations,
@@ -397,7 +393,7 @@ no offline progression, shared multiplayer state or migration of old demos.
 Run `node tests/living_world/settlement/check.mjs` and the workshop qualification
 command with `--settlement` for continuous and interrupted runs.
 
-## Valley Survey (P12)
+## Valley Survey
 
 Run `python3 -B tests/living_world/population/prepare.py build/my-valley` in
 a checkout with a fresh destination. Open Community.judasproj and press Play.
@@ -461,7 +457,7 @@ Residents keep the same six-tick decision interval and independent ledgers.
 This fixed roster still advances each town once per tick on average. It
 bounds catch-up bursts and retains the original clear-lane assumptions.
 
-## Mill Survey (P13)
+## Mill Survey
 
 Generate a fresh project in the source checkout.
 
@@ -519,7 +515,7 @@ native decision and motor-phase time. Native decisions are nested in script
 time. Offscreen actors also stop casting shadows. Presented intervals include
 the effect of that visibility change.
 
-## Eastern Field Gate (P14)
+## Eastern Field Gate
 
 Generate a fresh project and open its `Community.judasproj` in the editor.
 
@@ -562,7 +558,7 @@ control earns the delivery receipts. Use `--graphics vulkan` or
 SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/mill_gate/verify.py build/native/judas .cache/my-gate/Community.judasproj .cache/gate-check
 ```
 
-## Mill Exchange (P15)
+## Mill Exchange
 
 Generate the project in a new folder from the repository root.
 
@@ -583,7 +579,7 @@ Watch the grain/timber balances in the HUD. Each grower has a separate native
 UtilityAgent. Travel and consent target the exchange berths and the addressed
 lot. The agreement requires both growers choosing its terms at their own
 supported berths. A later fixed tick can publish the receipt once, move one
-grain between the existing P11 pantries and transfer ownership of one earned
+grain between the existing Harvest Pact pantries and transfer ownership of one earned
 timber. The seller retains one grain. Both are unavailable for home work during
 the visit. Their clocks and local settlement rules continue. After a sale or
 the deadline they resume local actions and West walks home.
@@ -592,11 +588,9 @@ The two involved pairs stay in full native detail in this project. The grower
 uses the capsule's resolved position throughout the 64 m walk. A blocked
 path prevents agreement and expiry eventually ends the meeting. There is one
 authored route and one lot. The other four pairs keep their separate markets
-and P14 scheduling. This sample adds neither pathfinding nor general pricing.
+and Eastern Field Gate scheduling. This sample adds neither pathfinding nor general pricing.
 
-The P10 2D Market Day fixture already checks two arriving bodies, mutual consent
-and a one-shot lot. P11 connects that local receipt to crop production, meals
-and memory. P13 and P14 instantiate those ledgers independently per pair.
+Each local economy has its own ledger. Cross-mill trading requires matching both sides of a transfer.
 Here, the shared receipt is the evidence for one outgoing and one incoming
 grain on restore. The growers' timber balances derive from local receipts
 and the same cross-mill receipt. Loading a slot restores the native actors
@@ -611,5 +605,5 @@ SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/
 
 The test checks conservation, both native decisions, the route and agreement
 positions, a refused trade and the four uninvolved ledgers against the original
-P14 project. Separate processes load saves mid-route, between agreement and payment,
+Eastern Field Gate project. Separate processes load saves mid-route, between agreement and payment,
 and after payment.

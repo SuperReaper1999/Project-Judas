@@ -121,19 +121,7 @@ particle state, settings, queues and diagnostic readbacks. Conservative per-owne
 `gpuBytes` reservations include aliased storage and must not be summed as unique
 physical VRAM. Native `GpuParticleDiagnostics.geometryUploadBytes` counts actual
 uploads; `geometrySharedBytes` counts accepted aliases.
-The standalone collision microbenchmark excludes capture cost; world-level
-preparation must also be measured when assessing a game. A headless reproduction
-is available with `build/judas_particle_world_tests --idle-benchmark`.
-
-On 5 November 2026, Release GCC/Linux on Ryzen 5 5600, three alternating-order
-before/after pairs (250 static boxes, 30 warm-up + 300 measured ticks per process)
-measured twelve idle CPU collision emitters at **3.244–3.248 ms median before**
-and **0.00385–0.00389 ms after**. Before p95 was 3.273–3.692 ms, worst
-4.038–5.834 ms; after p95 was 0.00388–0.00393 ms, worst 0.00957–0.01189 ms.
-This isolates `UpdateVisualParticles`; it is not a measured whole-game speedup
-or a reproduction of the RPG's reported 61/25-second end-to-end comparison.
-Raw results, original failing controls and qualification metadata are retained
-in `docs/evidence/particle-idle-cost/`. The RPG and its selected SDK were untouched.
+To measure idle collision cost, run `build/native/judas_particle_world_tests --idle-benchmark` in a configured source build. Compare capture, uploaded bytes and live counts during emission, after the last particle dies and at the next burst. Include world preparation when estimating game cost.
 
 Wind is sampled once at the emitter per fixed step, then applies the simple
 acceleration `(windVelocity - particleVelocity) * 1/s`. It is a visual drag
@@ -164,9 +152,6 @@ accepts a finite fixed duration of at most 0.25 seconds; unsupported durations
 are diagnosed before simulation. GPU visual effects are unsuitable as authoritative gameplay state. Android and browser
 contexts use the portable path unless compute capability is genuinely present;
 desktop compute availability alone is not Android/browser qualification.
-This document does not assert that the new particle implementation has passed
-native Windows, Android-device or browser runtime qualification. Those results
-must be recorded separately against an exact build.
 
 CPU and GPU use the same seeded birth recipe for the extended emitter path, but
 their update timelines are not identical. An explicit CPU `burst` creates its
@@ -179,10 +164,7 @@ births. Saturated emission can therefore choose different future identities
 across the two backends, although a GPU batch admits a deterministic prefix. Choose CPU for deterministic or
 gameplay-authoritative effects.
 
-The native 100,000-birth near-origin control uses a 4e-5-metre / 4e-5-m/s
-trajectory tolerance over four gravity/wind steps; analytic collision controls
-use 1e-3 metres and m/s. These are qualified fixture tolerances, not a promise
-of the same absolute error at every chart location or after arbitrary long runs.
+Compare CPU and GPU trajectories near the origin and at the target world coordinates. Include long-lived effects and collisions. Floating-point error can grow with distance and time.
 
 ## Impact delivery and lifecycle
 
@@ -226,12 +208,12 @@ durable pending impact aggregates through a versioned participant. Live visual
 particle state, GPU handles, camera-sort scratch and render history remain
 transient. Extra cameras affect sorting/drawing rather than simulation cadence.
 
-Reliable observations use optional save participant `particle-impacts`, version1,
+Reliable observations use optional save participant `particle-impacts`, version 1,
 including the next sequence even when its queue is empty. A blocked partial
 captured step defers save preparation until its queue is consumed and the step
 finishes. Regions containing an undelivered producer or receiver remain pinned.
 After delivery, the empty queue's sequence survives regional suspension through
-optional streaming archive10; ordinary worlds retain their earlier format.
+streaming archive version 10 when regions retain impacts.
 Project migrations retain opaque observation bytes and cannot silently discard
 an unsupported participant. Records are validated before publication.
 Restored nonempty queues are sealed until one drain: new contacts cannot merge
@@ -245,10 +227,6 @@ state and deliberately resume/recreate visual effects. Reliable delivery protect
 the already captured observations and exposes backpressure; it is not a complete
 saved particle trajectory.
 
-## Intentional API correction
+## Request a burst
 
-`burst(count)` now requires an actual finite integer number in `[0,100000]`.
-It no longer coerces numeric strings, truncates fractions or wraps large values
-through uint32. Existing integer calls within the old bound keep their meaning;
-the new upper bound matches the authored maximum capacity. Bursts still respect
-remaining capacity and do not allocate an unbounded queue.
+Pass a finite integer from 0 through 100,000 to `burst(count)`. Numeric strings, fractions and out-of-range counts are invalid. Available capacity can limit the burst. Check the return value and emitter diagnostics before issuing more work.

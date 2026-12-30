@@ -49,7 +49,7 @@ scale. Keep interacting bodies coplanar; use sprite sorting rather than changing
 not predicted rotational sweeps; native simulation CCD handles moving bodies.
 Existing layer/tag/ignored-body/sensor filters apply. Invalid descriptors,
 unsupported casts and nonconvergence throw; no silent repaired hit.
-Spatial ray/sphere/capsule/box queries, `world.overlap` and `closestPoint` intentionally do not hit planar bodies. Multi-hit 2D overlaps/closest-surface queries are not part of this stage.
+Spatial ray, sphere, capsule and box queries, `world.overlap` and `closestPoint` exclude planar bodies. There are no multi-hit 2D overlap or closest-surface queries.
 
 ```js
 const body = player.body2D;

@@ -27,8 +27,7 @@ Place a light and a blocker, then move only the camera. Check selected lights, o
   relevance selection, the 1024-source/128-per-tile limits and observable overflow
   are preserved. GPU packing retains exact CPU record/index ordering. Three
   reusable input/output pairs have a 96 MiB allocation ceiling. Small lists use
-  CPU packing; auto chooses compute at 128 submitted entries. This is a measured
-  heuristic, not a claim that GPU work is always faster.
+  CPU packing. Auto selects compute at 128 submitted entries. Compare both paths on your target hardware.
 - Light-list shaders are statically specialised. Failed compute preparation falls
   back to CPU-filled SSBOs. Failed publication on both paths is reported rather
   than silently omitting lights. Portable contexts retain the texture reader.
@@ -38,9 +37,7 @@ Place a light and a blocker, then move only the camera. Check selected lights, o
   prevent exhausted work from being reported as darkness. See the exact
   [JudasJS lighting reference](judasjs/lighting.md).
 
-Renderer V2 still owns graphics contexts, resources, materials, submission and
-presentation. No competing renderer or game-specific lighting controller was
-introduced. The shared std140 transport contains 54 charts in 3,600 bytes.
+Renderer V2 owns graphics contexts, resources, materials, submission and presentation. The shared std140 transport holds 54 charts in 3,600 bytes.
 
 ## Supported budgets and limits
 

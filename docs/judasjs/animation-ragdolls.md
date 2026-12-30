@@ -12,7 +12,6 @@ event authoring, fixed-step sampling, blend policies, persistence and limitation
 tick, then pauses automatic advancement. `sample` reads the last completed sample.
 Both use model-local root motion and marker snapshots; JS decides gameplay.
 
-
 `entity.animation` returns a facade/null. Its `entityId` is a plain opaque field.
 `info` returns `{ready,playing,loop,speed,time,clip,clips,transitioning,
 transitionFraction,error,joints,layers}`. `clips` are `{name,duration,events}` (seconds; marker records have `id,name,time,data`);
@@ -84,13 +83,12 @@ within 0.015 m. Zero means no qualifying load. An unavailable body or contact
 sample returns `null`. Use a string joint key and a valid support entity.
 
 Mappings and constraints are authored via ordinary scene/editor/prefabs; JS does
-not construct mappings. joint joints/normal PhysicsWorld own articulation, pose-composition
+not construct mappings. PhysicsWorld joints own articulation. Pose composition
 resolves its physics contribution into the same skeleton. Owner translation
 follows physical root; reference orientation/scale remain fixed. Mapped body
 collisions are per-body, not owner-aggregate. Asset replacement/destruction/disable
 cleans articulation; mapped transient entities are not independently saved.
-**Historical animation–streaming-audio persistence limitation:** active ragdoll and mixer state were not persisted by legacy deltas. [save-slot slots](saves.md) now preserve active articulation and mixer state through the shared pose/physics path. Uniform positive mapped scale
-only, no owner rigid collider. The legacy enter/leave API remains available; IK/physical-animation adds explicitly selected physical regions below.
+Use a uniform positive scale on the mapped rig and leave the owner without a separate rigid collider. Use `enter()` and `leave()` for whole-rig transitions or configure the physical regions described below. A [full-world slot](saves.md) preserves supported active articulation and mixer state. Region suspension has stricter admission rules. Leave physical mode and finish a return before suspending an animated owner.
 See [mapping/lifecycle limits](../RAGDOLLS.md).
 
 ### `Ragdoll.receiveContactEvents`
@@ -139,7 +137,7 @@ joints return null; stale entity throws. Space is local (parent-relative), model
 In presentationUpdate, presented=true interpolates the entity root exactly as the
 renderer does. With IK/physical-animation enabled, joint-local poses interpolate the previous/current
 fixed final pose too, matching sockets/skinning for that same presentation sample.
-Legacy disabled-IK/physical-animation consumers retain their existing evaluated joint-local sample. Simulation reads never use presentation roots.
+With both systems disabled the joint-local pose uses the evaluated sample. Simulation reads never use presentation roots.
 
 ### Legacy two-bone position IK: `Animation.limb`
 
@@ -453,18 +451,11 @@ Declared IK targets/physical settings and authority state participate in normal 
 scene/prefab/save paths; disposable solve caches and GPU matrices are not serialized.
 [Save ownership](saves.md) · [CharacterMotor](character.md) · [Physics](physics.md).
 
-
 <a id="ragdollconfigurebalance-requestbalance-cancelbalance-balancestate-m77-candidate"></a>
 
 ## Ragdoll.configureBalance, requestBalance, cancelBalance, balanceState
 
-Judas plans bounded physical corrections; game scripts decide whether to attempt
-standing/recovery and whether to permit corrective steps. Configuration is explicit,
-optional and inactive until requested. The original bounded mechanical rig envelope
-and platform results are in [balance](../BALANCE.md). Subsequent [cold-save corrections](saves.md#joint-continuation-and-legacy-compatibility)
-preserve physical continuation in new captures; old snapshots without that history
-have a separate compatibility limit. These APIs do not provide a general humanoid
-gait or recovery guarantee.
+Configure balance explicitly. The game decides when to request a correction and whether to allow a step. Check the [balance envelope](../BALANCE.md) and [joint continuation rules](saves.md#joint-continuation-and-legacy-compatibility). Slots lacking physical history cannot reproduce warm continuation. These APIs do not guarantee a gait or successful recovery.
 
 - `configureBalance(configuration | null)` replaces inactive configuration. Requires
   a ready animated ragdoll; active ownership must be cancelled first. Six unique

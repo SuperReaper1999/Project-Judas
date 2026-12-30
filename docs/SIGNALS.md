@@ -58,7 +58,7 @@ bounded by the same combined capacities.
 
 ## Save boundary and limits
 
-Signals are transient. save-slot save capture neither flushes queues nor persists tokens,
+Signals are transient. Saving neither flushes queues nor persists tokens,
 subscriptions, payloads or delivery cursors. `state`/session store game facts;
 `start` and `restore` register via a shared helper without resetting restored facts.
 Fresh worlds/processes have empty queues. Required intent must be stored explicitly;

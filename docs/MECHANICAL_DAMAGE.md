@@ -16,12 +16,9 @@ omits defaults. Existing scene validation, entity references, prefab remapping,
 dependency retention and export carry the graph. Qualified region references use
 `powertrain-link:<link-name>:connection` and validate the foreign material/groups.
 
-Finite-strength saves use deformables participant 4 and retained region state 2.
-Original attachment binary rows remain unchanged; participant 1–3 and old retained
-records decode their original layouts with unlimited historical strengths.
+Finite and unlimited strengths share the same save contract. Full saves require `deformables` version 7 and retained state requires `Judas.DeformableState.5`.
 Material positions/velocities, plastic rest, released patches and structure broken bonds
 remain authoritative. Transient reactions and availability are reconstructed.
-This does not invent absent historical state or create a new identity system.
 
 JudasJS extends existing [Deformable](judasjs/deformables.md) options/observations
 and [Powertrain](judasjs/powertrains.md) snapshots/configuration; no new public
@@ -29,13 +26,7 @@ namespace, gameplay damage function or unsafe node memory is exposed.
 
 ## Reused foundations and ownership
 
-structure already supplies authored cohesive/rigid fracture, section stress, irreversible
-bonds and current connected components. bending supplies real tetrahedral elastic and
-plastic material, boundary collision and finite-mass Body attachments. wheel wheel
-mounts and traction use an ordinary chassis body's current transform. powertrain networks
-already resolve shaft inertia, contact load and bearing reactions.
-
-mechanical-damage connects those mechanisms instead of creating a second damage simulator:
+Structural fracture uses bonds and connected components. Tetrahedral deformation carries elastic and plastic state. Mounts follow the chassis transform while drivetrain constraints resolve shaft inertia, contact loads and bearing reactions. Connect them using these rules.
 
 1. A material arm attaches named groups to an ordinary root and a finite carrier.
 2. Existing node/body point constraints exchange actual impulses; a noncollinear
@@ -75,9 +66,7 @@ All substeps use the same existing physical constraints as an unlimited connecti
 Pending overload releases publish only after a successfully completed material
 step. Release applies no extra impulse, correction, teleport or velocity reset.
 There is no settling delay, budget increase or damage-specific physics cadence.
-The existing bending out-of-envelope solver stops with partial physical state;
-this change prevents pending release on a failed step, and does not promise
-transactional rollback of the whole physical solve.
+An out-of-envelope solve can stop with partial physical state. A failed step prevents pending release without rolling back the whole solve.
 
 Finite strength requires a **dynamic Body** target. Prescribed world, bone,
 static and kinematic targets have no measured finite-mass reaction in this path
@@ -123,6 +112,6 @@ repeating impulses, body integration or shaft-angle advancement.
 - No automatic assembly inference, repair, mesh recooking, strength degradation
   curve or material-to-joint arbitrary-joint capacity mapping.
 - Current deformed boundary uses existing contact/raycast capabilities; this does
-  not add exact soft CCD, shape-query shape casts, motor blocking or deformable collision-event events.
+  not add exact soft CCD, shape casts, motor blocking or deformable collision events.
 - Extreme folding/inversion and disconnected/unavailable dependencies retain
   explicit diagnostics and existing bounded envelopes. No hidden stabilization.
