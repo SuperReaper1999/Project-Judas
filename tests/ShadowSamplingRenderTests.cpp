@@ -43,7 +43,7 @@ GLuint Compile(GLenum kind, const std::string& source) {
 
 std::string ProductionFunction() {
     const std::string text=JudasRender::Shaders::Source(JudasRender::Shaders::Builtin::MeshFragment);
-    const auto begin=text.find("float ShadowComparison(");
+    const auto begin=text.find("uniform sampler2DArray uShadowMaps;");
     const auto sampler=text.find("float ComputeShadowFactor(",begin);
     const auto end=text.find("\n}",sampler);
     if(begin==std::string::npos||sampler==std::string::npos||end==std::string::npos)
@@ -52,7 +52,7 @@ std::string ProductionFunction() {
     const auto sunEnd = text.find("\n}", sun);
     if (sun == std::string::npos || sunEnd == std::string::npos)
         throw std::runtime_error("Production cascade selection not found in ShaderLibrary");
-    return text.substr(begin,end+2-begin) + "\n" + text.substr(sun,sunEnd+2-sun);
+    return text.substr(begin,sunEnd+2-begin);
 }
 
 glm::mat4 LightMatrix(float projective) {
@@ -60,10 +60,107 @@ glm::mat4 LightMatrix(float projective) {
     result[0][3] = projective;
     return result;
 }
+// Keep the face projection independent of face selection. Each face in each
+// light has a different lit texel, including the second light's six layers.
+void PointContracts(GLuint program, bool cubeViews) {
+    const auto uniform = [&](const char* name) { return glGetUniformLocation(program, name); };
+    glUniform1i(uniform("testPoint"), true);
+    for (int i = 6; i < 18; ++i) {
+        const auto name = "uLightSpaceMatrix[" + std::to_string(i) + "]";
+        glUniformMatrix4fv(uniform(name.c_str()), 1, GL_FALSE, glm::value_ptr(glm::mat4(1)));
+    }
+    const glm::vec3 axes[] = {{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}};
+    for (bool split : {false, true}) {
+        glUniform1i(uniform("uSeparateShadowMaps"), split);
+        const int offset = split ? 0 : 6;
+        GLuint array = 0, cube = 0;
+        glGenTextures(1, &array);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, array);
+        const auto configure = [](GLenum target) {
+            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        };
+        configure(GL_TEXTURE_2D_ARRAY);
+        if (cubeViews) {
+            glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_DEPTH_COMPONENT24, kSize, kSize, offset + 12);
+            glGenTextures(1, &cube);
+            glTextureView(cube, GL_TEXTURE_CUBE_MAP_ARRAY, array, GL_DEPTH_COMPONENT24, 0, 1, offset, 12);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, cube);
+            configure(GL_TEXTURE_CUBE_MAP_ARRAY);
+            glActiveTexture(GL_TEXTURE0);
+        } else {
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, kSize, kSize, offset + 12,
+                         0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        }
+        std::vector<float> map((offset + 12)*kSize*kSize, .25f);
+        const auto texel = [&](int face, int x, int y) -> float& {
+            return map[((offset + face)*kSize + y)*kSize + x];
+        };
+        const auto upload = [&] {
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, kSize, kSize, offset + 12,
+                            GL_DEPTH_COMPONENT, GL_FLOAT, map.data());
+        };
+        const auto sample = [&](int light, glm::vec3 direction, float x, float y, float expected,
+                                const std::string& label) {
+            glUniform1i(uniform("requestedSlot"), 6 + 6*light);
+            glUniform3fv(uniform("direction"), 1, glm::value_ptr(direction));
+            glUniform3f(uniform("point"), x*2/kSize-1, y*2/kSize-1, 0);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            float value = -1;
+            glReadPixels(kSize/2, kSize/2, 1, 1, GL_RED, GL_FLOAT, &value);
+            Check(std::abs(value-expected) < 1e-5f, (split ? "split " : "unified ") + label);
+        };
+        glUniform3f(uniform("plane"), 0, 0, 0);
+        for (int face = 0; face < 12; ++face) texel(face, 9+4*face, 12) = .75f;
+        upload();
+        // Phase (.25,.75) gives the outer tap .75*.75/9.
+        for (int face = 0; face < 12; ++face)
+            sample(face/6, axes[face%6], 10.75f+4*face, 11.25f, .0625f, "point face "+std::to_string(face));
+        glUniform1i(uniform("uFastShadows"), 1);
+        for (int face = 0; face < 12; ++face)
+            sample(face/6, axes[face%6], 9.5f+4*face, 12.5f, 1.f, "fast point face "+std::to_string(face));
+        glUniform1i(uniform("uFastShadows"), 0);
+        sample(0, {1,-1,1}, 10.75f, 11.25f, .0625f, "X wins three-way tie");
+        sample(1, {-1,0,1}, 38.75f, 11.25f, .0625f, "-X wins Z tie");
+        sample(1, {0,-1,1}, 46.75f, 11.25f, .0625f, "-Y wins Z tie");
+
+        std::fill(map.begin(), map.end(), .25f);
+        for (int x : {0,63}) {
+            for (int y : {0,63}) texel(11,x,y) = .75f;
+            texel(11,x,10) = texel(11,10,x) = .75f;
+        }
+        upload();
+        // Clamped edge coverage is 2.25/3 along each constrained axis.
+        for (float x : {.25f,63.75f}) {
+            for (float y : {.25f,63.75f}) sample(1, axes[5], x, y, .5625f, "point corner");
+            sample(1, axes[5], x, 10.5f, .25f, "vertical edge");
+            sample(1, axes[5], 10.5f, x, .25f, "horizontal edge");
+        }
+        // A tilted plane with only two taps just above the biased depth.
+        glUniform3f(uniform("plane"), .25f, -.125f, 0);
+        for (int y=10; y<=13; ++y)
+            for (int x=9; x<=12; ++x) {
+                float depth = .5f + (.25f*(x+.5f-10.75f) - .125f*(y+.5f-11.25f))/kSize;
+                const bool lit = (x==11 && y==10) || (x==10 && y==11);
+                texel(8,x,y) = depth - .00001f + (lit ? .000002f : -.000002f);
+            }
+        upload();
+        sample(1, axes[2], 10.75f, 11.25f, 2.f/9, "sloped point receiver near bias");
+        glUniform1i(uniform("uFastShadows"), 1);
+        sample(1, axes[2], 10.75f, 11.25f, .625f, "fast point filter near bias");
+        glUniform1i(uniform("uFastShadows"), 0);
+        Check(glGetError()==GL_NO_ERROR, "point shadow GL state");
+        if (cube) glDeleteTextures(1, &cube);
+        glDeleteTextures(1, &array);
+    }
+}
 } // namespace
 
 int main() {
-    const auto exercise = [](const std::string& version) {
+    const auto exercise = [](const std::string& version, bool cube) {
         const auto function = ProductionFunction();
         std::printf("Testing %s", version.c_str());
         const auto vertex = Compile(GL_VERTEX_SHADER, version + R"GLSL(
@@ -73,10 +170,11 @@ void main() {
     uv = p * .5 + .5;
     gl_Position = vec4(p, 0, 1);
 })GLSL");
-        const auto fragment = Compile(GL_FRAGMENT_SHADER, version + R"GLSL(
-uniform sampler2DArray uShadowMaps;
-uniform mat4 uLightSpaceMatrix[54];
-uniform int uFastShadows, uSunCascadeCount;
+        std::printf("Point shadows via %s\n", cube ? "array and cube view" : "array only");
+        const auto fragment = Compile(GL_FRAGMENT_SHADER, version + "#define JUDAS_SPLIT_SHADOWS 1\n" +
+            (cube ? "#define JUDAS_CUBE_ARRAY 1\n" : "") + R"GLSL(
+uniform bool testPoint;
+uniform vec3 direction;
 uniform bool testSun;
 uniform vec3 plane;
 uniform bool tiled, fixedPoint;
@@ -84,14 +182,21 @@ uniform vec3 point;
 uniform int requestedSlot;
 in vec2 uv;
 out vec4 color;
-vec3 shadowWorldDx, shadowWorldDy;
-bool samplingPointShadow = false;
+
 )GLSL" + function + R"GLSL(
 void main() {
     vec2 xy = uv * 2.0 - 1.0;
     vec3 p = fixedPoint ? point : vec3(xy, dot(plane.xy, xy) + plane.z);
+    if(testPoint) {
+        vec2 delta = uv - vec2(32.5/64.0);
+        p = point + vec3(delta, dot(plane.xy,delta));
+    }
     shadowWorldDx = dFdx(p);
     shadowWorldDy = dFdy(p);
+    if(testPoint) {
+        color = vec4(vec3(LocalShadow(requestedSlot,0,p-direction,p,1.0)),1);
+        return;
+    }
     int slot = tiled && uv.x >= .5 ? 1 : requestedSlot;
     color = vec4(vec3(testSun ? SunShadow(p, 1.0) : ComputeShadowFactor(slot, p, 1.0)), 1);
 })GLSL");
@@ -139,6 +244,7 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         const auto uniform = [&](const char* name) { return glGetUniformLocation(program, name); };
         glUniform1i(uniform("uShadowMaps"), 0);
+        if (cube) glUniform1i(uniform("uPointShadowMaps"), 1);
         glUniform1i(uniform("requestedSlot"), 0);
 
         std::vector<float> pixels(kSize * kSize * 4), atlas(kSize * kSize * 2);
@@ -355,6 +461,7 @@ void main() {
         Check(std::abs(pixels[0] - 1) < 1e-5f, "outside-chart receiver remains lit");
         Check(glGetError() == GL_NO_ERROR, "no GL errors during production sampling controls");
 
+        PointContracts(program, cube);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(1, &output);
@@ -369,8 +476,8 @@ void main() {
         if (!host.Init("Shadow sampling contracts", kSize, kSize, false, error))
             throw std::runtime_error(error);
 
-        exercise("#version 330 core\n");
-        if (host.GraphicsCaps().modernTier) exercise("#version 450 core\n");
+        exercise("#version 330 core\n", false);
+        if (host.GraphicsCaps().modernTier) exercise("#version 450 core\n", host.GraphicsCaps().textureViews);
         host.Shutdown();
         std::printf("SUMMARY %u checks %u failures\n", checks, failures);
         return failures ? 1 : 0;

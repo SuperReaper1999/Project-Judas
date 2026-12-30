@@ -259,7 +259,9 @@ float ComputeShadowFromChart(sampler2DArray depthMaps, int layer, int slot, vec3
     float bias=slot>=6?max(0.00004*(1.0-ndotl),0.00001):max(0.006*(1.0-ndotl),0.0015); // Existing numerical bias, unchanged.
     float lit=0.0;
 #if __VERSION__ >= 400 && !defined(GL_ES)
-    if (uFastShadows==0 && !samplingPointShadow) {
+    if (uFastShadows==0) {
+        // PointFace already chose the array layer aliased by the cube view.
+        // Keep all taps on that face, as in the clamped scalar filter.
         // Gather at the corner shared by each group of four texels.
         // Array samplers clamp to edge, so clamp the receiver plane too.
         vec2 corner = vec2(center);
