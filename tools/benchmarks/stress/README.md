@@ -162,3 +162,20 @@ the same ticks. Live comparisons need the same timed exposure and starting
 tick. Report the interval crossing the deadline, actual ticks per elapsed
 second, clipping, cap hits and discarded time. Frame-count-only live runs
 do not measure a common duration.
+
+The passive rig uses a hinge between Cranial and Pivot. Its stops are set at
+±0.65 radians (37°) about local X. These are physical constraints. Under
+heavy pile impacts the solver can overshoot them (63° observed). This rig
+allows a nod without an independent sideways tilt or turn. Recovery Lab's
+driven rig is unchanged.
+For historical timings, regenerate in a separate fresh directory with
+`--free-neck` to restore the original unrestricted ball joint. Compare like
+with like because the extra angular constraints change how the pile lands.
+
+To check both stops, floor impact, visible pose and a mid-fall restore, run
+the focused test against the default generated rig after building
+`judas_ragdoll_tests`.
+
+```sh
+python3 tools/workspace_storage.py run -- build/native/judas_ragdoll_tests --neck .cache/axial-input/rig
+```

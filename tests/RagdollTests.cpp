@@ -13,7 +13,86 @@
 int checks=0,failures=0;
 void Check(bool ok,const char* text){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",text);}
 bool Near(glm::vec3 a,glm::vec3 b,float tolerance=2e-4f){return glm::length(a-b)<tolerance;}
+// Exercise the actual generated stress rig, including its authored joint frames.
+// A final quaternion alone cannot distinguish a stationary head from a full turn.
+static int PassiveNeck(const std::filesystem::path& project){
+    Scene scene;
+    std::string error;
+    if(!LoadSceneFromFile((project/"Scenes/separated.judas").string(),scene,error)){
+        std::puts(error.c_str());
+        return 1;
+    }
+    for(unsigned i=11;i<110;++i)scene.DestroyObject(i);
+    auto* actor=scene.Find(10);
+    if(!actor||!actor->render||!actor->ragdoll||actor->ragdoll->bones.size()!=14)return 1;
+    actor->scripts.clear();
+    auto valid=[](const RagdollDefinition& rig){
+        if(rig.bones.size()!=14)return false;
+        const auto& neck=rig.bones[1];
+        const auto& joint=neck.constraint;
+        return neck.joint=="Cranial"&&neck.parent=="Pivot"&&joint.type==JointType::Hinge&&
+               joint.limits&&joint.lower==-.65f&&joint.upper==.65f;
+    };
+    Check(valid(*actor->ragdoll),"passive neck has an authored bounded hinge");
+    EngineHost host;
+    if(!host.Init("Passive neck",320,240,false,error))return 1;
+    host.OpenProjectAssets(project.string(),(project/"Assets").string());
+    auto& resources=host.Resources();
+    resources.GetMesh(actor->render->meshAsset,error);
+    resources.WaitForAll();
+    RuntimeWorld original,restored;
+    if(!original.Build(scene,&resources,error)){std::puts(error.c_str());return 1;}
+    auto step=[&](RuntimeWorld& world){StepPlayedWorld(world,host.GetWindow(),1.f/60);};
+    for(int i=0;i<12;++i)step(original);
+    std::map<std::string,SaveChunk> chunks;
+    Scene snapshot;
+    if(!original.RagdollActive(10)||!WorldPersistence::Capture(original,chunks,error)||
+       !WorldPersistence::SceneFrom(chunks,snapshot,error)||
+       !restored.Build(snapshot,&resources,error,nullptr,nullptr,true)||
+       !WorldPersistence::Prepare(restored,error)||!WorldPersistence::Restore(restored,chunks,error)){
+        std::puts(error.c_str());
+        return 1;
+    }
+    const auto* savedActor=snapshot.Find(10);
+    Check(savedActor&&savedActor->ragdoll&&valid(*savedActor->ragdoll)&&restored.RagdollActive(10),
+          "mid-fall restore keeps neck settings");
+    for(auto* world:{&original,&restored}){
+        auto& physics=world->Physics();
+        auto head=world->RuntimeBody(world->RagdollBody(10,"Cranial"));
+        auto body=world->RuntimeBody(world->RagdollBody(10,"Pivot"));
+        auto floor=world->RuntimeBody(1);
+        if(!head.IsValid()||!body.IsValid()||!floor.IsValid())return 1;
+        bool contact=false,bounded=true,coherent=true;
+        float low=0,high=0;
+        for(int i=0;i<160;++i){
+            // Excite both stops in free fall, then let the floor impact play out.
+            if(i==0||i==5)
+                physics.SetAngularVelocity(head,physics.GetTransform(body).rotation*
+                                                glm::vec3(i==0?18.f:-18.f,0,0));
+            step(*world);
+            for(const auto& e:physics.LastStepTouchEvents())
+                if(e.phase!=PhysicsWorld::TouchPhase::Exit&&(e.a.id==floor.id||e.b.id==floor.id))
+                    contact=true;
+            auto q=glm::normalize(glm::inverse(physics.GetTransform(body).rotation)*physics.GetTransform(head).rotation);
+            if(q.w<0)q=-q;
+            float angle=2*std::atan2(q.x,q.w);
+            low=std::min(low,angle);
+            high=std::max(high,angle);
+            bounded&=std::abs(angle)<.67f&&std::hypot(q.y,q.z)<.01f;
+            SceneTransform h,b;
+            coherent&=world->JointPose(10,"Cranial","world",1,h)&&world->JointPose(10,"Pivot","world",1,b)&&
+                      std::abs(glm::dot(glm::normalize(glm::inverse(b.rotation)*h.rotation),q))>1-1e-5f;
+        }
+        std::printf("neck range %.6f .. %.6f rad\n",low,high);
+        Check(contact&&low<-.55f&&high>.55f,"drop exercises both directions and contacts the floor");
+        Check(bounded&&coherent,"physical and skinned head remain bounded throughout impact");
+    }
+    restored.Destroy();
+    original.Destroy();
+    return failures?1:0;
+}
 int main(int argc,char** argv){
+ if(argc==3&&std::string(argv[1])=="--neck")return PassiveNeck(std::filesystem::absolute(argv[2]));
  namespace fs=std::filesystem;fs::path out=argc==3?argv[2]:"build/m48-focused";fs::create_directories(out);std::string error;Scene scene,round;
  Check(LoadSceneFromFile("tests/fixtures/animation/ragdoll.judas",scene,error),"ordinary authored ragdoll scene loads");
  if(failures){std::puts(error.c_str());return 1;}std::string text;SaveSceneToString(scene,text);Check(LoadSceneFromString(text,round,error)&&ScenesEqual(scene,round),"mapping/passive constraints serialize normally");

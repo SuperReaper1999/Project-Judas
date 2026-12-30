@@ -109,6 +109,10 @@ for i,name in enumerate(names):
  off=[0,offsets[a],-.042 if a==4 else -.055 if a==7 else 0]
  offset=mul(mul(M,np.r_[0,off]),inv(M))[1:]
  props={'joint':json.dumps(name),'parent':json.dumps(names[parent] if i else ''),'shape':0,'offset':vec(offset),'orientation':vec(M),'half-extents':vec(half[a]),'radius':.05,'mass':mass[a],'friction':.95,'restitution':0,'layer':0,'mask':2**64-1,'suppress-parent':'true','auto-anchors':'true','constraint':2,'enabled':'true','anchor-a':'0 0 0','anchor-b':'0 0 0','frame-a':'1 0 0 0','frame-b':'1 0 0 0','limits':'false','lower':-2.9,'upper':2.9}
+ # The passive benchmark has no recovery controller. Its bind-local X
+ # hinge allows a nod but prevents free rotation after impact.
+ if name == 'Cranial' and '--passive-neck' in sys.argv[2:]:
+  props.update(constraint=1, limits='true', lower=-.65, upper=.65)
  for k,v in props.items():scene+=f'  ragdoll.bone.{i}.{k} {v}\n'
 if fall:
  scene=scene.replace('0 -0.845 0','0 0 0').replace('animation.clip "Rise"','animation.clip "Idle"')

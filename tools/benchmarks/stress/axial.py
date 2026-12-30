@@ -44,8 +44,11 @@ def loose(src, dest, kind):
     return dest / src.name
 
 
-def performers(root, build):
-    subprocess.run([sys.executable, '-B', ROOT/'tests/recovery_lab/generate.py', root], check=True)
+def performers(root, build, *, free_neck=False):
+    generator = [sys.executable, '-B', ROOT/'tests/recovery_lab/generate.py', root]
+    if not free_neck:
+        generator.append('--passive-neck')
+    subprocess.run(generator, check=True)
     subprocess.run([build/'judas_model_import_cli', '--recipe',
                     root/'Imports/performer.judasimport'], check=True)
     (root/'Assets/scripts/lab.js').write_text(CAMERA)
@@ -87,6 +90,8 @@ def main():
     ap.add_argument('build', type=Path)
     ap.add_argument('out', type=Path)
     ap.add_argument('--cooked', type=Path, help='optional original 1024 cooked-cylinder project')
+    ap.add_argument('--free-neck', action='store_true',
+                    help='reproduce the original unconstrained neck for historical comparisons')
     args = ap.parse_args()
     out = args.out.resolve()
     cases = {}
@@ -101,7 +106,7 @@ def main():
         for kind in ('cylinder', 'capsule'):
             dest = loose(src, out/kind, kind)
             cases[kind] = dict(project=str(dest), track=5000, pulse=True)
-    performers(out/'rig', args.build.resolve())
+    performers(out/'rig', args.build.resolve(), free_neck=args.free_neck)
     for name in ('separated', 'pile'):
         cases[name] = dict(project=str(out/'rig'/(name+'.judasproj')), track=10, pulse=False)
     for case in cases.values():
