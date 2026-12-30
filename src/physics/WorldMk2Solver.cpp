@@ -1,4 +1,5 @@
 #include "WorldInternal.h"
+#include "HingeStop.h"
 #include "ResidentMesh.h"
 #include <thread>
 #include "WorldMk2Policy.h"
@@ -1532,6 +1533,24 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
                 requiredContinuous[state[row.a].slot]=1;
                 requiredContinuous[state[row.b].slot]=1;
             }
+        }
+        // Final contacts and split projection run after the speculative joint
+        // rows. Check the outbound motion even if no stop was armed earlier.
+        for (const auto& input : inputs) {
+            const auto& j = input.state->settings;
+            if (j.type != JointType::Hinge || !j.limits)
+                continue;
+            const auto ia = stateOf.find(input.a), ib = stateOf.find(input.b);
+            const auto projection = [&](auto it) {
+                return it == stateOf.end() ? glm::vec3(0) :
+                    contactProjectionAngular[it->second] + pseudoAngular[it->second];
+            };
+            const auto oldA = projection(ia), oldB = projection(ib);
+            auto pa = oldA, pb = oldB;
+            if (!FinishHingeStop(*input.state, *input.a, *input.b, pa, pb, h))
+                continue;
+            if (ia != stateOf.end()) pseudoAngular[ia->second] += pa - oldA;
+            if (ib != stateOf.end()) pseudoAngular[ib->second] += pb - oldB;
         }
         std::vector<std::vector<RigidMotionSegment>> interval(state.size());
         for (std::size_t i = 0; i < state.size(); ++i) {

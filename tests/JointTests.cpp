@@ -3,7 +3,124 @@
 #include <chrono>
 #include <cstdio>
 int checks=0,failures=0;void Check(bool pass,const char* label){++checks;failures+=!pass;std::printf("%s %s\n",pass?"PASS":"FAIL",label);}
+namespace {
+// Coaxial separated spheres isolate the angular row. There is no external
+// torque about X and no reason to brake the permitted common spin.
+void HingeMomentum() {
+    PhysicsWorld world;
+    world.Init();
+    const auto a = world.CreateDynamicSphere({-.3f,0,0},.1f,1,0,0);
+    const auto b = world.CreateDynamicSphere({ .3f,0,0},.2f,2,0,0);
+    JointSettings j;
+    j.type = JointType::Hinge;
+    j.bodyA = a;
+    j.bodyB = b;
+    j.anchorA = {.3f,0,0};
+    j.anchorB = {-.3f,0,0};
+    j.limits = true;
+    j.lower = -.35f;
+    j.upper = .65f;
+    const auto handle = world.CreateJoint(j);
+    world.SetAngularVelocity(a, {-8,0,0});
+    world.SetAngularVelocity(b, { 4,0,0});
+    const auto ia = world.GetInertiaWorld(a)[0][0], ib = world.GetInertiaWorld(b)[0][0];
+    const float initial = -8*ia + 4*ib;
+    float energy = (64*ia + 16*ib)*.5f;
+    bool conserved = true;
+    for (int i = 0; i < 30; ++i) {
+        world.Step(1.f/60);
+        const float x = world.GetAngularVelocity(a).x, y = world.GetAngularVelocity(b).x;
+        const float next = .5f*(ia*x*x + ib*y*y);
+        conserved &= std::abs(ia*x+ib*y-initial)<1e-5f && next<=energy+1e-5f;
+        energy = next;
+        if (i == 0)
+            Check(std::abs(y-x-12)<.001f, "unimpeded hinge travel inside the stops");
+    }
+    JointState state;
+    Check(world.GetJoint(handle,state) && std::abs(state.coordinate-j.upper)<.001f &&
+          std::abs(world.GetAngularVelocity(a).x-world.GetAngularVelocity(b).x)<.001f,
+          "stop removes outgoing relative spin and preserves common rotation");
+    Check(conserved, "hinge angular impulse preserves axial momentum without adding kinetic energy");
+}
+// Arrival after the regular joint solve. Two different radii put the
+// rebounds at different instants in the same public step.
+void HingeRebound(float sign) {
+    PhysicsWorld world;
+    world.Init();
+    world.CreateStaticBox({0,-.5f,0},{10,.5f,10},1,.5f);
+    constexpr float y = .2f + .01f;
+    const auto a = world.CreateDynamicSphere({0,y,0},.2f,1,1,.5f);
+    const auto b = world.CreateDynamicSphere({.6f,y,0},.1f,2,1,.5f);
+    JointSettings j;
+    j.type = JointType::Hinge;
+    j.bodyA = a;
+    j.bodyB = b;
+    j.anchorA = {.3f,0,0};
+    j.anchorB = {-.3f,0,0};
+    j.limits = true;
+    j.lower = -.01f;
+    j.upper = .01f;
+    const auto handle = world.CreateJoint(j);
+    for (auto body : {a,b})
+        world.SetLinearVelocity(body,{0,-12,sign*12});
+    world.Step(1.f/60);
+    const auto r = glm::inverse(world.GetTransform(a).rotation)*world.GetTransform(b).rotation;
+    const float angle = sign*2*std::atan2(r.x,r.w);
+    JointState state;
+    Check(world.LastStepStats().impactResponsesApplied >= 2 && world.GetJoint(handle,state) &&
+          sign*state.reactionAngularImpulse.x > 0, "successive rebounds load the hinge at impact");
+    Check(angle > .008f && angle <= j.upper+.0001f, "arrival consumes only remaining angular travel");
+}
+void LoadedHingeDrop(float side) {
+    PhysicsWorld world;
+    world.Init();
+    constexpr float dt = 1.f / 60, stop = .65f;
+    const auto q = glm::angleAxis(side * 2.5f, glm::vec3(1,0,0));
+    const glm::vec3 start(0,1,0);
+    const auto floor = world.CreateStaticBox({0,-.5f,0}, {10,.5f,10}, .95f, 0);
+    const auto a = world.CreateDynamicSphere(start + q * glm::vec3(0,.57f,0), .1f, 5, .95f, 0);
+    const auto b = world.CreateDynamicBox(start, {.2f,.3f,.13f}, 32, .95f, 0);
+    for (auto body : {a,b}) {
+        world.ResetBody(body, world.GetTransform(body).position, q);
+        world.SetLinearVelocity(body, {0,-12,side*12});
+    }
+    JointSettings joint;
+    joint.type = JointType::Hinge;
+    joint.bodyA = a;
+    joint.bodyB = b;
+    joint.anchorA = {0,-.01f,0};
+    joint.anchorB = {0,.56f,0};
+    joint.limits = true;
+    joint.lower = -stop;
+    joint.upper = stop;
+    const auto handle = world.CreateJoint(joint);
+    bool hit = false;
+    float peak = 0, toward = 0, impulse = 0;
+    for (int tick = 0; tick < 65; ++tick) {
+        for (auto body : {a,b})
+            world.ApplyForce(body, {0,-9.81f * world.GetMass(body),0});
+        world.Step(dt);
+        for (const auto& e : world.LastStepTouchEvents())
+            hit |= e.a.id == floor.id || e.b.id == floor.id;
+        auto r = glm::inverse(world.GetTransform(a).rotation) * world.GetTransform(b).rotation;
+        if (r.w < 0) r = -r;
+        const float angle = 2 * std::atan2(r.x,r.w);
+        peak = std::max(peak, std::abs(angle));
+        toward = std::max(toward, -side * angle);
+        JointState state;
+        if (world.GetJoint(handle,state))
+            impulse = std::max(impulse,glm::length(state.reactionAngularImpulse));
+    }
+    std::printf("Loaded hinge side %.0f, peak %.6f, directed travel %.6f, impulse %.6f\n",
+                side,peak,toward,impulse);
+    Check(hit && toward > .62f && impulse > 0, "oblique impact exercises the authored hinge stop");
+    Check(peak <= stop + .001f, "mirrored floor impacts stay within hinge travel at every tick");
+}
+}
 int main(){
+ HingeMomentum();
+ HingeRebound(-1);HingeRebound(1);
+ LoadedHingeDrop(-1);LoadedHingeDrop(1);
  for(auto type:{JointType::Fixed,JointType::Hinge,JointType::Ball,JointType::Slider}){
   PhysicsWorld w;w.Init();auto b=w.CreateDynamicBox({0,0,0},{.5f,.5f,.5f},1,0,0);JointSettings s;s.type=type;s.bodyA=b;
   auto h=w.CreateJoint(s);Check(h.IsValid(),"joint creation");

@@ -4,6 +4,7 @@
 #include "Mk2PlasticContact.h"
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
 #include "WorldInternal.h"
+#include "HingeStop.h"
 #include "WorldMk2Policy.h"
 
 #include <queue>
@@ -74,6 +75,86 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         return body.isDynamic && !body.isKinematic && !body.rigidBody.IsStatic() &&
                !body.simulationSuspended && !body.sensor && !body.queryOnly;
     };
+    // Only dynamic endpoints propagate impulses. A shared fixed support must
+    // never join otherwise independent mechanisms. Build in joint order.
+    struct Endpoint {
+        std::vector<JointState*> stops;
+        glm::vec3 splitDelta{0};
+        bool outgoing = false, visited = false;
+    };
+    std::vector<Endpoint> stopEndpoints;
+    for (auto& joint : joints) {
+        const auto& j = joint.state.settings;
+        if (j.type != JointType::Hinge || !j.limits || !JointActive(joint))
+            continue;
+        // Do not retime a sensor or a suspended dynamic endpoint as if it
+        // participated in the impact frontier.
+        const auto supported = [&](BodyHandle handle) {
+            if (!handle.IsValid()) return true;
+            const auto slot = handle.id & kSlotMask;
+            return movable(slot) || bodies[slot].isKinematic || bodies[slot].rigidBody.IsStatic();
+        };
+        if (!supported(j.bodyA) || !supported(j.bodyB)) continue;
+        for (auto handle : {j.bodyA, j.bodyB}) {
+            if (!handle.IsValid() || !movable(handle.id & kSlotMask))
+                continue;
+            if (stopEndpoints.empty()) stopEndpoints.resize(bodies.size());
+            stopEndpoints[handle.id & kSlotMask].stops.push_back(&joint.state);
+        }
+    }
+    const auto projectionAt = [&](unsigned slot, double at) {
+        const auto& path = bodies[slot].motion.Segments();
+        const auto leaf = std::upper_bound(path.begin(), path.end(), at,
+            [](double t, const auto& segment) { return t < segment.begin; });
+        return leaf == path.begin() ? glm::vec3(0) : (leaf - 1)->angularProjection;
+    };
+    const auto finishStops = [&](std::vector<unsigned>& changed, double at) {
+        // The primary or recurrent contact solve owns the outgoing states.
+        // An untouched neighbour still owns a trajectory, not a pose at hit.
+        for (auto slot : changed)
+            if (movable(slot)) stopEndpoints[slot].outgoing = true;
+        const auto pose = [&](unsigned slot) {
+            return stopEndpoints[slot].outgoing ? bodies[slot].rigidBody : PoseAt(slot, at);
+        };
+        const auto publish = [&](unsigned slot, const RigidBody& body, glm::vec3 spin,
+                                 glm::vec3 splitDelta) {
+            if (!movable(slot) || (spin == body.angularVelocity && splitDelta == glm::vec3(0)))
+                return;
+            auto& endpoint = stopEndpoints[slot];
+            if (!endpoint.outgoing) {
+                changed.push_back(slot);
+                endpoint.outgoing = true;
+            }
+            if (bodies[slot].sleeping) {
+                Wake(slot);
+                mk2ContinuousAwakened = true;
+            }
+            bodies[slot].rigidBody = body;
+            endpoint.splitDelta += splitDelta;
+        };
+        // Visit a redirected peer as well. Every changed trajectory goes back
+        // through the normal retime, incident resweep and discovery below.
+        for (std::size_t i = 0; i < changed.size(); ++i) {
+            const unsigned slot = changed[i];
+            auto& endpoint = stopEndpoints[slot];
+            if (!endpoint.outgoing) continue;
+            endpoint.visited = true;
+            for (auto* state : endpoint.stops) {
+                const auto& j = state->settings;
+                const unsigned x = j.bodyA.id & kSlotMask, y = j.bodyB.id & kSlotMask;
+                const bool haveB = j.bodyB.IsValid();
+                if (haveB && stopEndpoints[slot == x ? y : x].visited) continue;
+                auto a = pose(x), b = haveB ? pose(y) : worldAnchor;
+                const auto spinA = a.angularVelocity, spinB = b.angularVelocity;
+                const auto oldA = projectionAt(x, at) + stopEndpoints[x].splitDelta;
+                const auto oldB = haveB ? projectionAt(y, at) + stopEndpoints[y].splitDelta : glm::vec3(0);
+                auto pa = oldA, pb = oldB;
+                if (!FinishHingeStop(*state, a, b, pa, pb, float(stepDuration - at))) continue;
+                publish(x, a, spinA, pa - oldA);
+                if (haveB) publish(y, b, spinB, pb - oldB);
+            }
+        }
+    };
     // Continue (or hold) a body's ledger from `at` with its current velocity.
     const auto retime = [&](unsigned slot, double at, bool hold, bool resolved = true,
                             glm::vec3 safeSlide = glm::vec3(0)) {
@@ -116,8 +197,13 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                              [](double time, const auto &leaf) { return time < leaf.begin; });
         const auto linearProjection =
             oldLeaf == oldPath.begin() ? glm::vec3(0) : (oldLeaf - 1)->linearProjection;
-        const auto angularProjection =
-            oldLeaf == oldPath.begin() ? glm::vec3(0) : (oldLeaf - 1)->angularProjection;
+        auto angularProjection = oldLeaf == oldPath.begin() ? glm::vec3(0) : (oldLeaf - 1)->angularProjection;
+        if (!stopEndpoints.empty()) {
+            auto& endpoint = stopEndpoints[slot];
+            angularProjection += endpoint.splitDelta;
+            endpoint.splitDelta = glm::vec3(0);
+            endpoint.visited = endpoint.outgoing = false;
+        }
         RigidMotionSegment next = kept.back();
         next.begin = at;
         next.end = dt;
@@ -1042,6 +1128,8 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                     double(after.angularVelocity.x),double(after.angularVelocity.y),double(after.angularVelocity.z));
             }
 #endif
+            if (resolved && !terminal && !stopEndpoints.empty() && at < stepDuration)
+                finishStops(changed, at);
             pairs[index].lastResolved = at;
             std::vector<unsigned> slideCandidates;
             for (auto slot : changed) {
