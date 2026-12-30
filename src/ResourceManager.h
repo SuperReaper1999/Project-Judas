@@ -266,7 +266,7 @@ private:
         std::shared_ptr<PhysicalMaterial> physicalMaterial;
         std::shared_ptr<CollisionAsset> collision;
         std::shared_ptr<MaterialDefinition> material;EnvironmentData environment;
-        std::map<std::string,std::string> texturePaths;
+        std::shared_ptr<const AssetDatabase::DependencyPaths> dependencies;
         std::thread::id decodeThread;
         ResourceTrace trace;
         JobHandle job;

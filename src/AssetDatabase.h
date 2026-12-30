@@ -1,6 +1,8 @@
 #pragma once
 
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <functional>
 #include <string>
@@ -68,6 +70,10 @@ public:
     void Scan(const std::string& projectRoot, const std::string& assetsDir);
 
     const std::map<AssetId, AssetRecord>& Records() const { return m_records; }
+    using DependencyPaths = std::map<AssetId, std::string>;
+    // Capture paths only. Workers still read and validate the referenced bytes.
+    std::shared_ptr<const DependencyPaths> CaptureTexturePaths() const;
+    std::shared_ptr<const DependencyPaths> CaptureMeshPaths() const;
     const AssetRecord* Find(const AssetId& id) const;
     const AssetRecord* FindByRelativePath(const std::string& relativePath) const;
     const std::vector<std::string>& Untracked() const { return m_untracked; }
@@ -109,6 +115,16 @@ public:
     static bool ValidateAssetFile(const std::string& path, AssetType type, std::string& outError);
 
 private:
+    // Copies of the same catalogue revision can share lazy, immutable directories.
+    // Writers still require exclusive access to the database, as for Records().
+    struct Directories {
+        std::mutex mutex;
+        std::shared_ptr<const DependencyPaths> textures, meshes;
+    };
+    std::shared_ptr<Directories> m_directories = std::make_shared<Directories>();
+    std::shared_ptr<const DependencyPaths> CapturePaths(AssetType type) const;
+    void InvalidateDirectories() { m_directories = std::make_shared<Directories>(); }
+
     std::string m_projectRoot;
     std::string m_assetsDir;
     std::map<AssetId, AssetRecord> m_records;

@@ -266,10 +266,33 @@ bool AssetDatabase::ReadMeta(const std::string& metaPath, AssetId& outId, AssetT
     return true;
 }
 
+std::shared_ptr<const AssetDatabase::DependencyPaths> AssetDatabase::CapturePaths(AssetType type) const {
+    if (!m_directories) return std::make_shared<DependencyPaths>(); // moved from
+    std::lock_guard lock(m_directories->mutex);
+    auto& paths = type == AssetType::Texture ? m_directories->textures : m_directories->meshes;
+    if (!paths) {
+        auto snapshot = std::make_shared<DependencyPaths>();
+        for (const auto& [id, record] : m_records)
+            if (record.type == type && !record.missing)
+                snapshot->emplace_hint(snapshot->end(), id, record.path);
+        paths = std::move(snapshot);
+    }
+    return paths;
+}
+
+std::shared_ptr<const AssetDatabase::DependencyPaths> AssetDatabase::CaptureTexturePaths() const {
+    return CapturePaths(AssetType::Texture);
+}
+
+std::shared_ptr<const AssetDatabase::DependencyPaths> AssetDatabase::CaptureMeshPaths() const {
+    return CapturePaths(AssetType::Mesh);
+}
+
 void AssetDatabase::Scan(const std::string& projectRoot, const std::string& assetsDir) {
     m_modCatalog.clear();m_modImports.clear();m_identityQualifier={};
     m_projectRoot = Generic(fs::absolute(projectRoot));
     m_assetsDir = Generic(fs::absolute(assetsDir));
+    InvalidateDirectories();
     m_records.clear();
     m_untracked.clear();
     m_problems.clear();
@@ -350,6 +373,7 @@ bool AssetDatabase::Track(const std::string& assetPath, AssetRecord& outRecord, 
     record.path = Generic(absolute);
     record.relativePath = Generic(absolute.lexically_relative(m_projectRoot));
     record.source = record.path;
+    InvalidateDirectories();
     m_records[id] = record;
     m_untracked.erase(std::remove(m_untracked.begin(), m_untracked.end(), record.path), m_untracked.end());
     outRecord = record;
@@ -389,6 +413,7 @@ bool AssetDatabase::Import(const std::string& sourcePath, const std::string& des
     record.path = Generic(destination);
     record.relativePath = Generic(destination.lexically_relative(m_projectRoot));
     record.source = Generic(source);
+    InvalidateDirectories();
     m_records[id] = record;
     outRecord = record;
     return true;
@@ -416,6 +441,7 @@ bool AssetDatabase::Move(const AssetId& id, const std::string& newRelative, std:
         outError = "could not move asset metadata";
         return false;
     }
+    InvalidateDirectories();
     record.path = Generic(destination);
     record.relativePath = Generic(destination.lexically_relative(m_projectRoot));
     return true;
@@ -428,6 +454,7 @@ bool AssetDatabase::Remove(const AssetId& id, std::string& outError) {
     std::error_code ec;
     fs::remove(it->second.path, ec);
     fs::remove(it->second.path + kAssetMetaExtension, ec);
+    InvalidateDirectories();
     m_records.erase(it);
     return true;
 }
@@ -441,6 +468,7 @@ bool AssetDatabase::SetEffectiveRecords(std::map<AssetId,AssetRecord> records,st
  }
  // Replacement aliases can share provider paths; FindByRelativePath must identify
  // the owned module rather than whichever logical replacement key sorts first.
+    InvalidateDirectories();
  m_records=std::move(records);m_modCatalog=std::move(catalog);m_modImports=std::move(imports);error.clear();return true;
 }
 bool AssetDatabase::ModuleImportAllowed(const std::string& from,const std::string& to)const{

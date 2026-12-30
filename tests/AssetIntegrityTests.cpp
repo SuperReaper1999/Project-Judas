@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -142,7 +143,73 @@ void AppearanceIdentity(const fs::path& base) {
           world.IsBuilt() && world.BaselineFingerprint() == previous,
           "first failed asset in catalog order leaves the current world intact");
 }
+void DependencySnapshots(const fs::path& base) {
+    Fixture f(base, "snapshots");
+    auto empty = f.db.CaptureMeshPaths();
+    auto mesh = f.Tracked();
+    auto first = f.db.CaptureMeshPaths();
+    Check(first == f.db.CaptureMeshPaths() && empty->empty() && first->at(kIdA) == mesh.path,
+          "mesh tracking publishes one immutable directory per revision");
+    auto copy = f.db;
+    std::string error;
+    Check(f.db.Move(kIdA, "renamed.obj", error) && copy.CaptureMeshPaths() == first &&
+          f.db.CaptureMeshPaths()->at(kIdA) != first->at(kIdA), "rename leaves earlier readers intact");
+    AssetRecord imported;
+    Check(f.db.Import(f.source.string(), "new.obj", imported, error) &&
+          f.db.CaptureMeshPaths()->size() == 2, "import updates mesh sources");
+    Check(f.db.Remove(kIdA, error) && !f.db.CaptureMeshPaths()->count(kIdA), "remove retires mesh source");
+    fs::remove(imported.path);
+    f.Scan();
+    Check(f.db.CaptureMeshPaths()->empty(), "missing file excluded after rescan");
+
+    // The worker must continue to see the directory captured at admission,
+    // even when the same database object is replaced before dependency lookup.
+    Fixture g(base, "snapshot-worker");
+    Write(g.assets / "map.png", "P6\n1 1\n255\nRGB");
+    Write(g.assets / "test.judasmat", std::string("JudasMaterial 1\nmap 0 \"") +
+          kIdA + "\" 10497 10497 9987 9729\n");
+    if (!g.db.Track((g.assets / "map.png").string(), mesh, error, kIdA) ||
+        !g.db.Track((g.assets / "test.judasmat").string(), mesh, error, kIdB))
+        throw std::runtime_error(error);
+    auto records = g.db.Records();
+    records.erase(kIdA);
+    std::weak_ptr<const AssetDatabase::DependencyPaths> original = g.db.CaptureTexturePaths();
+    std::promise<void> entered, resume;
+    auto paused = entered.get_future(), gate = resume.get_future();
+    JobSystem jobs(1);
+    ResourceManager manager(nullptr, &g.db, &jobs);
+    manager.SetHeadlessResidency(true);
+    manager.SetTrace([&](const ResourceTraceEvent& e) {
+        if (e.point == ResourceTracePoint::FileReadEnd && e.asset == kIdB) {
+            entered.set_value();
+            gate.wait_for(std::chrono::seconds(10));
+        }
+    });
+    manager.RequestMaterial(kIdB);
+    Check(paused.wait_for(std::chrono::seconds(5)) == std::future_status::ready, "material worker paused");
+    manager.SetTrace({});
+    Check(g.db.SetEffectiveRecords(records, "overlay", {}, error) &&
+          g.db.CaptureTexturePaths()->empty() && !original.expired(), "overlay leaves worker directory alive");
+    resume.set_value();
+    manager.WaitForAll();
+    Check(manager.StateOf(kIdB) == ResourceState::Ready && original.expired(),
+          "old material completes and releases its directory");
+    manager.Invalidate(kIdB);
+    manager.RequestMaterial(kIdB);
+    manager.WaitForAll();
+    Check(manager.ErrorOf(kIdB) == std::string("missing/wrong-type material texture ") + kIdA,
+          "fresh generation sees exact missing texture error");
+    manager.Invalidate(kIdB);
+    manager.RequestMaterial(kIdB);
+    manager.Invalidate(kIdB);
+    g.Scan();
+    manager.RequestMaterial(kIdB);
+    manager.WaitForAll();
+    Check(manager.StateOf(kIdB) == ResourceState::Ready, "cancelled generation cannot replace rescanned material");
+}
+
 void Run(const fs::path& base) {
+    DependencySnapshots(base);
     AppearanceIdentity(base);
     for (bool absolute : {false, true}) {
         Fixture f(base, absolute ? "import_absolute_escape" : "import_relative_escape");

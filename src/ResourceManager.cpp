@@ -140,8 +140,8 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
         for (size_t slot = 0; task.succeeded && slot < task.material->maps.size(); ++slot) {
             auto& map = task.material->maps[slot];
             if (map.asset.empty()) continue;
-            const auto path = task.texturePaths.find(map.asset);
-            if (path == task.texturePaths.end()) {
+            const auto path = task.dependencies->find(map.asset);
+            if (path == task.dependencies->end()) {
                 task.succeeded = false;
                 task.error = "missing/wrong-type material texture " + map.asset;
                 break;
@@ -158,20 +158,20 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
         }
     } else if(task.type==AssetType::Environment){task.succeeded=DecodeEnvironment(bytes,task.environment,task.error);
     } else if(task.type==AssetType::SpriteSheet){task.spriteSheet=std::make_shared<SpriteSheet>();task.succeeded=ParseSpriteSheet(std::string(bytes.begin(),bytes.end()),*task.spriteSheet,task.error);
-        if(task.succeeded){auto image=task.texturePaths.find(task.spriteSheet->texture);TextureData decoded;std::vector<uint8_t> imageBytes;
-            if(image==task.texturePaths.end()){task.succeeded=false;task.error="sprite sheet references missing/wrong-type texture";}
+        if(task.succeeded){auto image=task.dependencies->find(task.spriteSheet->texture);TextureData decoded;std::vector<uint8_t> imageBytes;
+            if(image==task.dependencies->end()){task.succeeded=false;task.error="sprite sheet references missing/wrong-type texture";}
             else if(!ReadWholeFile(image->second,imageBytes,task.error,context,&cancelled)||!DecodeTextureFromMemory(imageBytes.data(),imageBytes.size(),image->second,decoded,task.error)){task.cancelled=cancelled;task.succeeded=false;}
             else if(decoded.width!=task.spriteSheet->width||decoded.height!=task.spriteSheet->height){task.succeeded=false;task.error="sprite sheet dimensions no longer match source image; re-slice explicitly";}
         }
     } else if(task.type==AssetType::PhysicalMaterial){task.physicalMaterial=std::make_shared<PhysicalMaterial>();task.succeeded=ParsePhysicalMaterial(std::string(bytes.begin(),bytes.end()),*task.physicalMaterial,task.error);
     } else if(task.type==AssetType::Collision){task.collision=std::make_shared<CollisionAsset>();task.succeeded=DecodeCollisionAsset(bytes,*task.collision,task.error);
-        if(task.succeeded&&!task.collision->sourceAsset.empty()){auto found=task.texturePaths.find(task.collision->sourceAsset);if(found==task.texturePaths.end()||CollisionAssetStale(*task.collision,found->second,task.error)){task.succeeded=false;task.error="stale/missing collision source; recook "+task.collision->sourceAsset;}}
+        if(task.succeeded&&!task.collision->sourceAsset.empty()){auto found=task.dependencies->find(task.collision->sourceAsset);if(found==task.dependencies->end()||CollisionAssetStale(*task.collision,found->second,task.error)){task.succeeded=false;task.error="stale/missing collision source; recook "+task.collision->sourceAsset;}}
     } else if(task.type==AssetType::Deformable){task.deformable=std::make_shared<DeformableAsset>();task.succeeded=DecodeDeformableAsset(bytes,*task.deformable,task.error);
         if(task.succeeded&&!task.deformable->sourceAsset.empty()){
             const auto& asset=*task.deformable;
-            auto found=task.texturePaths.find(asset.sourceAsset);
+            auto found=task.dependencies->find(asset.sourceAsset);
             std::vector<uint8_t> sourceBytes;
-            if(found==task.texturePaths.end()){
+            if(found==task.dependencies->end()){
                 task.succeeded=false;task.error="missing/wrong-type deformable source "+asset.sourceAsset;
             }else if(!ReadWholeFile(found->second,sourceBytes,task.error,context,&cancelled)){
                 task.cancelled=cancelled;task.succeeded=false;
@@ -235,8 +235,10 @@ ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expe
     if(std::filesystem::path(path).extension()==".judasmesh"){
         std::ifstream f(path,std::ios::binary);unsigned char header[40];if(f.read(reinterpret_cast<char*>(header),40)&&!std::memcmp(header,"JMS1",4)){auto u=[&](unsigned p){uint32_t v=0;for(unsigned k=0;k<4;++k)v|=uint32_t(header[p+k])<<(k*8);return v;};auto vertices=u(32),indices=u(36);if(vertices<=2000000&&indices<=12000000)task->admissionBytes=std::max(task->admissionBytes,uint64_t(vertices)*56+uint64_t(indices)*4);}
     }
-    if((expected==AssetType::Collision||expected==AssetType::Deformable)&&m_assets)for(const auto& [key,record]:m_assets->Records())if(record.type==AssetType::Mesh&&!record.missing)task->texturePaths.emplace(key,record.path);
-    if((expected==AssetType::Material||expected==AssetType::SpriteSheet)&&m_assets)for(const auto& [key,record]:m_assets->Records())if(record.type==AssetType::Texture&&!record.missing)task->texturePaths.emplace(key,record.path);
+    if (expected == AssetType::Collision || expected == AssetType::Deformable)
+        task->dependencies = m_assets->CaptureMeshPaths();
+    if (expected == AssetType::Material || expected == AssetType::SpriteSheet)
+        task->dependencies = m_assets->CaptureTexturePaths();
     task->requested = std::chrono::steady_clock::now();
     task->trace = m_trace;
     entry.task = task;
