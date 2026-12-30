@@ -1,5 +1,6 @@
 #include "EngineHost.h"
 #include "AssetCook.h"
+#include "fixtures/M93AssetFixtures.h"
 #include <fstream>
 #include "RuntimeWorld.h"
 #include "ScreenshotWriter.h"
@@ -374,11 +375,12 @@ void AuthoredMeshSwitch(const std::filesystem::path& output) {
     lamp.light->castsShadow = true;
     auto& renderer = host.GetRenderer();
     Reuse(true);
+    float cameraX = 0;
     auto frame = [&](bool cast, const char* name) {
         scene.Find(id)->render->castShadows = cast;
         renderer.ResetStats();
         renderer.BeginFrame(320, 240);
-        renderer.SetCamera(glm::lookAt(glm::vec3(0, 5, 8), glm::vec3(0), glm::vec3(0, 1, 0)),
+        renderer.SetCamera(glm::lookAt(glm::vec3(cameraX, 5, 8), glm::vec3(0), glm::vec3(0, 1, 0)),
                            glm::perspective(glm::radians(60.f), 320.f / 240, .1f, 50.f));
         renderer.SetLighting({0, 1, 0}, {}, {.05f, .05f, .05f});
         auto draw = [&] { DrawAuthoredScene(renderer, scene, assets, false); };
@@ -413,6 +415,53 @@ void AuthoredMeshSwitch(const std::filesystem::path& output) {
             }
     }
     Check(brighter > 50, "non-casting mesh receives shadow and loses it immediately after edit");
+    // A real cooked multi-level caster must still bind its chart to the eye.
+    // Moving that same resource outside the light must stop affecting the key.
+    AssetRecord column;
+    if (!M93AssetFixtures::WriteColumn(obj, error) || !load("column.judasmesh", column)) {
+        Check(false, error.c_str());
+        return;
+    }
+    Check(renderer.HasViewDependentMeshLods() && assets.ShadowMeshUsesCamera(column.id) &&
+          !assets.ShadowMeshUsesCamera(mesh.id), "distinguish cooked LOD caster from fixed receiver");
+    render.visible = true;
+    render.meshAsset = column.id;
+    frame(true, "column.png");
+    frame(true, "warm-column.png");
+    Check(renderer.Stats().reusedShadowPasses == 1, "stationary cooked caster reuses its chart");
+    cameraX = 1;
+    const auto turned = frame(true, "moved-eye.png");
+    Check(renderer.Stats().shadowPasses == 1, "generic caster in the light keeps its view dependency");
+    Reuse(false);
+    Check(frame(true, "forced-eye.png") == turned, "moving-eye chart agrees with forced redraw");
+    Reuse(true);
+    scene.Find(id)->transform.position.x = 200;
+    frame(true, "outside.png");
+    cameraX = 2;
+    const auto outside = frame(true, "outside-eye.png");
+    Check(renderer.Stats().reusedShadowPasses == 1,
+          "a loaded generic mesh outside the chart does not invalidate it");
+    Reuse(false);
+    Check(frame(true, "forced-outside.png") == outside, "off-chart reuse agrees with forced redraw");
+    Reuse(true);
+    scene.Find(id)->transform.position.x = 0;
+    render.meshAsset = mesh.id;
+    frame(true, "fixed-mesh.png");
+    cameraX = 3;
+    frame(true, "fixed-mesh-eye.png");
+    Check(renderer.Stats().reusedShadowPasses == 1, "fixed mesh ignores unrelated resident detail tiers");
+    render.shadowMeshAsset = column.id;
+    frame(true, "column-proxy.png");
+    cameraX = 4;
+    frame(true, "column-proxy-eye.png");
+    Check(renderer.Stats().shadowPasses == 1, "shadow proxy retains conservative view guard");
+    assets.Invalidate(column.id);
+    Check(assets.ShadowMeshUsesCamera(column.id), "unloaded mesh cannot certify fixed detail");
+    const auto fallback = frame(true, "proxy-invalidated.png");
+    Check(renderer.Stats().shadowPasses == 1, "changing resource generation invalidates stored depth");
+    Reuse(false);
+    Check(frame(true, "proxy-forced.png") == fallback, "proxy fallback agrees with forced redraw");
+    Reuse(true);
 }
 
 void Native(const std::filesystem::path &output) {
@@ -553,9 +602,9 @@ void Native(const std::filesystem::path &output) {
           "the previous object's disabled LOD cannot hide other view-dependent casters");
     const auto guarded = frame(true);
     Check(
-        renderer.Stats().shadowPasses == 2 && renderer.Stats().reusedShadowPasses == 0 &&
+        renderer.Stats().shadowPasses == 1 && renderer.Stats().reusedShadowPasses == 1 &&
             guarded == baseline,
-        "different eyes retain independent shadow draws when caster LOD can depend on the colour view");
+        "different eyes share the fixed box chart despite an unused resident LOD mesh");
     renderer.DestroyMesh(lodMesh);
     const auto secondSample = frame(true);
     Check(renderer.Stats().shadowPasses == 1 && renderer.Stats().reusedShadowPasses == 1 &&

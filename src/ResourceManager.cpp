@@ -445,6 +445,12 @@ MeshHandle ResourceManager::TryGetMesh(const AssetId& id, MeshHandle hint) {
     return entry.mesh;
 }
 
+bool ResourceManager::ShadowMeshUsesCamera(const AssetId& id) const {
+    const auto it = m_entries.find(id);
+    return !m_renderer || it == m_entries.end() || it->second.state != ResourceState::Ready ||
+           m_renderer->ShadowMeshUsesCamera(it->second.mesh);
+}
+
 MeshHandle ResourceManager::TryGetCollisionMesh(const AssetId& id) {
  RequestCollision(id);auto it=m_entries.find(id);if(!m_renderer||it==m_entries.end()||it->second.state!=ResourceState::Ready||!it->second.collision)return {};
  auto& entry=it->second;entry.lastUse=++m_useClock;

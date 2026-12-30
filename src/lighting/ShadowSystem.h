@@ -22,6 +22,8 @@ struct ShadowCaster {
     std::uint64_t owner=0;
     glm::vec3 position{}, scale{1};
     glm::quat rotation{1,0,0,0};
+    // Unknown draw owners (including terrain and hair) keep the full view guard.
+    bool mayUseCameraLod=true;
 };
 struct ShadowScene {
     // Cache-key inputs. The draw callback owns the actual caster submission.

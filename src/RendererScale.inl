@@ -660,6 +660,12 @@ size_t Renderer::EnvironmentResidentBytes(EnvironmentHandle h) const {
                : 0;
 }
 
+bool Renderer::ShadowMeshUsesCamera(MeshHandle handle) {
+    const auto* mesh = GetMesh(handle);
+    return !mesh || (mesh->lods.size() > 1 && mesh->lodPixels > 0 &&
+                     !m_render->curved.count(handle.id));
+}
+
 bool Renderer::HasViewDependentMeshLods() const {
     if(m_reliefBytes)return true;
     // The multiplier is set per renderable. The previous object's choice is

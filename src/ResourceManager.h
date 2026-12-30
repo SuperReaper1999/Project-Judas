@@ -155,6 +155,8 @@ public:
     // A previous mesh is only a lookup hint. Always return the requested
     // asset's current ready generation, even after slot reuse or eviction.
     MeshHandle TryGetMesh(const AssetId& id, MeshHandle hint = {});
+    // Look up a caster without demanding the resource or changing eviction order.
+    bool ShadowMeshUsesCamera(const AssetId&) const;
     MeshHandle TryGetCollisionMesh(const AssetId& id); // optional Renderer-owned physical preview
 
     const std::vector<MeshPrimitive>* TryGetModelParts(const AssetId&)const;

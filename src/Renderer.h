@@ -257,6 +257,8 @@ public:
     std::uint64_t MeshBoundsRevision() const { return m_meshBoundsRevision; }
     VisualBounds RigidMeshBounds(MeshHandle);
     bool HasViewDependentMeshLods() const;
+    bool HasResidentRelief() const { return m_reliefBytes != 0; }
+    bool ShadowMeshUsesCamera(MeshHandle);
     VisualBounds ShadowSkinnedMeshBounds(MeshHandle, const std::vector<glm::mat4>&);
     bool SupportsStaticOpaqueShadowReuse(MeshHandle, const std::vector<MaterialBinding>&);
     bool ReuseShadowChart(int slot,const glm::mat4&);

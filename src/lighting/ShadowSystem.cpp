@@ -50,6 +50,22 @@ ShadowCaster Caster(SceneObjectId id,const SceneRenderComponent& render,const Sc
                     ResourceManager* resources,const std::vector<glm::mat4>* skin=nullptr,
                     bool cullSkin=false,bool defer=false) {
     ShadowCaster result;
+    // Fixed primitives have one silhouette. Curved built-ins choose shadow
+    // detail in light space. A proxy or skin may change the submitted mesh.
+    if (render.shadowMeshAsset.empty() && (!skin || skin->empty())) {
+        switch (render.shape) {
+        case SceneShape::Box:
+        case SceneShape::Sphere:
+        case SceneShape::Cylinder:
+        case SceneShape::Capsule:
+            result.mayUseCameraLod = false;
+            break;
+        case SceneShape::Mesh:
+            if (resources) result.mayUseCameraLod = resources->ShadowMeshUsesCamera(render.meshAsset);
+            break;
+        default: break;
+        }
+    }
     if(defer) {
         result.deferredRender=&render;
         result.owner=id;
@@ -231,8 +247,10 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
             key.slot=slot;key.source=identity;key.lightViewProjection=matrix;
             key.compactContent=scene->compactCasterKeys;
             Append(key.content,settings.linearRendering);
-            key.viewDependentLod=renderer.HasViewDependentMeshLods();
-            if(key.viewDependentLod){key.cameraView=view;key.cameraProjection=projection;key.viewport=renderer.RenderTargetDiagnostics().viewport;}
+            // Preserve the full directional and displacement guards. Only
+            // casters intersecting this local chart can require generic LOD.
+            const bool anyViewLod = renderer.HasViewDependentMeshLods();
+            key.viewDependentLod = slot < kLocalShadowBase ? anyViewLod : renderer.HasResidentRelief();
             key.resourceRevision=renderer.ShadowResourceRevision();
             const auto& frustum = frusta[chart];
             const auto appendCasters=[&](const std::vector<ShadowCaster>& casters,
@@ -240,6 +258,7 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
                 for(std::size_t i=0;i<casters.size();++i){
                     const auto& caster=casters[i];
                     if(renderer.CullingEnabled()&&!frustum.IsVisible(caster.bounds))continue;
+                    if (anyViewLod && caster.mayUseCameraLod) key.viewDependentLod = true;
                     if(scene->compactCasterKeys){
                         auto& token=ids[i];
                         if(!token){
@@ -264,6 +283,7 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
                 trackContent=false;
             }
             if(trackContent)trackContent=appendCasters(scene->casters,tokens);
+            if(key.viewDependentLod){key.cameraView=view;key.cameraProjection=projection;key.viewport=renderer.RenderTargetDiagnostics().viewport;}
             const auto match=trackContent?cache.Inspect(key):(movingCastersChanged?Match::Invalid:Match::TooLarge);
             switch(match){
             case Match::Hit:
