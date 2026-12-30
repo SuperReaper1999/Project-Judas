@@ -246,6 +246,33 @@ int main(){std::string error;auto scene=fixture();auto* source=scene.Find(2);Pro
  world.DestroyEntity(unreachableId,&error);
  world.DestroyEntity(repathId,&error);
  SceneObject agent;agent.navigationAgent=NavigationAgentSettings{};agent.characterMotor=CharacterMotorSettings{};agent.transform.position={-5,.9f,0};auto aid=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(world.Navigation().SetDestination(aid,{5,0,0}),"destination accepted");auto position=world.RuntimeCharacter(aid)->position;world.UpdateNavigation(.02f);auto state=world.Navigation().Agent(aid);check(state&&state->steering.x>0&&state->remaining>8,"agent guidance and distance");check(world.RuntimeCharacter(aid)->position==position,"navigation does not move authoritative motor");auto second=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(second!=aid&&world.Navigation().Agent(second)!=state,"independent agent instances");world.Navigation().ClearDestination(aid);check(!world.Navigation().Agent(aid)->hasDestination,"clear route");world.DestroyEntity(aid,&error);world.UpdateNavigation(.02f);check(!world.Navigation().Agent(aid),"destroy clears stale agent");auto replacement=world.CreateEntity(agent,nullptr,&error);world.UpdateNavigation(.02f);check(replacement!=aid&&!world.Navigation().Agent(aid),"runtime identity reuse cannot alias destroyed agent");world.SetNavigationEnabled(replacement,"agent",false);world.UpdateNavigation(.02f);check(!world.Navigation().Agent(replacement),"disable unregisters navigation state");world.SetNavigationEnabled(replacement,"agent",true);world.UpdateNavigation(.02f);world.Navigation().SetDestination(replacement,world.RuntimeCharacter(replacement)->position-glm::vec3(0,.9f,0));world.UpdateNavigation(.02f);check(world.Navigation().Agent(replacement)->path.status==NavigationPath::Status::Complete&&world.Navigation().Agent(replacement)->remaining<.3f,"already reached destination reports short resolved route");auto offsetMotor=world.RuntimeCharacter(replacement);auto offsetSettings=offsetMotor->settings;offsetSettings.offset={0,2,0};world.SetCharacterSettings(replacement,offsetSettings);offsetMotor->position.y=-1.1f;world.Navigation().SetDestination(replacement,{5,0,0});world.UpdateNavigation(.02f);check(world.Navigation().Agent(replacement)->path.status==NavigationPath::Status::Complete,"motor shape offset contributes to physical capsule foot");SceneObject mover;mover.navigationAgent=NavigationAgentSettings{};mover.transform.position={-5,.9f,0};auto pointAgent=world.CreateEntity(mover,nullptr,&error);world.UpdateNavigation(.02f);world.Navigation().SetDestination(pointAgent,{5,0,0});world.UpdateNavigation(.02f);check(world.Navigation().Agent(pointAgent)->steering.x>0&&world.RuntimeDefinition(pointAgent)->transform.position==mover.transform.position,"non-motor root projection yields guidance without moving entity");world.Destroy();check(!world.IsBuilt(),"world cleanup");
+ {
+  // The first 32 qualifying neighbours are taken in ID order, even if a
+  // closer body follows. Moving or removing an earlier neighbour frees a slot.
+  RuntimeWorld crowd;
+  check(crowd.Build(runtimeScene,&resources,error),"avoidance order world");
+  resources.WaitForAll();
+  SceneObject walker;
+  walker.navigationAgent.emplace().repathSeconds=60;
+  const auto leader=crowd.CreateEntity(walker,nullptr,&error);
+  std::vector<SceneObjectId> followers;
+  for(int i=0;i<32;++i){
+   walker.transform.position={-3.f,0,float(i%8)*.3f};
+   followers.push_back(crowd.CreateEntity(walker,nullptr,&error));
+  }
+  crowd.UpdateNavigation(.02f);
+  check(crowd.Navigation().SetDestination(leader,{5,0,0}),"ordered avoidance destination");
+  auto steer=[&]{crowd.UpdateNavigation(.02f);return crowd.Navigation().Agent(leader)->steering;};
+  const auto clear=steer();
+  walker.transform.position={.8f,0,0};
+  const auto last=crowd.CreateEntity(walker,nullptr,&error);
+  check(last>followers.back() && steer()==clear,"a late closer neighbour cannot displace the ordered prefix");
+  SceneTransform away;
+  away.position={-7.f,0,0};
+  check(crowd.SetRuntimeTransform(followers.front(),away)&&steer()!=clear,
+        "moving an early neighbour out of range exposes the next one immediately");
+  check(crowd.DestroyEntity(last,&error)&&steer()==clear,"removed obstacle leaves no stale avoidance circle");
+ }
  // Genuine disconnected islands connected only through an explicit link.
  auto islands=fixture();islands.Find(1)->body->halfExtents={3,.5f,3};islands.Find(1)->transform.position.x=-8;islands.Find(2)->transform.position.x=-8;islands.Find(2)->navigationSurface->halfExtents={4,4,4};SceneObject floor2=*islands.Find(1);floor2.id=4;floor2.transform.position.x=8;islands.Objects().push_back(floor2);SceneObject surface2=*islands.Find(2);surface2.id=5;surface2.transform.position.x=8;islands.Objects().push_back(surface2);NavigationData left,right;check(BakeNavigation(islands,*islands.Find(2),ProjectNavigation{},left,error)&&BakeNavigation(islands,*islands.Find(5),ProjectNavigation{},right,error),"two independent surface assets");auto leftFile=std::filesystem::path(project.AssetsDir())/"left.judasnav",rightFile=std::filesystem::path(project.AssetsDir())/"right.judasnav";SaveNavigation(leftFile.string(),left,error);SaveNavigation(rightFile.string(),right,error);AssetRecord leftAsset,rightAsset;assets.Track(leftFile.string(),leftAsset,error);assets.Track(rightFile.string(),rightAsset,error);islands.Find(2)->navigationSurface->asset=leftAsset.id;islands.Find(5)->navigationSurface->asset=rightAsset.id;RuntimeWorld linked;check(linked.Build(islands,&resources,error),"multiple-region fixture world");resources.WaitForAll();linked.UpdateNavigation(.02f);check(linked.Navigation().FindPath({-8,0,0},{8,0,0}).status!=NavigationPath::Status::Complete,"islands disconnected without link");
  SceneObject connection;connection.navigationLink=NavigationLinkSettings{};connection.navigationLink->start={-6,0,0};connection.navigationLink->end={6,0,0};connection.navigationLink->bidirectional=false;connection.scripts.push_back({1,editScript.id,true,"{}"});auto lid=linked.CreateEntity(connection,nullptr,&error);linked.UpdateNavigation(.02f);auto crossing=linked.Navigation().FindPath({-8,0,0},{8,0,0});check(crossing.status==NavigationPath::Status::Complete,"explicit cross-surface link connects islands");bool marker=false;for(auto c:crossing.corners)marker|=c.link==lid;check(marker,"path exposes traversal link identity");check(linked.Navigation().FindPath({8,0,0},{-8,0,0}).status!=NavigationPath::Status::Complete,"one-way link direction enforced");SceneObject linkFollower;

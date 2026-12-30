@@ -371,6 +371,59 @@ void NavigationSystem::Update(RuntimeWorld& world,float dt){
     m->refreshLinks=false;
     if(carvedEdit)m->refreshObstacles=false;
  }
+ // Guidance changes steering in ID order, but never advances a pose. Reuse
+ // only the invariant positions, for this update and this surface frame.
+ // Resolve lazily in the original order: RuntimeCharacter can create a query
+ // body, even for an agent too far away to become a neighbour.
+ struct Neighbour {
+    SceneObjectId id;
+    const NavigationAgentState* state;
+    const SceneObject* definition = nullptr;
+    const CharacterMotor* motor = nullptr;
+    const Surface* frame = nullptr;
+    glm::vec3 local{};
+ };
+ std::vector<Neighbour> neighbours;
+ auto gather = [&](const Surface& surface, SceneObjectId self, glm::vec3 center) {
+    if (neighbours.empty()) {
+        neighbours.reserve(m->agents.size());
+        for (const auto& [id, state] : m->agents)
+            neighbours.push_back({id, &state});
+    }
+    const auto inverse = glm::inverse(surface.frame.rotation);
+    unsigned count = 0;
+    for (auto& other : neighbours) {
+        if (other.id == self) continue;
+        if (other.frame != &surface) {
+            other.definition = world.RuntimeDefinition(other.id);
+            if (!other.definition) continue;
+            auto pos = other.definition->transform.position;
+            other.motor = world.RuntimeCharacter(other.id);
+            if (const auto* c = other.motor)
+                pos = c->position + c->orientation * (c->settings.offset -
+                      glm::vec3(0, c->settings.halfHeight + c->settings.radius, 0));
+            other.local = surface.local(pos);
+            other.frame = &surface;
+        }
+        const auto delta = other.local - center;
+        if (glm::dot(delta, delta) > 36) continue;
+        // Earlier neighbours already have this tick's guidance. Read live.
+        auto observed = other.state->steering;
+        if (other.motor) observed = other.motor->velocity;
+        else {
+            EntityPhysicalState state;
+            if (world.GetEntityState(other.id, state)) observed = state.linearVelocity;
+        }
+        const auto velocity = inverse * observed;
+        const auto desired = inverse * other.state->steering;
+        const auto& cfg = other.definition->navigationAgent;
+        const unsigned profile = cfg ? cfg->profile : 0;
+        const auto it = m->config.profiles.find(profile);
+        const float radius = it != m->config.profiles.end() ? it->second.radius : .3f;
+        m->avoidance->addCircle(&other.local.x, radius, &velocity.x, &desired.x);
+        if (++count == 32) break;
+    }
+ };
  for(auto& [id,a]:m->agents){const auto* o=world.RuntimeDefinition(id);if(!o||!o->navigationAgent)continue;auto cfg=*o->navigationAgent;auto position=o->transform.position;EntityPhysicalState state;if(world.GetEntityState(id,state))position=state.position;auto motor=world.RuntimeCharacter(id);if(motor)position=motor->position+motor->orientation*(motor->settings.offset-glm::vec3(0,motor->settings.halfHeight+motor->settings.radius,0));a.elapsed+=dt;a.steering={};if(!a.hasDestination||a.stopped)continue;
   NavigationFilter f{cfg.profile,cfg.areas,0,cfg.costs};
   // Track progress on the navigation surface, not vertical root/pivot distance.
@@ -389,7 +442,8 @@ void NavigationSystem::Update(RuntimeWorld& world,float dt){
       a.elapsed = 0;
   }
   if(a.path.status==NavigationPath::Status::Failed){a.remaining=0;continue;}while(a.corner<a.path.corners.size()&&glm::distance(position,a.path.corners[a.corner].position)<=cfg.cornerDistance){if(a.path.corners[a.corner].link){a.onLink=true;break;}++a.corner;}a.remaining=0;glm::vec3 last=position;for(size_t i=a.corner;i<a.path.corners.size();++i){a.remaining+=glm::distance(last,a.path.corners[i].position);last=a.path.corners[i].position;}if(a.onLink||a.corner==a.path.corners.size()||glm::distance(position,a.destination)<=cfg.arrival)continue;auto direction=a.path.corners[a.corner].position-position;auto loc=Sample(position,2,f);auto surface=loc?m->surfaces.find(loc->surface):m->surfaces.end();if(surface==m->surfaces.end())continue;auto up=surface->second->frame.rotation*glm::vec3(0,1,0);direction-=up*glm::dot(direction,up);if(glm::dot(direction,direction)<1e-6f)continue;a.steering=glm::normalize(direction)*cfg.speed;
-  if(cfg.avoidance&&m->avoidance){JUDAS_PROFILE_SCOPE("Navigation local avoidance");auto& s=*surface->second;auto local=s.local(position),desired=glm::inverse(s.frame.rotation)*a.steering;glm::vec3 velocity(0);if(motor)velocity=glm::inverse(s.frame.rotation)*motor->velocity;m->avoidance->reset();int count=0;for(auto& [other,b]:m->agents)if(other!=id&&count<32){auto* def=world.RuntimeDefinition(other);if(!def)continue;auto pos=def->transform.position;if(auto c=world.RuntimeCharacter(other))pos=c->position+c->orientation*(c->settings.offset-glm::vec3(0,c->settings.halfHeight+c->settings.radius,0));auto p=s.local(pos);if(glm::dot(p-local,p-local)>36)continue;auto observed=b.steering;if(auto bodyMotor=world.RuntimeCharacter(other))observed=bodyMotor->velocity;else{EntityPhysicalState state;if(world.GetEntityState(other,state))observed=state.linearVelocity;}auto v=glm::inverse(s.frame.rotation)*observed;auto desiredOther=glm::inverse(s.frame.rotation)*b.steering;unsigned profile=def->navigationAgent?def->navigationAgent->profile:0;float radius=m->config.profiles.count(profile)?m->config.profiles.at(profile).radius:.3f;m->avoidance->addCircle(&p.x,radius,&v.x,&desiredOther.x);++count;}Filter filter(f);dtPolyRef ref=0;glm::vec3 nearest;if(s.nearest(position,2,filter,ref,nearest)){float segments[6*DT_VERTS_PER_POLYGON];int count=0;if(dtStatusSucceed(s.query->getPolyWallSegments(ref,&filter,segments,nullptr,&count,DT_VERTS_PER_POLYGON)))for(int i=0;i<count;++i)m->avoidance->addSegment(segments+i*6,segments+i*6+3);}
+  if(cfg.avoidance&&m->avoidance){JUDAS_PROFILE_SCOPE("Navigation local avoidance");auto& s=*surface->second;auto local=s.local(position),desired=glm::inverse(s.frame.rotation)*a.steering;glm::vec3 velocity(0);if(motor)velocity=glm::inverse(s.frame.rotation)*motor->velocity;m->avoidance->reset();gather(s,id,local);
+  Filter filter(f);dtPolyRef ref=0;glm::vec3 nearest;if(s.nearest(position,2,filter,ref,nearest)){float segments[6*DT_VERTS_PER_POLYGON];int count=0;if(dtStatusSucceed(s.query->getPolyWallSegments(ref,&filter,segments,nullptr,&count,DT_VERTS_PER_POLYGON)))for(int i=0;i<count;++i)m->avoidance->addSegment(segments+i*6,segments+i*6+3);}
   dtObstacleAvoidanceParams params{};params.velBias=.4f;params.weightDesVel=2;params.weightCurVel=.75f;params.weightSide=.75f;params.weightToi=2.5f;params.horizTime=2.5f;params.adaptiveDivs=5;params.adaptiveRings=2;params.adaptiveDepth=3;float result[3];m->avoidance->sampleVelocityAdaptive(&local.x,(m->config.profiles.count(cfg.profile)?m->config.profiles.at(cfg.profile).radius:.3f),cfg.speed,&velocity.x,&desired.x,result,&params);a.steering=s.frame.rotation*glm::vec3(result[0],0,result[2]);}
  }
 }
