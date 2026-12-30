@@ -201,7 +201,6 @@ auto PhysicsWorld::Impl::FinishTouches() -> void {
 }
 
 auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
-    initialContactGeometry.clear();
     JobSystem *jobs = contactJobs;
     JUDAS_PROFILE_COUNTER("Physics initial geometry worker lanes", 0, ProfileCounterMode::Latest);
     JUDAS_PROFILE_COUNTER("Physics parallel initial manifolds", 0, ProfileCounterMode::Latest);
@@ -210,8 +209,10 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
     JUDAS_PROFILE_COUNTER("Physics initial geometry scratch bytes",
                           initialContactGeometry.capacity() * sizeof(InitialContactGeometry),
                           ProfileCounterMode::Latest);
-    if (!jobs || jobs->IsShutDown() || contactJobLanes <= 1 || candidatePairs.size() < kMeshBatchMinimum)
+    if (!jobs || jobs->IsShutDown() || contactJobLanes <= 1 || candidatePairs.size() < kMeshBatchMinimum) {
+        initialContactGeometry.clear();
         return;
+    }
     enum class Kind { Skip, Primitive, Mesh };
     const auto classify = [&](const std::pair<unsigned, unsigned> &pair) {
         const auto &a = bodies[pair.first];
@@ -238,14 +239,20 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
     if (meshes < kMeshBatchMinimum || meshes > kMaxInitialContactPairs - primitives)
         meshes = 0;
     const auto count = primitives + meshes;
-    if (!count)
+    if (!count) {
+        initialContactGeometry.clear();
         return;
+    }
     const auto eligible = [&](const auto &pair) {
         const auto kind = classify(pair);
         return (primitives && kind == Kind::Primitive) || (meshes && kind == Kind::Mesh);
     };
     const auto capacity = initialContactGeometry.capacity();
-    initialContactGeometry.reserve(std::size_t(count));
+    // Reuse large manifold slots. The producer resets readiness each pass.
+    // Only the first count points of a ready manifold may be consumed.
+    initialContactGeometry.reserve(count);
+    initialContactGeometry.resize(count);
+    std::size_t index = 0;
     if (initialContactGeometry.capacity() != capacity) {
         ++cacheCounters.allocations;
         cacheCounters.allocatedBytes +=
@@ -260,13 +267,13 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
                  glm::length(a.rigidBody.angularVelocity) * a.boundingRadius +
                  glm::length(b.rigidBody.angularVelocity) * b.boundingRadius) *
                 dt;
-            InitialContactGeometry output;
+            auto &output = initialContactGeometry[index++];
+            output.ready = false;
             output.a = pair.first;
             output.b = pair.second;
             output.margin = ContactMargin(margin);
             output.orientationA = &Orientation(a);
             output.orientationB = &Orientation(b);
-            initialContactGeometry.push_back(std::move(output));
         }
     // Do not inspect the pool's worker vector while Shutdown may join and
     // clear it. The borrowed pool bounds execution; unused queued jobs are
@@ -288,6 +295,13 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
             return PrimitiveContacts(a.shape, pa, b.shape, pb, margin, output.orientationA,
                                      output.orientationB, preferFaces);
         };
+        if (InitialPairSeparated(a, b, output.margin)) {
+            output.manifold.count = 0;
+            output.manifold.uncertain = false;
+            output.touching = false;
+            output.ready = true;
+            return;
+        }
         output.manifold = contacts(output.margin, true);
         output.touching = false;
         for (int p = 0; p < output.manifold.count; ++p) {

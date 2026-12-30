@@ -473,6 +473,28 @@ struct PhysicsWorld::Impl {
     static void AddCookedDiagnostics(CollisionGeometryStats &into,
                                      const CollisionGeometryStats &after,
                                      const CollisionGeometryStats &before = {});
+    // Only for the initial, instantaneous contact query. On every unit SAT
+    // axis, expanding one box by m along its three local axes adds at least
+    // m to its support. On a world axis it adds at most sqrt(3)*m. Thus a
+    // gap > 2m between enclosing AABBs excludes even speculative contacts.
+    // Sphere pairs and sphere/box use Euclidean distance, so m suffices.
+    // Compare in double, retaining ties and all stale/unsupported cases.
+    static bool InitialPairSeparated(const Body &a, const Body &b, float margin) {
+        const auto usable = [](const Body &body) {
+            const auto &shape = body.shape;
+            return !shape.asset && (shape.type == ShapeType::Box || shape.type == ShapeType::Sphere) &&
+                   shape.pivotOffset == glm::vec3(0) &&
+                   Matches(body.currentBound, body.rigidBody.position, body.rigidBody.orientation);
+        };
+        if (!usable(a) || !usable(b))
+            return false;
+        const auto &x = a.currentBound.bound, &y = b.currentBound.bound;
+        for (int k = 0; k < 3; ++k)
+            if (double(x.min[k]) - y.max[k] > 2.0 * margin ||
+                double(y.min[k]) - x.max[k] > 2.0 * margin)
+                return true;
+        return false;
+    }
     void PrepareInitialContactGeometry(float dt);
     void PrepareJoints(JointSolver &target, const std::vector<JointInput> &inputs, float dt,
                        bool warm = true, bool impact = false, bool append = false,

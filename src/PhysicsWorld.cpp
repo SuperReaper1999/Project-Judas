@@ -362,6 +362,8 @@ void PhysicsWorld::StepInterval(float fixedDeltaTime,const VelocityCoupling *cou
                 ++initialGeometryIndex;
             }
         }
+        if (prepared && !prepared->manifold.count)
+            continue;
         const float friction = std::sqrt(std::max(a.friction, 0.0f) * std::max(b.friction, 0.0f));
         // Speculative margin: the distance this pair's surfaces can close
         // within the step at their post-force velocities (relative linear
@@ -375,6 +377,8 @@ void PhysicsWorld::StepInterval(float fixedDeltaTime,const VelocityCoupling *cou
                             glm::length(a.rigidBody.angularVelocity) * a.boundingRadius +
                             glm::length(b.rigidBody.angularVelocity) * b.boundingRadius) *
                            fixedDeltaTime);
+        if (!prepared && Impl::InitialPairSeparated(a, b, margin))
+            continue;
         int pairPoints = 0;
         const auto &orientationA = prepared ? *prepared->orientationA : w.Orientation(a);
         const auto &orientationB = prepared ? *prepared->orientationB : w.Orientation(b);

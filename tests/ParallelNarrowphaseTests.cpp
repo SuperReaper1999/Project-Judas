@@ -231,6 +231,32 @@ void ConcurrentShutdown(){
     Check(sawSubmission&&jobs.IsShutDown()&&PhysicalState(serial.world)==PhysicalState(parallel.world),"pool shutdown around a submitted batch joins/cancels safely and preserves the actual endpoint");
     Measured([&]{serial.Tick();});Measured([&]{parallel.Tick();});Check(PhysicalState(serial.world)==PhysicalState(parallel.world),"subsequent steps continue serially after pool shutdown");
 }
+// Keep the same fat pairs while reusing worker slots for a real contact,
+// an empty result and a positive-gap speculative contact, then touch again.
+void ReusedInitialSlots(JobSystem &jobs) {
+    PhysicsWorld world;
+    world.Init();
+    world.SetJobSystem(&jobs, 4);
+    world.CreateStaticBox({0,-.5f,0}, {32,.5f,32}, .5f, 0);
+    std::vector<BodyHandle> bodies;
+    for (unsigned i=0; i<256; ++i) {
+        const glm::vec3 p{3*float(i%16)-22.5f, .25f, 3*float(i/16)-22.5f};
+        bodies.push_back(i%2 ? world.CreateDynamicBox(p,glm::vec3(.25f),1,.5f,0)
+                             : world.CreateDynamicSphere(p,.25f,1,.5f,0));
+    }
+    for (float gap : {0.f, .015625f, .0009765625f, 0.f}) {
+        for (auto h : bodies) {
+            auto p=world.GetTransform(h).position;
+            p.y=.25f+gap;
+            world.ResetBody(h,p,{1,0,0,0});
+        }
+        Measured([&]{world.Step(dt);});
+        Check(Counter("Physics parallel initial manifolds")==256,
+              "reused contact test retains all 256 broadphase pairs");
+        Check((gap>.002f ? world.LastStepContacts().empty() : world.LastStepContacts().size()>=256),
+              "separated slots discard old points and retain contacts within speculative margin");
+    }
+}
 void ScratchBound(JobSystem& jobs,unsigned count,bool expectedParallel){
     PhysicsWorld serial,parallel;serial.Init();parallel.Init();parallel.SetJobSystem(&jobs,4);
     for(unsigned i=0;i<count;++i){const glm::vec3 p{float(i%6)*.01f,float((i/6)%6)*.01f,float(i/36)*.01f};serial.CreateDynamicSphere(p,.0005f,1,0,0);parallel.CreateDynamicSphere(p,.0005f,1,0,0);}
@@ -341,7 +367,7 @@ void PersistenceAndRuntimeWiring(JobSystem& jobs,bool mesh=false){
 }
 int main(){
     auto& profiler=PerformanceProfiler::Get();profiler.Enable(true);profiler.Clear();
-    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);PersistenceAndRuntimeWiring(jobs,true);
+    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ReusedInitialSlots(jobs);ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);PersistenceAndRuntimeWiring(jobs,true);
         Check(profiler.Diagnostics().droppedEvents==0&&profiler.Diagnostics().truncatedFrames==0,"bounded batch profiling does not emit per-pair scope floods");}
     catch(const std::exception& error){Check(false,error.what());}
     profiler.Enable(false);std::printf("Parallel narrowphase: %u checks, %u failures\n",checks,failures);return failures?1:0;
