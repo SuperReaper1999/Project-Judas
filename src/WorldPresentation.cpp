@@ -295,7 +295,7 @@ void DrawRenderable(Renderer& r, ResourceManager* resources, const SceneRenderCo
     if(!render.visible)return;
     if(render.shape!=SceneShape::Mesh)r.SetMaterialBindings(BuildRenderMaterialBindings(resources,render));
     switch (render.shape) {
-        case SceneShape::Planar: return; // collider-only, never a renderer
+        case SceneShape::Cylinder: case SceneShape::Capsule: case SceneShape::Planar: return; // collider-only, never a renderer
         case SceneShape::Sprite: {
             TextureHandle texture;
             auto sprite=render.sprite;auto image=render.textureAsset;std::string error;

@@ -4,6 +4,6 @@ class EditorDocument;
 class Project;
 class AssetDatabase;
 
-// Ordinary reusable OBJ and cooked convex assets, not new runtime shape kinds.
+// Reusable OBJ visuals paired with independent native rigid-body dimensions.
 SceneObjectId CreateEditorPrimitive(EditorDocument&,const Project&,AssetDatabase&,
     const std::string& kind,glm::vec3 position,SceneObjectId parent,std::string& error);

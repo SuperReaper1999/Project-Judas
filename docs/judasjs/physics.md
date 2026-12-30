@@ -16,13 +16,14 @@ to maximum distance. No all-hits binding exists.
 | `raycastMany` | `([{origin,direction,maximum}, …], filter={}) → (CastHit\|null)[]`; up to 256 |
 | `sphereCast` | `(origin, radius, direction, maximum, filter={}) → CastHit\|null` |
 | `sphereCastMany` | `([{origin,radius,direction,maximum}, …], filter={}) → (CastHit\|null)[]`; up to 256 |
+| `cylinderCast` | `({position,rotation?}, radius, halfHeight, direction, maximum, filter={}) → CastHit\|null` |
 | `capsuleCast` | `({position,rotation?}, radius, halfHeight, direction, maximum, filter={}) → CastHit\|null` |
 | `capsuleCastMany` | `([{pose:{position,rotation?},radius,halfHeight,direction,maximum}, …], filter={}) → (CastHit\|null)[]`; up to 256 |
 | `boxCast` | `({position,rotation?}, halfExtents, direction, maximum, filter={}) → CastHit\|null` |
 | `closestPoint` | `(point, maximum, filter={}) → ClosestPointHit\|null`; bounded nearest **surface** search |
 | `joint` | `(ownerEntity) → Joint\|null`; owner is the entity authoring the joint component, not automatically a connected body. |
 
-Pose-local Y is the capsule core axis, not universal world up. Capsule full height
+Cylinder casts use positive radius and straight half-height. Full height is `2*halfHeight`. Both shapes use pose-local Y. Capsule full height
 is `2*(halfHeight+radius)`. Boxes use positive half extents. Default cast rotation
 is identity. Casts translate with fixed orientation, no rotational sweep or target
 motion prediction. Invalid input throws TypeError; zero maximum can test initial
@@ -33,7 +34,7 @@ initialOverlap,shape,childKey,feature,physicalMaterial,surface}`. Target surface
 overlap has a deterministic feature normal, not unique physical penetration data.
 `physicalMaterial` is the body-assigned stable asset ID or null. `surface`
 is the optional contact name, including any [terrain paint override](#gravity-physical-materials-and-runtime-joint-configuration).
-`shape` is `capsule`, `sphere`, `box`, `terrain`, `hull`, `triangle-mesh` or
+`shape` is `capsule`, `cylinder`, `sphere`, `box`, `terrain`, `hull`, `triangle-mesh` or
 `planar`. Compounds return the child primitive index and authored stable
 `childKey`. Single shapes use key 0. `feature` identifies a cooked triangle
 where meaningful, otherwise null. Recooking can change feature keys.
@@ -120,7 +121,7 @@ nonzero direction and a separate maximum distance in metres. The nearest
 hit is a `CastHit`. A miss returns `null`.
 
 Terrain: ray/sphere/capsule sample actual RadialTerrain, using approximate radial
-surface distance/bracketing. Thin/grazing features can be missed. Box casts reject
+surface distance/bracketing. Thin/grazing features can be missed. Box and cylinder casts reject
 permitted terrain candidates. Render-only meshes remain non-queryable; motors expose their query-only capsule geometry without rigid mass. No concurrent worker-query API. [Geometry limits](../PHYSICS_QUERIES.md).
 
 All vectors/poses use local float simulation coordinates around a fixed double
@@ -334,7 +335,7 @@ Native sprite-game bodies, casts, pin/weld joints and domain boundaries: [2D phy
 ## Multi-hit shape overlap
 
 `physics.overlapShape(shape, pose, limit = 32, filter = {})` tests a stationary
-3D box, sphere or capsule against current collision geometry. For example:
+3D box, sphere, cylinder or capsule against current collision geometry. For example:
 
 ```js
 const result = physics.overlapShape(
@@ -348,12 +349,12 @@ for (const {entity} of result.hits) {
 }
 ```
 
-Use positive box half extents or sphere/capsule radius, and a nonnegative
+Cylinders take a positive radius and half height. Use positive box half extents or sphere/capsule radius, and a nonnegative
 capsule half height. Dimensions and position are in metres. The optional
-quaternion orients the box or capsule. The capsule's local axis is +Y.
+quaternion orients the box, cylinder or capsule. The capsule's local axis is +Y.
 The query shares the native cast geometry and sidedness rules. It checks
 initial contact only and excludes positive cast-tolerance gaps. Radial
-terrain retains the existing sampled sphere/capsule query. Box queries
+terrain retains the existing sampled sphere/capsule query. Box and cylinder queries
 against radial terrain are unsupported. Planar colliders are excluded.
 
 Results contain at most `limit` body hits (1–256) in stable body-slot order

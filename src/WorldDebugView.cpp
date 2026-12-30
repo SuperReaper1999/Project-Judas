@@ -45,6 +45,19 @@ glm::vec3 FidelityColor(const EntityRecord& e) {
 void DrawBodyShape(DebugLineList& out, const SceneBodyComponent& body, const glm::vec3& position,
                    const glm::quat& rotation, const glm::vec3& color) {
     switch (body.shape) {
+        case SceneShape::Capsule:
+            out.Capsule(position, rotation, body.radius, body.halfExtents.y, color);
+            break;
+        case SceneShape::Cylinder: {
+            const auto end=rotation*glm::vec3(0,body.halfExtents.y,0);
+            auto rim=[&](float a){return position+rotation*glm::vec3(cos(a)*body.radius,0,sin(a)*body.radius);};
+            for (int i=0;i<32;++i) {
+                auto x=rim(i*glm::radians(11.25f)), y=rim((i+1)*glm::radians(11.25f));
+                out.Line(x-end,y-end,color);out.Line(x+end,y+end,color);
+                if(i%8==0) out.Line(x-end,x+end,color);
+            }
+            break;
+        }
         case SceneShape::Planar: {
             if(!body.planar)break;
             const auto& c=*body.planar;

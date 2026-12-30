@@ -67,6 +67,8 @@ const char* ShapeName(SceneShape s) {
     switch (s) {
         case SceneShape::Box: return "box";
         case SceneShape::Sphere: return "sphere";
+        case SceneShape::Cylinder: return "cylinder";
+        case SceneShape::Capsule: return "capsule";
         case SceneShape::Compound: return "compound";
         case SceneShape::Mesh: return "mesh";
         case SceneShape::ConvexHull: return "hull";
@@ -550,6 +552,8 @@ bool ParseBool(const Token& t, bool& out) {
 bool ParseShape(const Token& t, SceneShape& out) {
     if (t.quoted) return false;
     if (t.text == "box") out = SceneShape::Box;
+    else if (t.text == "cylinder") out = SceneShape::Cylinder;
+    else if (t.text == "capsule") out = SceneShape::Capsule;
     else if (t.text == "sphere") out = SceneShape::Sphere;
     else if (t.text == "compound") out = SceneShape::Compound;
     else if (t.text == "mesh") out = SceneShape::Mesh;
@@ -1156,6 +1160,8 @@ bool ParseObject(Reader& reader, const std::vector<Token>& header, const Block& 
         }else if(p.Has("body.planar-v1"))return reader.Fail("2D descriptor requires a planar body");
         if (!p.Vec3("body.half-extents", b.halfExtents)) return false;
         if (!p.Float("body.radius", b.radius)) return false;
+        if ((b.shape==SceneShape::Capsule || b.shape==SceneShape::Cylinder) &&
+            (!(b.radius>0) || !(b.halfExtents.y>0))) return reader.Fail("positive radius and straight half-height required");
         if(p.Has("body.collision-asset")&&!p.String("body.collision-asset",b.collisionAsset))return false;
         if (!p.Float("body.mass", b.mass)) return false;
         if (!p.Float("body.friction", b.friction)) return false;

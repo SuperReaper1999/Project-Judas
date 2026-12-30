@@ -59,7 +59,7 @@ inline bool UsableKinematicPose(const BodyTransform &pose) {
     return FiniteVector(pose.position) && std::isfinite(norm) && norm > 1e-12 && norm < 1e12;
 }
 inline bool KinematicShape(const Shape &shape) {
-    if (shape.type == ShapeType::Box || shape.type == ShapeType::Sphere ||
+    if (AxialShape(shape.type) || shape.type == ShapeType::Box || shape.type == ShapeType::Sphere ||
         shape.type == ShapeType::ConvexHull || shape.type == ShapeType::Planar)
         return true;
     if (shape.type != ShapeType::CompoundBoxes || shape.boxes.empty())

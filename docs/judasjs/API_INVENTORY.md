@@ -478,6 +478,7 @@ Native dispatcher operations are implementation details, not additional JS APIs.
 | `physics.cast2D` | `cast2D` | [declaration](../judas.d.ts) | [reference](physics-2d.md) |
 | `physics.closestPoint` | `closestPoint` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.createJoint` | `jointCreate` | [declaration](../judas.d.ts) | [reference](physics.md) |
+| `physics.cylinderCast` | `cast` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.gravity` | `gravitySample` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.joint` | `joint` | [declaration](../judas.d.ts) | [reference](physics.md) |
 | `physics.makeDynamic` | `makeDynamic` | [declaration](../judas.d.ts) | [reference](physics.md) |

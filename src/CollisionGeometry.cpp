@@ -308,6 +308,18 @@ M PrimitiveRotation(const PrimitivePose& p){return ContactRotation(p.parentOrien
 V PrimitiveCenter(const PrimitivePose& p){return V(p.parentPosition)+ContactRotation(p.parentOrientation)*V(p.parentLocalCenter);}
 GeometryDistance SegmentGeometry(V a,V b,double radius,const PrimitivePose& target,double range,bool nearestSurface,uint32_t feature) {
  GeometryDistance out;M r=PrimitiveRotation(target),inverse=glm::transpose(r);V center=PrimitiveCenter(target),x=inverse*(a-center),y=inverse*(b-center);
+ if(target.shape.type==ShapeType::Cylinder) {
+  const double length=glm::length(b-a);
+  M basis(1);
+  if(length>0) {
+   basis[1]=(b-a)/length;
+   basis[0]=glm::normalize(glm::cross(basis[1],std::abs(basis[1].x)<.7?V(1,0,0):V(0,0,1)));
+   basis[2]=glm::cross(basis[0],basis[1]);
+  }
+  auto d=AxialDistance(Shape::Capsule(float(radius),float(length*.5)),(a+b)*.5,basis,target,range);
+  d.queryPoint+=radius*d.normal;
+  return d;
+ }
  if(target.shape.type==ShapeType::Capsule){
   V u,v;segmentPair(x,y,V(0,-target.shape.halfHeight,0),V(0,target.shape.halfHeight,0),u,v);
   double length=glm::length(u-v);V normal=unit(u-v);
@@ -346,6 +358,15 @@ GeometryDistance PointGeometry(V point,const PrimitivePose& target,double range)
  if(target.shape.asset){auto out=SegmentGeometry(point,point,0,target,range,true);if(out.contains)out.gap=std::abs(out.gap);if(out.gap>range)out.valid=false;return out;}
  M r=PrimitiveRotation(target);V center=PrimitiveCenter(target),p=glm::transpose(r)*(point-center),q(0),n(0);bool inside=false;
  if(target.shape.type==ShapeType::Sphere){double length=glm::length(p);n=unit(p);q=n*double(target.shape.radius);inside=length<=target.shape.radius;}
+ else if(target.shape.type==ShapeType::Cylinder) {
+  double radius=target.shape.radius,h=target.shape.halfHeight,rho=std::hypot(p.x,p.z);
+  V radial=rho>0?V(p.x,0,p.z)/rho:V(1,0,0);
+  inside=rho<=radius && std::abs(p.y)<=h;
+  q=radial*std::min(radius,rho)+V(0,std::clamp(p.y,-h,h),0);
+  if(!inside)n=unit(p-q);
+  else if(radius-rho<h-std::abs(p.y)){n=radial;q=radius*n+V(0,p.y,0);}
+  else {n=V(0,p.y<0?-1:1,0);q.y=n.y*h;}
+ }
  else if(target.shape.type==ShapeType::Capsule){V axis(0,std::clamp(p.y,-double(target.shape.halfHeight),double(target.shape.halfHeight)),0);V offset=p-axis;double length=glm::length(offset);n=unit(offset);q=axis+n*double(target.shape.radius);inside=length<=target.shape.radius;}
  else if(target.shape.type==ShapeType::Box){V h(target.shape.halfExtents);inside=glm::all(glm::lessThanEqual(glm::abs(p),h));q=glm::clamp(p,-h,h);if(inside){V depth=h-glm::abs(p);int axis=depth.y<depth.x?1:0;if(depth.z<depth[axis])axis=2;n[axis]=p[axis]>=0?1:-1;q[axis]=n[axis]*h[axis];}else n=unit(p-q);}
  else if(target.shape.type==ShapeType::Terrain&&target.shape.terrain){auto sample=target.shape.terrain->Sample(glm::vec3(p));q=sample.surfacePoint;n=sample.outwardNormal;inside=sample.signedDistance<=0;}
@@ -514,7 +535,18 @@ CollisionMassProperties ShapeMassProperties(const Shape& shape) {
 
  CollisionMassProperties out;
  if(shape.type==ShapeType::ConvexHull){if(!shape.asset||!shape.asset->convex)throw std::invalid_argument("invalid convex mass geometry");return {shape.asset->volume,shape.asset->centerOfMass,shape.asset->unitInertia};}
- if(shape.type==ShapeType::Sphere){double r=shape.radius;out.volume=4*3.141592653589793*r*r*r/3;out.inertia=M(out.volume*2*r*r/5);}
+ if(AxialShape(shape.type)){
+  const double r=shape.radius,h=shape.halfHeight;
+  if(!(r>0 && h>=0 && std::isfinite(r+h)) || (shape.type==ShapeType::Cylinder && h==0))
+      throw std::invalid_argument("invalid axial mass geometry");
+  constexpr double pi=3.141592653589793;
+  const double barrel=2*pi*r*r*h;
+  const double caps=shape.type==ShapeType::Capsule ? 4*pi*r*r*r/3 : 0;
+  out.volume=barrel+caps;
+  // Hemisphere centroids are 3r/8 beyond the two end planes.
+  out.inertia[1][1]=barrel*r*r/2+caps*2*r*r/5;
+  out.inertia[0][0]=out.inertia[2][2]=barrel*(r*r/4+h*h/3)+caps*(2*r*r/5+h*h+3*h*r/4);
+ }else if(shape.type==ShapeType::Sphere){double r=shape.radius;out.volume=4*3.141592653589793*r*r*r/3;out.inertia=M(out.volume*2*r*r/5);}
  else if(shape.type==ShapeType::Box){V h(shape.halfExtents);out.volume=8*h.x*h.y*h.z;out.inertia[0][0]=out.volume*(h.y*h.y+h.z*h.z)/3;out.inertia[1][1]=out.volume*(h.x*h.x+h.z*h.z)/3;out.inertia[2][2]=out.volume*(h.x*h.x+h.y*h.y)/3;}
  else if(shape.type==ShapeType::CompoundBoxes){
   // Uniform density of authored children, SUMMED volumes, not Boolean union.
@@ -526,3 +558,4 @@ CollisionMassProperties ShapeMassProperties(const Shape& shape) {
  if(!(out.volume>0)||!std::isfinite(out.volume)||!(glm::determinant(out.inertia)>0))throw std::invalid_argument("invalid/singular collision mass geometry");
  return out;
 }
+#include "AxialGeometry.inl"

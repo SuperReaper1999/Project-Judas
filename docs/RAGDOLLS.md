@@ -10,7 +10,7 @@ physical regions and authority are separate from animation playback and IK.
 Add Animation and Ragdoll to an ordinary model entity. Choose explicit joint keys,
 parent mapping, shape, offset/orientation, mass, material and collision filters.
 The mapping is ordered parent-first, with one physical root; unmapped visual/helper
-nodes need no body. Boxes/spheres and supported passive fixed, hinge, ball and slider
+nodes need no body. For a rounded limb choose **Capsule** and set its radius and straight half-height in metres along the mapped local Y axis. The caps add one radius per end. Keep box feet for authored balance clearance envelopes. Boxes, spheres, capsules and supported passive fixed, hinge, ball and slider
 constraints reuse MK2. Do not infer anatomical axes or limits from imported names.
 The editor/import tools can fit explicit mappings; no automatic humanoid controller
 or arbitrary rig conversion is promised.

@@ -95,6 +95,30 @@ int main(){try{
  auto shared=std::make_shared<CollisionAsset>(asset);Shape hull=Shape::Cooked(shared,"fixture");RigidBody body;body.position={0,0,0};body.orientation={1,0,0,0};auto pose=PrimitiveAt(hull,body,0);auto point=PointGeometry({0,0,0},pose);require(point.valid&&point.contains&&std::abs(point.gap-1)<1e-8,"inside nearest surface distinct from contains");
  PhysicsWorld world;world.Init();auto h=world.CreateShape(hull,{{0,0,0},{1,0,0,0}},false,0,.5,0);auto hit=world.Raycast({0,0,5},{0,0,-1},10);require(hit.hit&&hit.body.id==h.id&&std::abs(hit.distance-4)<1e-5,"hull ray exact face");auto sphere=world.SphereCast({0,0,5},.5,{0,0,-1},10);require(sphere.hit&&std::abs(sphere.distance-3.5)<1e-4,"hull sphere cast");
  settings.convex=false;MeshData plane;for(auto p:{glm::vec3(-10,0,-10),glm::vec3(10,0,-10),glm::vec3(10,0,10),glm::vec3(-10,0,10)}){MeshVertex v;v.position=p;plane.vertices.push_back(v);}plane.indices={0,2,1,0,3,2};if(!CookCollision(plane,settings,loaded,error))throw std::runtime_error(error);require(true,"plane cook");require(!loaded.faces[0].active[0],"coplanar diagonal inactive");Shape mesh=Shape::Cooked(std::make_shared<CollisionAsset>(loaded),"plane");auto floor=world.CreateShape(mesh,{{0,-3,0},{1,0,0,0}},false,0,.5,0);auto ray=world.Raycast({5,0,5},{0,-1,0},10);require(ray.hit&&ray.body.id==floor.id&&std::abs(ray.distance-3)<1e-5,"mesh ray real triangle");require(!world.Raycast({5,-4,5},{0,1,0},.5).hit,"one sided mesh backface");
+ for(auto shape:{Shape::Cylinder(.5f,.5f),Shape::Capsule(.5f,.5f)}){
+    RigidBody axial;axial.orientation={1,0,0,0};
+    const bool cylinder=shape.type==ShapeType::Cylinder;
+    const float height=cylinder?.5f:1;
+    for(const auto& other:{mesh,hull,Shape::Box({1,1,1}),Shape::Sphere(1),Shape::Capsule(.5f,.5f),Shape::Cylinder(.5f,1)}){
+        float level=(other.type==ShapeType::TriangleMesh?0:1)+height;
+        axial.position={0,level+.01f,0};
+        require(!ComputeContacts(shape,axial,other,body).count,"separation beyond the axial support");
+        axial.position.y=level-.01f;
+        auto ab=ComputeContacts(shape,axial,other,body),ba=ComputeContacts(other,body,shape,axial);
+        require(ab.count&&ba.count&&ab.points[0].normal.y>.9999f&&ba.points[0].normal.y<-.9999f&&
+                std::abs(ab.points[0].penetration-.01f)<1e-5f,"opposed axial contacts and physical depth");
+        if(cylinder&&(other.type==ShapeType::Box||other.type==ShapeType::Cylinder))
+            require(ab.count==4,"flat cap supports a four-point patch");
+    }
+    PhysicsWorld side;side.Init();
+    const auto spin=glm::angleAxis(glm::half_pi<float>(),glm::vec3(0,0,1));
+    auto id=side.CreateShape(shape,{{4,1,0},spin},false,0,.5,0);
+    auto ray=side.Raycast({0,1,0},{1,0,0},6);
+    require(ray.hit&&ray.body.id==id.id&&std::abs(ray.distance-(4-height))<1e-5f,"rotated cap ray");
+    require(side.Raycast({4,1.5,2},{0,0,-1},4).hit&&!side.Raycast({4,1.5001,2},{0,0,-1},4).hit,"grazing curved surface and adjacent miss");
+    auto sample=side.ClosestPoint({4,2,0},3);
+    require(std::abs(sample.point.y-1.5)<1e-5,"closest curved side point");
+ }
  auto touchingRay=world.Raycast({5,-3,5},{1,0,0},0);require(touchingRay.hit&&touchingRay.initialOverlap&&touchingRay.distance==0,"zero distance tangent ray detects existing mesh touch");
  bool truncated=false;
  auto overlaps=world.OverlapShape(Shape::Sphere(.25f),{{5,-2.8f,5},{1,0,0,0}}, {},8,truncated);

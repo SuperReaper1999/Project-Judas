@@ -101,7 +101,10 @@ void RuntimeWorld::DrawPhysicalBalances(Renderer& renderer)const{
     for(const auto& [id,state]:m_balances){const auto* d=RuntimeDefinition(id);auto rig=m_ragdolls.find(id);
         if(!d||!d->ragdoll||!d->ragdoll->balance||!d->ragdoll->balance->visualize||rig==m_ragdolls.end())continue;
         for(size_t i=0;i<rig->second.bodies.size();++i){const auto& mapped=rig->second.bodies[i];if(!m_physics.IsBodyEnabled(mapped.body))continue;auto pose=m_physics.GetTransform(mapped.body);const auto& shape=d->ragdoll->bones.at(i);auto color=glm::vec3(.95f,.6f,.15f);
-            if(shape.shape==RagdollShape::Box)lines.Box(pose.position,pose.rotation,shape.halfExtents*mapped.scale.x,color);else lines.Sphere(pose.position,shape.radius*mapped.scale.x,color,12);
+            if(shape.shape==RagdollShape::Box)lines.Box(pose.position,pose.rotation,shape.halfExtents*mapped.scale.x,color);
+            else if(shape.shape==RagdollShape::Capsule)
+                lines.Capsule(pose.position,pose.rotation,shape.radius*mapped.scale.x,shape.halfExtents.y*mapped.scale.x,color);
+            else lines.Sphere(pose.position,shape.radius*mapped.scale.x,color,12);
         }
         const auto& o=state.controller.Observation();if(o.available){lines.Sphere(o.com,.05f,{.1f,1,.4f},12);lines.Arrow(o.com,o.com+o.gravity*.04f,{1,.2f,.2f});for(const auto& support:o.supports)if(support.contacts){lines.Cross(support.point,.08f,{.2f,.9f,1});lines.Arrow(support.point,support.point+support.normal*.25f,{.2f,.9f,1});}}
         const auto& h=state.controller.History();if(h.swing>=0&&m_physics.IsBodyEnabled(h.plannedSupport)){auto support=m_physics.GetTransform(h.plannedSupport);lines.Cross(support.position+support.rotation*h.landingLocal,.1f,{1,.2f,1});}

@@ -388,6 +388,8 @@ public:
                          PhysicsCastHit* results) const;
     PhysicsCastHit CapsuleCast(const BodyTransform& pose,float radius,float halfHeight,const glm::vec3& direction,float maximum,
         const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
+    PhysicsCastHit CylinderCast(const BodyTransform& pose,float radius,float halfHeight,const glm::vec3& direction,float maximum,
+        const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
     PhysicsCastHit BoxCast(const BodyTransform& pose,const glm::vec3& halfExtents,const glm::vec3& direction,float maximum,
         const PhysicsQueryFilter& filter={},PhysicsCastStats* stats=nullptr) const;
 

@@ -72,6 +72,8 @@ export default class {
   const shapes=physics.sphereCastMany([sphere,{...sphere,origin:miss.origin},sphere]);
   this.same(shapes[0],physics.sphereCast(origin,.5,direction,20));this.same(shapes[0],shapes[2]);
   this.check(shapes[1]===null&&this.near(shapes[0].distance,2.5)&&this.near(shapes[0].point.x,3),'sphere independent witness/order/miss');
+  const cylinder=physics.cylinderCast(pose,.25,.75,direction,20);
+  this.check(cylinder&&this.near(cylinder.distance,2.75)&&this.near(cylinder.point.x,3),'native cylinder sweep');
   const capsules=physics.capsuleCastMany([capsule,{...capsule,pose:{position:miss.origin}},capsule]);
   this.same(capsules[0],physics.capsuleCast(pose,.25,.75,direction,20));this.same(capsules[0],capsules[2]);
   this.check(capsules[1]===null&&this.near(capsules[0].distance,2.75),'capsule independent distance/order/miss');

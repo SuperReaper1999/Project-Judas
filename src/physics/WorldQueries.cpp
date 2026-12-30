@@ -13,6 +13,10 @@ void ConsiderCapsulePrimitive(ClosestBodyResult& result, unsigned i, const Primi
         capsuleDistance =
             CapsuleDistanceToBox(segA, segB, capsuleRadius, primitive.body.position,
                                  primitive.body.orientation, primitive.shape.halfExtents);
+    } else if (AxialShape(primitive.shape.type)) {
+        const auto d=SegmentGeometry(glm::dvec3(segA),glm::dvec3(segB),capsuleRadius,primitive);
+        if(!d.valid) return;
+        capsuleDistance={float(d.gap),glm::vec3(d.normal),glm::vec3(d.point)};
     } else if (primitive.shape.asset) {
         // This sampler only uses distance <= 0 to bracket overlap. A
         // triangle outside the capsule AABB cannot overlap it; use
@@ -505,6 +509,7 @@ PhysicsCastHit PhysicsWorld::Cast(const Shape &shape, const BodyTransform &pose,
             "cast requires finite pose, nonzero orientation/direction and nonnegative distance");
     if (!finite(shape.halfExtents) || !std::isfinite(shape.radius) ||
         !std::isfinite(shape.halfHeight) || shape.radius < 0 || shape.halfHeight < 0 ||
+        (shape.type == ShapeType::Cylinder && (shape.radius<=0 || shape.halfHeight<=0)) ||
         (shape.type == ShapeType::Box &&
          (shape.halfExtents.x <= 0 || shape.halfExtents.y <= 0 || shape.halfExtents.z <= 0)))
         throw std::invalid_argument("invalid cast dimensions");
@@ -683,6 +688,11 @@ void PhysicsWorld::SphereCastBatch(const glm::vec3* origins, std::size_t count, 
             }
         }
     }
+}
+
+PhysicsCastHit PhysicsWorld::CylinderCast(const BodyTransform &p,float r,float h,const glm::vec3 &d,
+                                          float m,const PhysicsQueryFilter &f,PhysicsCastStats *s) const {
+    return Cast(Shape::Cylinder(r,h),p,d,m,f,s);
 }
 
 PhysicsCastHit PhysicsWorld::CapsuleCast(const BodyTransform &p, float r, float h,

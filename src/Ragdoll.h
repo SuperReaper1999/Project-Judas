@@ -7,7 +7,7 @@
 
 // Authored geometry in joint-local metres. Skeleton joints and physical joints
 // have separate identities: each mapping explicitly names both relationships.
-enum class RagdollShape { Box, Sphere };
+enum class RagdollShape { Box, Sphere, Capsule }; // Capsule uses radius and straight halfExtents.y
 struct RagdollBone {
     std::string joint, parent;
     RagdollShape shape=RagdollShape::Box;

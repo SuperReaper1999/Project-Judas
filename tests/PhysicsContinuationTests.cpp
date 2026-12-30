@@ -544,6 +544,47 @@ void MassFieldValidation() {
     Check(Throws([&] { SaveArchive input(saved.bytes); world.PersistBodyMass(input, anchor); }),
           "dynamic mass record cannot change static authority");
 }
+void AxialContinuation() {
+    Scene scene;
+    auto add=[&](SceneShape type,float y,bool dynamic) {
+        auto& o=scene.CreateObject("axial contact");
+        o.body=SceneBodyComponent{};
+        o.body->shape=type;o.body->radius=.5f;o.body->halfExtents={.5f,.5f,.5f};
+        o.body->motion=dynamic?SceneBodyMotion::Dynamic:SceneBodyMotion::Static;
+        o.body->managed=dynamic;o.body->mass=2;
+        o.transform.position={0,y,0};
+        return o.id;
+    };
+    add(SceneShape::Box,-.5f,false);
+    auto bottom=add(SceneShape::Cylinder,.5f,true);
+    auto top=add(SceneShape::Capsule,2.f,true);
+    RuntimeWorld live,cold;
+    std::string error;
+    Check(live.Build(scene,nullptr,error),"axial stack builds");
+    auto advance=[&](RuntimeWorld& w) {
+        for(auto id:{bottom,top})w.Physics().ApplyLinearAcceleration(w.RuntimeBody(id),{0,-9.81f,0},dt);
+        w.Physics().Step(dt);
+    };
+    live.Physics().SetAngularVelocity(live.RuntimeBody(bottom),{0,.1f,0});
+    for(int i=0;i<60;++i)advance(live);
+    Check(live.Physics().GetTransform(live.RuntimeBody(top)).position.y>1.99f,"rotating mixed stack stays supported");
+    std::map<std::string,SaveChunk> chunks;
+    Scene loaded;
+    bool ok=WorldPersistence::Capture(live,chunks,error)&&WorldPersistence::SceneFrom(chunks,loaded,error)&&
+        cold.Build(loaded,nullptr,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(cold,error)&&WorldPersistence::Restore(cold,chunks,error);
+    Check(ok,"native axial bodies reconstruct through full world save");
+    if(!ok){std::puts(error.c_str());return;}
+    for(int i=0;i<10;++i){
+        advance(live);advance(cold);
+        for(auto id:{bottom,top}){
+            auto a=live.RuntimeBody(id),b=cold.RuntimeBody(id);
+            Check(live.Physics().GetTransform(a).position==cold.Physics().GetTransform(b).position&&
+                  live.Physics().GetTransform(a).rotation==cold.Physics().GetTransform(b).rotation&&
+                  live.Physics().GetLinearVelocity(a)==cold.Physics().GetLinearVelocity(b)&&
+                  live.Physics().GetAngularVelocity(a)==cold.Physics().GetAngularVelocity(b),"exact axial continuation");
+        }
+    }
+}
 void DurableMassProperties() {
     Scene scene;
     const auto bodyId = scene.CreateObject("custom physical mass body").id;
@@ -644,4 +685,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{AxialContinuation();JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

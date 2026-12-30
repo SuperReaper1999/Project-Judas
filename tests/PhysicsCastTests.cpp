@@ -1,3 +1,4 @@
+#include "CollisionGeometry.h"
 #include "PhysicsWorld.h"
 #include "RadialTerrain.h"
 #include <glm/gtc/quaternion.hpp>
@@ -8,7 +9,71 @@
 int checks=0,failures=0;
 void Check(bool ok,const char* name){++checks;if(!ok)++failures;std::printf("%s %s\n",ok?"PASS":"FAIL",name);}
 bool Near(float a,float b){return std::abs(a-b)<3e-5f;}
+void TestAxialBodies(){
+    const auto cylinder=Shape::Cylinder(.5f,1);
+    const auto capsule=Shape::Capsule(.5f,.5f);
+    for(const auto &shape:{cylinder,capsule}){
+        const auto mass=ShapeMassProperties(shape);
+        const bool flat=shape.type==ShapeType::Cylinder;
+        const double pi=std::acos(-1.);
+        Check(std::abs(mass.volume-(flat?pi/2:5*pi/12))<1e-10,"axial volume");
+        Check(std::abs(mass.inertia[1][1]-(flat?pi/16:pi/32+pi/60))<1e-10,"axial inertia");
+        PhysicsWorld w;w.Init();
+        BodyTransform origin{{3,0,0},{1,0,0,0}};
+        auto body=w.CreateShape(shape,origin,false,0,.6f,0);
+        Shape invalid=shape;invalid.radius=0;
+        bool rejected=false;
+        try {w.CreateShape(invalid,origin,true,1,.6f,0);}
+        catch(const std::invalid_argument&){rejected=true;}
+        Check(rejected&&w.AliveBodyCount()==1,"invalid axial body rejected before insertion");
+        bool truncated=false;
+        auto overlap=w.OverlapShape(shape,origin,{},4,truncated);
+        Check(overlap.size()==1&&!truncated&&overlap.front().id==body.id,"coincident axial overlap");
+        auto ray=w.Raycast({3,2,0},{0,-1,0},3);
+        Check(ray.hit&&ray.shape==shape.type&&Near(ray.distance,1),"axial end ray");
+        Check(!w.Raycast({3.4f,2,.4f},{0,-1,0},3).hit,"circular footprint excludes box corners");
+        BodyTransform p{{0,0,0},{1,0,0,0}};
+        auto sweep=w.CylinderCast(p,.25f,.5f,{1,0,0},4);
+        Check(sweep.hit&&Near(sweep.distance,2.25f)&&Near(sweep.point.x,2.5f),"cylinder sweep and surface witness");
+        auto round=w.CapsuleCast(p,.25f,.5f,{1,0,0},4);
+        Check(round.hit&&Near(round.distance,2.25f),"capsule sweep");
+        auto sphere=w.SphereCast({3,3,0},.25f,{0,-1,0},4);
+        Check(sphere.hit&&Near(sphere.distance,1.75f),"sphere sweep against axial end");
+        Check(w.SetMotionType(body,BodyMotionType::Kinematic,2,false)&&
+              w.SetKinematicVelocity(body,{.1f,0,0},{0,.5f,0}),"kinematic axial motion");
+        w.Step(1.f/60);
+        Check(w.GetTransform(body).position.x>3&&w.SetMotionType(body,BodyMotionType::Static,2,false),"axial kinematic publication");
+        w.SetBodySensor(body,true);
+        auto moving=w.CreateDynamicSphere({3,.2f,0},.2f,1,.6f,0);
+        w.Step(1.f/60);
+        Check(!w.LastStepTouchEvents().empty()&&w.LastStepTouchEvents().front().sensor&&
+              glm::length(w.GetLinearVelocity(moving))==0,"axis sensor reports without response");
+        for(float bounce:{0.f,.5f}) {
+            PhysicsWorld spin;spin.Init();
+            spin.CreateStaticSphere({.75f,.5f,0},.12f,.5f,bounce);
+            auto spinner=spin.CreateShape(shape,{{0,0,0},{1,0,0,0}},true,1,.5f,bounce);
+            spin.SetAngularVelocity(spinner,{0,0,-70});
+            spin.Step(1.f/60);
+            Check(spin.LastStepStats().contactPoints>0&&spin.GetAngularVelocity(spinner).z>-69&&
+                  glm::length(spin.GetLinearVelocity(spinner))>1,
+                  "rotating axial body transfers momentum outside its initial footprint");
+            if(bounce>0) Check(spin.LastStepStats().impactEvents>0,"rotating rebound records an impact");
+        }
+        PhysicsWorld drop;drop.Init();
+        drop.CreateStaticBox({0,-.05f,0},{5,.05f,5},.6f,0);
+        auto falling=drop.CreateShape(shape,{{1,2,0},{1,0,0,0}},true,1,.6f,0);
+        drop.SetLinearVelocity(falling,{0,-300,0});
+        drop.Step(1.f/60);
+        Check(drop.GetTransform(falling).position.y>.97f&&drop.GetLinearVelocity(falling).y>-1,"axial CCD through thin floor");
+        for(int i=0;i<120;++i){
+            drop.ApplyLinearAcceleration(falling,{0,-9.81f,0},1.f/60);
+            drop.Step(1.f/60);
+        }
+        Check(std::abs(drop.GetTransform(falling).position.y-1)<.005f,"axial support settles on floor");
+    }
+}
 int main(){
+ TestAxialBodies();
  PhysicsWorld world;world.Init();auto far=world.CreateStaticSphere({8,0,0},1,0,0);
  auto box=world.CreateStaticBox({4,0,0},{1,1,1},0,0);auto before=world.GetTransform(box);
  auto hit=world.Raycast({0,0,0},{5,0,0},10);Check(hit.hit&&hit.body.id==box.id&&Near(hit.distance,3)&&Near(hit.fraction,.3f),"nearest ray / normalized direction / fraction");

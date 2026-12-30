@@ -1,5 +1,27 @@
 # Collision geometry and cooking
 
+## Native axial bodies on Experimental
+
+Create a Cylinder or Capsule from the hierarchy, then edit **Body → Collider**.
+The scene stores `body.radius` and the straight half-length in `body.half-extents.y`.
+Both must be finite and positive. The body uses local Y and independent metre
+dimensions. For a two-metre shape of radius 0.5 m, use a half-length of 1 m
+for the cylinder or 0.5 m for the capsule. Choose the motion mode separately.
+
+The native API uses `Shape::Cylinder(radius, halfHeight)` or
+`Shape::Capsule(radius, halfHeight)` with `PhysicsWorld::CreateShape`.
+The mass tensor comes from the solid volume, including the hemisphere offsets.
+New bodies have no cooked collision dependency. Existing hulls retain their
+original geometry. New scene shapes require a reader with this support.
+
+Both support rigid contacts, sensors and fixed-orientation
+[casts](PHYSICS_QUERIES.md). Flat aligned cylinder caps can produce a
+four-point support patch. General curved pairs use bounded iterative convex
+distance and penetration queries. Radial terrain contact is sampled. Cylinder
+casts against radial terrain and axial compound children are unsupported.
+The balance controller still requires box foot envelopes. See
+[ragdoll mapping](RAGDOLLS.md) and the [scale fixtures](../tools/benchmarks/stress/README.md).
+
 ## Author-time terrain consumer
 
 
@@ -22,8 +44,8 @@ narrowphase/manifold/contact/impact/joint solvers resolve their actual surfaces.
 
 | Target | Rigid contact | Public queries / motor |
 |---|---|---|
-| Static triangle surface | box, sphere, capsule, hull, supported compound children | ray, sphere, capsule, fixed box, closest surface; motor capsule |
-| Static/dynamic convex hull | box, sphere, capsule, hull, compounds; sampled radial terrain | same queries; motor capsule |
+| Static triangle surface | box, sphere, cylinder, capsule, hull, supported compound children | ray, sphere, cylinder, capsule, fixed box, closest surface; motor capsule |
+| Static/dynamic convex hull | box, sphere, cylinder, capsule, hull, compounds; sampled radial terrain | same queries; motor capsule |
 | Oriented compound | independently placed/rotated box, sphere, hull children; one body | same child geometry, stable child keys |
 | Radial terrain | existing sampled approximation, including hull vertex/face samples | existing approximate radial sampling; fixed-box cast rejected |
 

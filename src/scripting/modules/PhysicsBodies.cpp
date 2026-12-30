@@ -232,6 +232,7 @@ JSValue HandlePhysicsBodies(BindingContext &context, const std::string &op, int 
                                : value.type == ShapeType::ConvexHull    ? "hull"
                                : value.type == ShapeType::TriangleMesh  ? "triangle-mesh"
                                : value.type == ShapeType::CompoundBoxes ? "compound"
+                               : value.type == ShapeType::Cylinder      ? "cylinder"
                                : value.type == ShapeType::Capsule       ? "capsule"
                                                                         : "terrain";
             JS_SetPropertyStr(c, o, "type", JS_NewString(c, type));
@@ -243,11 +244,11 @@ JSValue HandlePhysicsBodies(BindingContext &context, const std::string &op, int 
             JS_SetPropertyStr(c, o, "halfExtents",
                               value.type == ShapeType::Box ? Vec(c, value.halfExtents) : JS_NULL);
             JS_SetPropertyStr(c, o, "radius",
-                              (value.type == ShapeType::Sphere || value.type == ShapeType::Capsule)
+                              (value.type == ShapeType::Sphere || AxialShape(value.type))
                                   ? JS_NewFloat64(c, value.radius)
                                   : JS_NULL);
             JS_SetPropertyStr(c, o, "halfHeight",
-                              value.type == ShapeType::Capsule ? JS_NewFloat64(c, value.halfHeight)
+                              AxialShape(value.type) ? JS_NewFloat64(c, value.halfHeight)
                                                                : JS_NULL);
             JS_SetPropertyStr(c, o, "asset",
                               value.asset ? JS_NewString(c, value.assetId.c_str()) : JS_NULL);

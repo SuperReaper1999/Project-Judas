@@ -430,7 +430,8 @@ auto PhysicsWorld::Impl::PrimitiveFeature(unsigned slot, int part) const -> doub
             for(auto p:points){const double d=glm::dot(p,axis);low=std::min(low,d);high=std::max(high,d);}width=std::min(width,(high-low)*.5);}
         return width;
     }
-    if (shape.type == ShapeType::Sphere) return double(shape.radius);
+    if (shape.type == ShapeType::Cylinder) return double(std::min(shape.radius,shape.halfHeight));
+    if (shape.type == ShapeType::Sphere || shape.type == ShapeType::Capsule) return double(shape.radius);
     if (shape.type == ShapeType::ConvexHull) {
         const auto extent = shape.asset->maximum - shape.asset->minimum;
         return std::min({extent.x, extent.y, extent.z}) * .5;
@@ -462,7 +463,7 @@ auto PhysicsWorld::Impl::PrimitiveFeature(unsigned slot, int part) const -> doub
 auto PhysicsWorld::Impl::CCDQuery::SpinsThroughSupport(const std::array<unsigned, 4> &key, double remaining,
                                              double time, bool changedVelocity) -> bool {
     const auto convex = [](ShapeType type) {
-        return type == ShapeType::Box || type == ShapeType::Sphere || type == ShapeType::ConvexHull;
+        return AxialShape(type) || type == ShapeType::Box || type == ShapeType::Sphere || type == ShapeType::ConvexHull;
     };
     const auto type = [&](unsigned slot, unsigned part) {
         const auto& body = bodies[slot];

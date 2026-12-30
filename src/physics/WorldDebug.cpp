@@ -48,6 +48,7 @@ std::vector<PhysicsWorld::DebugBody> PhysicsWorld::CaptureDebugBodies(double at,
         // Deliberate diagnostic body enclosures, not replacement collision shapes.
         auto half=glm::vec3(b.boundingRadius);glm::vec3 localCenter(0);
         if(b.shape.type==ShapeType::Box)half=b.shape.halfExtents;
+        else if(b.shape.type==ShapeType::Cylinder)half={b.shape.radius,b.shape.halfHeight,b.shape.radius};
         else if(b.shape.type==ShapeType::Capsule)half={b.shape.radius,b.shape.halfHeight+b.shape.radius,b.shape.radius};
         else if(b.shape.type==ShapeType::CompoundBoxes&&!b.shape.boxes.empty()){
             glm::vec3 lo(std::numeric_limits<float>::max()),hi(-std::numeric_limits<float>::max());

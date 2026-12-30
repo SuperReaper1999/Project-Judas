@@ -371,7 +371,9 @@ void EditorSceneViewport::DrawEditOverlay(EditorContext &context, Renderer &rend
                         continue;
                     auto center = joint.translation + joint.rotation * (joint.scale * bone.offset);
                     auto orientation = glm::normalize(joint.rotation * bone.orientation);
-                    if (bone.shape == RagdollShape::Sphere)
+                    if (bone.shape == RagdollShape::Capsule)
+                        debugLines.Capsule(center, orientation, bone.radius*joint.scale.x, bone.halfExtents.y*joint.scale.x, {1, .5f, .1f});
+                    else if (bone.shape == RagdollShape::Sphere)
                         debugLines.Sphere(center, bone.radius, {1, .5f, .1f});
                     else
                         debugLines.Box(center, orientation, bone.halfExtents * joint.scale, {1, .5f, .1f});

@@ -120,15 +120,8 @@ namespace {
 ContactManifold ComputeContacts(const Shape& shapeA, const RigidBody& bodyA, const Shape& shapeB,
 const RigidBody& bodyB, float margin) {
     ContactManifold manifold;
-    if(shapeA.type==ShapeType::Capsule||shapeB.type==ShapeType::Capsule){
-        const bool flip=shapeB.type==ShapeType::Capsule;const auto& capsule=flip?shapeB:shapeA;const auto& cb=flip?bodyB:bodyA;const auto& other=flip?shapeA:shapeB;const auto& ob=flip?bodyA:bodyB;
-        const auto axis=cb.orientation*glm::vec3(0,capsule.halfHeight,0);CapsuleDistance d;
-        if(other.type==ShapeType::Box)d=CapsuleDistanceToBox(cb.position-axis,cb.position+axis,capsule.radius,ob.position,ob.orientation,other.halfExtents);
-        else if(other.type==ShapeType::Sphere)d=CapsuleDistanceToSphere(cb.position-axis,cb.position+axis,capsule.radius,ob.position,other.radius);
-        else if(other.asset){const auto x=SegmentGeometry(glm::dvec3(cb.position-axis),glm::dvec3(cb.position+axis),capsule.radius,PrimitiveAt(other,ob,0));if(!x.valid)return manifold;d={float(x.gap),glm::vec3(x.normal),glm::vec3(x.point)};}
-        else return manifold;
-        if(d.distance<=margin){Contact c;c.hit=true;c.point=d.otherPoint;c.normal=flip?-d.normal:d.normal;c.penetration=-d.distance;manifold.Add(c);}return manifold;
-    }
+    if (AxialShape(shapeA.type) || AxialShape(shapeB.type))
+        return AxialContacts(PrimitiveAt(shapeA,bodyA,0),PrimitiveAt(shapeB,bodyB,0),margin);
     if (shapeA.type == ShapeType::Terrain) {
         return TerrainVsPrimitive(shapeA, bodyA, shapeB, bodyB, margin);
     }
@@ -148,7 +141,9 @@ ContactManifold ComputeContacts(const PrimitivePose& a, const PrimitivePose& b, 
                                 const ContactPreparedOrientation* preparedA,
                                 const ContactPreparedOrientation* preparedB,
                                 bool facePreference) {
-    if (a.shape.type==ShapeType::Capsule||b.shape.type==ShapeType::Capsule||a.shape.type == ShapeType::Terrain || b.shape.type == ShapeType::Terrain)
+    if (AxialShape(a.shape.type) || AxialShape(b.shape.type))
+        return AxialContacts(a,b,margin);
+    if (a.shape.type == ShapeType::Terrain || b.shape.type == ShapeType::Terrain)
     return ComputeContacts(a.shape, a.body, b.shape, b.body, margin);
     if(a.shape.asset||b.shape.asset)return CookedContacts(a,b,margin,facePreference);
     const auto identity=[](glm::quat q){return q==glm::quat(1,0,0,0);};
@@ -250,6 +245,7 @@ Aabb ShapeAabb(const Shape& shape, const glm::vec3& position, const glm::quat& o
         case ShapeType::ConvexHull:
         case ShapeType::TriangleMesh:{if(!shape.asset)throw std::invalid_argument("missing cooked collision asset");return BoxAabb(position,orientation,(shape.asset->minimum+shape.asset->maximum)*.5-glm::dvec3(shape.pivotOffset),(shape.asset->maximum-shape.asset->minimum)*.5);}
         case ShapeType::Terrain:return SphereAabb(position,shape.terrain?shape.terrain->BoundRadius():0.0);
+        case ShapeType::Cylinder: return BoxAabb(position,orientation,glm::vec3(0),{shape.radius,shape.halfHeight,shape.radius});
         case ShapeType::Capsule:return SphereAabb(position,double(shape.radius)+double(shape.halfHeight));
     }
 
@@ -306,6 +302,7 @@ void PrepareShapeBounds(const Shape& shape, const ContactPreparedOrientation& or
         case ShapeType::TriangleMesh:prepared.box=prepareBox((shape.asset->minimum+shape.asset->maximum)*.5-glm::dvec3(shape.pivotOffset),(shape.asset->maximum-shape.asset->minimum)*.5);break;
         case ShapeType::Sphere: prepared.radialRadius=shape.radius; break;
         case ShapeType::Terrain: prepared.radialRadius=shape.terrain?shape.terrain->BoundRadius():0.0; break;
+        case ShapeType::Cylinder: prepared.box=prepareBox(glm::dvec3(0),glm::dvec3(shape.radius,shape.halfHeight,shape.radius));break;
         case ShapeType::Capsule: prepared.radialRadius=double(shape.radius)+double(shape.halfHeight); break;
     }
 }
@@ -325,6 +322,7 @@ Aabb ShapeAabb(const PreparedShapeBounds& prepared,const glm::vec3& position) {
         case ShapeType::ConvexHull:
         case ShapeType::TriangleMesh:
         case ShapeType::Planar:
+        case ShapeType::Cylinder:
         case ShapeType::Box: return translatedBox(prepared.box);
         case ShapeType::CompoundBoxes: {
             Aabb bound{position,position};
@@ -372,6 +370,7 @@ float ShapeBoundingRadius(const Shape& shape) {
             auto asset=AcquireCollision(shape.asset);
             double r=0;for(auto p:asset->vertices)r=std::max(r,glm::length(p-glm::dvec3(shape.pivotOffset)));return UpperFloat(r);}
         case ShapeType::Terrain: return shape.terrain ? shape.terrain->BoundRadius() : 0.0f;
+        case ShapeType::Cylinder: return UpperFloat(length(glm::vec3(shape.radius,shape.halfHeight,0)).hi);
         case ShapeType::Capsule: return UpperFloat((Iv(double(shape.radius)) + Iv(double(shape.halfHeight))).hi);
     }
 

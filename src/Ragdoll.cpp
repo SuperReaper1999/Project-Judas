@@ -11,7 +11,7 @@ bool ValidRagdollDefinition(const RagdollDefinition& d,std::string& error){
         if(b.joint.empty()||!keys.insert(b.joint).second||(!b.parent.empty()&&!keys.count(b.parent))||b.parent==b.joint){error="ragdoll joints must be unique, parent-first keys";return false;}
         roots+=b.parent.empty();
         auto finite=[](glm::vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);};
-        if(int(b.shape)<0||int(b.shape)>1||!finite(b.offset)||!finite(b.halfExtents)||glm::any(glm::lessThanEqual(b.halfExtents,glm::vec3(0)))||
+        if(int(b.shape)<0||int(b.shape)>2||!finite(b.offset)||!finite(b.halfExtents)||glm::any(glm::lessThanEqual(b.halfExtents,glm::vec3(0)))||
            !std::isfinite(glm::dot(b.orientation,b.orientation))||glm::dot(b.orientation,b.orientation)<1e-12f||
            !std::isfinite(b.radius)||b.radius<=0||!std::isfinite(b.mass)||b.mass<=0||!std::isfinite(1/b.mass)||
            !std::isfinite(b.friction)||b.friction<0||!std::isfinite(b.restitution)||b.restitution<0||b.restitution>1||b.collisionLayer>=64||

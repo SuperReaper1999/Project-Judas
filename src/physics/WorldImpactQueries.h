@@ -234,6 +234,8 @@ inline auto PhysicsWorld::Impl::CCDQuery::PairPenetrationExceeds(unsigned a, uns
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
     const auto posa = PrimitiveAt(bodies[a].shape, aa.pose, pa, &*aa.orientation);
     const auto posb = PrimitiveAt(bodies[b].shape, bb.pose, pb, &*bb.orientation);
+    if (AxialShape(posa.shape.type) || AxialShape(posb.shape.type))
+        return PairPenetration(a, b, pa, pb, time) > target;
     if (posa.shape.asset || posb.shape.asset)
         return CookedHasPenetrationBeyond(posa, posb, target);
     return PairPenetration(a, b, pa, pb, time) > target;
@@ -269,6 +271,8 @@ inline auto PhysicsWorld::Impl::CCDQuery::PairTouches(unsigned a, unsigned b, in
             &*aa.orientation, &*bb.orientation);
     const auto posa = PrimitiveAt(bodies[a].shape, aa.pose, pa, &*aa.orientation);
     const auto posb = PrimitiveAt(bodies[b].shape, bb.pose, pb, &*bb.orientation);
+    if (AxialShape(posa.shape.type) || AxialShape(posb.shape.type))
+        return AxialContacts(posa,posb,0).count > 0;
     if (posa.shape.asset || posb.shape.asset)
         return CookedHasContacts(posa, posb, 0);
     if (posa.childRotation == glm::quat(1, 0, 0, 0) && posb.childRotation == glm::quat(1, 0, 0, 0))

@@ -208,8 +208,6 @@ void AssetField(EditorDocument &doc, const char *label, std::string &assetId, As
 }
 
 namespace {
-const char* const kShapeNames[] = {"box", "sphere", "compound", "mesh", "terrain", "convex hull", "static triangle mesh"};
-const char* const kBodyShapeNames[] = {"box", "sphere", "compound", "(mesh: not a body shape)", "terrain", "convex hull", "static triangle mesh"};
 const char* const kMotionNames[] = {"static", "dynamic", "kinematic"};
 const char* const kGravityKindNames[] = {"Radial (Radical)", "Uniform"};
 const char* const kRegionNames[] = {"sphere", "box"};
@@ -982,8 +980,12 @@ void DrawRagdoll(EditorDocument& doc,SceneObject& object,EditorPanelState& state
     }}
     size_t remove=r.bones.size();
     for(size_t i=0;i<r.bones.size();++i){auto& b=r.bones[i];ImGui::PushID(int(i));if(ImGui::TreeNode("Mapped bone","%s",b.joint.c_str())){
-        JointPicker(doc,object,state,"Skeleton joint",b.joint);JointPicker(doc,object,state,"Physical parent key",b.parent,true);const char* shapes[]={"Box","Sphere"};Combo(doc,"Shape",b.shape,shapes,2);
-        DragVec3(doc,"Shape offset",b.offset,.01f);frame("Shape orientation",b.orientation);DragVec3(doc,"Half extents",b.halfExtents,.01f);DragScalar(doc,"Radius",b.radius,.01f);DragScalar(doc,"Mass",b.mass,.1f);DragScalar(doc,"Friction",b.friction,.01f);DragScalar(doc,"Restitution",b.restitution,.01f);
+        JointPicker(doc,object,state,"Skeleton joint",b.joint);JointPicker(doc,object,state,"Physical parent key",b.parent,true);const char* shapes[]={"Box","Sphere","Capsule"};Combo(doc,"Shape",b.shape,shapes,3);
+        DragVec3(doc,"Shape offset",b.offset,.01f);frame("Shape orientation",b.orientation);
+        if(b.shape==RagdollShape::Box) DragVec3(doc,"Half extents",b.halfExtents,.01f);
+        else DragScalar(doc,"Radius",b.radius,.01f,.001f,100000.f);
+        if(b.shape==RagdollShape::Capsule) DragScalar(doc,"Straight half-height (m)",b.halfExtents.y,.01f,.001f,100000.f);
+        DragScalar(doc,"Mass",b.mass,.1f);DragScalar(doc,"Friction",b.friction,.01f);DragScalar(doc,"Restitution",b.restitution,.01f);
         if (state.project && InspectorDisclosure("Collision filtering")) {
         DrawCategoryLayer(doc,"Collision layer",b.collisionLayer,state.project->Settings().classification.collision);
         DrawCategoryMask(doc,"Collision mask",b.collisionMask,state.project->Settings().classification.collision);
@@ -1263,11 +1265,30 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
     Checkbox(doc,"Collider enabled",b.enabled);
     Combo(doc, "Motion", b.motion, kMotionNames, 3);
     ImGui::SetItemTooltip("Static holds its pose. Dynamic responds to forces and contacts. Kinematic follows explicit script targets or velocities.");
-    const char* shapes[]={kBodyShapeNames[0],kBodyShapeNames[1],kBodyShapeNames[2],kBodyShapeNames[3],kBodyShapeNames[4],kBodyShapeNames[5],kBodyShapeNames[6],"Native 2D"};
-    int shape=b.shape==SceneShape::Planar?7:int(b.shape);
-    if(ImGui::Combo(InspectorFieldLabel("Collider"),&shape,shapes,8)) {
-        doc.BeginEdit();b.shape=shape==7?SceneShape::Planar:SceneShape(shape);
-        b.planar=shape==7?PlanarBox({.5,.5}):nullptr;doc.CommitEdit();
+    // SceneShape also contains visual-only kinds. Menu positions are not scene IDs.
+    struct Choice { SceneShape kind; const char* label; };
+    static constexpr Choice choices[] = {
+        {SceneShape::Box,"Box"}, {SceneShape::Sphere,"Sphere"},
+        {SceneShape::Cylinder,"Cylinder"}, {SceneShape::Capsule,"Capsule"},
+        {SceneShape::Compound,"Compound"}, {SceneShape::ConvexHull,"Convex hull"},
+        {SceneShape::TriangleMesh,"Static triangle mesh"}, {SceneShape::Planar,"Native 2D"}
+    };
+    const char* current="Choose a collider";
+    for(const auto& item:choices) if(b.shape==item.kind) current=item.label;
+    if(ImGui::BeginCombo(InspectorFieldLabel("Collider"),current)) {
+        for(const auto& item:choices) {
+            if(!ImGui::Selectable(item.label,b.shape==item.kind) || b.shape==item.kind) continue;
+            doc.BeginEdit();
+            b.shape=item.kind;
+            if(b.shape==SceneShape::Cylinder || b.shape==SceneShape::Capsule) {
+                b.collisionAsset.clear();
+                if(!(b.radius>0)) b.radius=.5f;
+                if(!(b.halfExtents.y>0)) b.halfExtents.y=.5f;
+            }
+            b.planar=b.shape==SceneShape::Planar?PlanarBox({.5,.5}):nullptr;
+            doc.CommitEdit();
+        }
+        ImGui::EndCombo();
     }
     if(b.shape==SceneShape::Planar)DrawPlanarCollider(doc,o,state);
 
@@ -1281,6 +1302,11 @@ void DrawBody(EditorDocument& doc, SceneObject& o, EditorPanelState& state) {
         }}
     }
     if (b.shape == SceneShape::Box) DragVec3(doc, "Half extents##body", b.halfExtents, 0.01f);
+    if (b.shape==SceneShape::Cylinder || b.shape==SceneShape::Capsule) {
+        DragScalar(doc,"Radius (m)",b.radius,.01f,.001f,100000.f);
+        DragScalar(doc,"Straight half-height (m)",b.halfExtents.y,.01f,.001f,100000.f);
+        ImGui::TextDisabled("Local Y  /  %.3g m total height",2*(b.halfExtents.y+(b.shape==SceneShape::Capsule?b.radius:0)));
+    }
     if (b.shape == SceneShape::Sphere) DragScalar(doc, "Radius##body", b.radius, 0.01f, 0.001f, 100000.0f);
     Checkbox(doc,"Sensor (events, no response)",b.sensor);
     DrawSurface(doc,o,state);

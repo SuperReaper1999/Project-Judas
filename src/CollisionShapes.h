@@ -13,7 +13,11 @@ class RadialTerrain;
 struct CollisionAsset;
 struct PlanarCollider;
 
-enum class ShapeType { Sphere, Box, Capsule, CompoundBoxes, Terrain, ConvexHull, TriangleMesh, Planar };
+enum class ShapeType { Sphere, Box, Capsule, CompoundBoxes, Terrain, ConvexHull, TriangleMesh, Planar, Cylinder };
+
+inline bool AxialShape(ShapeType type) {
+    return type == ShapeType::Cylinder || type == ShapeType::Capsule;
+}
 
 // A box fixed in a rigid body's own frame. Several of these can make one
 // non-convex solid (for example, an open container) while retaining one
@@ -34,8 +38,8 @@ struct CompoundBox {
 
 struct Shape {
     ShapeType type = ShapeType::Sphere;
-    float radius = 0.0f;          // Sphere, Capsule (radius of the rounded part)
-    float halfHeight = 0.0f;      // Capsule only: half-height of the cylindrical
+    float radius = 0.0f;          // Sphere, cylinder or capsule radius
+    float halfHeight = 0.0f;      // Capsule / cylinder: half-height of the cylindrical
                                    // segment along LOCAL +Y (total capsule height
                                    // is 2*(halfHeight+radius)) -- matches the
                                    // existing player-capsule convention.
@@ -68,6 +72,13 @@ struct Shape {
     static Shape Capsule(float radius, float halfHeight) {
         Shape s;
         s.type = ShapeType::Capsule;
+        s.radius = radius;
+        s.halfHeight = halfHeight;
+        return s;
+    }
+    static Shape Cylinder(float radius, float halfHeight) {
+        Shape s;
+        s.type = ShapeType::Cylinder;
         s.radius = radius;
         s.halfHeight = halfHeight;
         return s;

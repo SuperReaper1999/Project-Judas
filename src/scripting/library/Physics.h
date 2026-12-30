@@ -124,6 +124,12 @@ export const physics = {
         radius
     }),
     sphereCastMany: (casts, filter = {}) => castMany("sphere", casts, filter),
+    cylinderCast: (pose, radius, halfHeight, direction, maximum, filter = {}) => cast(pose.position, direction, maximum, filter, {
+        kind: "cylinder",
+        rotation: pose.rotation,
+        radius,
+        halfHeight
+    }),
     capsuleCast: (pose, radius, halfHeight, direction, maximum, filter = {}) => cast(pose.position, direction, maximum, filter, {
         kind: "capsule",
         rotation: pose.rotation,

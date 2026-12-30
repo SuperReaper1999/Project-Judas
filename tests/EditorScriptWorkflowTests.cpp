@@ -111,11 +111,11 @@ int main() {
             const auto primitive=CreateEditorPrimitive(playerDoc,project,assets,kind,{3,2,0},0,error);
             check(primitive!=0,"primitive creation authors selected ordinary mesh and collision");
             const auto* object=playerDoc.GetScene().Find(primitive);
-            check(playerDoc.Selected()==primitive&&object->render&&object->body&&object->body->shape==SceneShape::ConvexHull,"primitive has real convex collision and immediate selection");
+            check(playerDoc.Selected()==primitive&&object->render&&object->body&&object->body->shape==(std::string(kind)=="capsule"?SceneShape::Capsule:SceneShape::Cylinder),"primitive has native collision and immediate selection");
             const auto mesh=object->render->meshAsset,shape=object->body->collisionAsset;
-            CollisionAsset collision;check(LoadCollisionAsset(assets.Find(shape)->path,collision,error)&&collision.convex&&collision.volume>1.1,"primitive collision contains a genuine closed convex volume");
+            check(shape.empty(),"native collision is independent of cooked assets");
             Scene isolated;auto& physical=isolated.CreateObject("Primitive collision");physical.transform=object->transform;physical.body=object->body;
-            check(world.Build(isolated,&resources,error),"generated convex body builds through normal runtime");
+            check(world.Build(isolated,&resources,error),"generated native body builds through normal runtime");
             const auto center=world.Physics().Raycast({3,2,-2},{0,0,1},4);
             const auto corner=world.Physics().Raycast({3.49f,2.9f,-2},{0,0,1},4);
             check(center.hit&&center.distance>1.4f&&center.distance<1.6f,"actual runtime ray hits the curved primitive surface");
@@ -123,7 +123,7 @@ int main() {
             world.Destroy();
             const auto count=assets.Records().size();
             const auto child=CreateEditorPrimitive(playerDoc,project,assets,kind,{},primitive,error);
-            check(child&&assets.Records().size()==count&&playerDoc.GetScene().Find(child)->render->meshAsset==mesh&&playerDoc.GetScene().Find(child)->body->collisionAsset==shape,"repeated primitives share the same authored render/collision assets");
+            check(child&&assets.Records().size()==count&&playerDoc.GetScene().Find(child)->render->meshAsset==mesh&&playerDoc.GetScene().Find(child)->body->collisionAsset==shape,"repeated primitives reuse visual geometry without a collision asset");
             check(playerDoc.GetScene().Find(child)->parent==primitive&&playerDoc.GetScene().Find(child)->transform.position==glm::vec3(0),"primitive child creation uses local origin");
             playerDoc.Undo();check(!playerDoc.GetScene().Find(child)&&assets.Find(mesh),"primitive Undo removes only the object and preserves reusable assets");
             {std::ofstream changed(assets.Find(mesh)->path,std::ios::app);changed<<"# user edit\n";}

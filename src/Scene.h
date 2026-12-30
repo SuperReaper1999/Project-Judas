@@ -68,7 +68,7 @@ struct SceneTransform {
     glm::vec3 scale{1.0f};
 };
 
-enum class SceneShape { Box, Sphere, Compound, Mesh, ConvexHull, TriangleMesh, Sprite, Planar };
+enum class SceneShape { Box, Sphere, Compound, Mesh, ConvexHull, TriangleMesh, Sprite, Planar, Cylinder, Capsule };
 
 // What Renderer draws for the object. Compound reuses the body
 // component's geometry (there is nothing sensible to draw otherwise);
@@ -123,7 +123,7 @@ struct SceneBodyComponent {
     unsigned collisionLayer = 0;
     CategoryMask collisionMask = kAllCategories;
     SceneBodyMotion motion = SceneBodyMotion::Static;
-    SceneShape shape = SceneShape::Box;  // Box, Sphere or Compound
+    SceneShape shape = SceneShape::Box;  // Cylinder/capsule use radius and halfExtents.y (straight half-length).
     glm::vec3 halfExtents{0.5f};
     float radius = 0.5f;
     std::string collisionAsset;

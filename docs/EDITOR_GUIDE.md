@@ -414,15 +414,16 @@ remain scene-authored; the template does not invent a ground or gravity field.
 
 ### Capsules and cylinders
 
-**Create → Capsule / Cylinder** and the hierarchy menus generate reusable OBJ
-and cooked convex-collision assets under `Assets/Generated/Primitives`. They are
-ordinary meshes and convex bodies, not analytic runtime shape kinds. Defaults
-are static, one metre wide and two metres tall on local Y. Change Body → Motion
-to Dynamic when appropriate. The capsule's 98-vertex convex approximation fits
-the existing collision-cook limit; it is not a mathematically exact capsule.
-Repeated instances share assets. Edited generated files are never overwritten;
-use normal mesh/collision authoring for customized geometry. CharacterMotor's
-own analytical capsule is a separate movement primitive.
+**Create → Capsule / Cylinder** adds a reusable visual mesh and a native collider.
+Both start static, one metre wide and two metres tall. Choose **Body → Motion → Dynamic**
+to drop one. In **Body**, set the radius and straight half-height in metres along
+local Y. A cylinder has flat ends. A capsule adds a hemisphere at each end.
+The Inspector shows total height. Editing these fields changes collision only.
+
+The OBJ in `Assets/Generated/Primitives` can be reused across bodies of different
+sizes. Existing cooked bodies keep their assigned collision. For a faceted shape,
+cook the mesh in Assets, choose a convex hull in **Collider** and assign **Cooked geometry**.
+CharacterMotor keeps its own movement capsule.
 
 New/Open/project changes and closing the editor prompt before discarding a dirty
 scene. Choose **Save and continue**, **Discard** or **Cancel**. A failed save

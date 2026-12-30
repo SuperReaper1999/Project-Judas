@@ -262,6 +262,8 @@ bool RuntimeWorld::InstantiateEntityBody(EntityRecord& record, const EntityPhysi
         case SceneShape::Sphere:
             handle = m_physics.CreateDynamicSphere(state.position, b.radius, b.mass, b.friction, b.restitution);
             break;
+        case SceneShape::Capsule:
+        case SceneShape::Cylinder:
         case SceneShape::Planar:
         case SceneShape::ConvexHull: {
             Shape shape;std::string error;if(!ResolveBodyCollision(b,m_assets,shape,error)){if(outError)*outError=error;return false;}
@@ -618,6 +620,8 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
                     case SceneShape::Sphere:
                         bodyHandle = m_physics.CreateStaticSphere(position, b.radius, b.friction, b.restitution);
                         break;
+                    case SceneShape::Capsule:
+                    case SceneShape::Cylinder:
                     case SceneShape::Planar:
                     case SceneShape::Compound:
                     case SceneShape::ConvexHull:

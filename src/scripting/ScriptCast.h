@@ -12,7 +12,7 @@ struct PreparedCast {
 
 inline bool Validate(const PreparedCast &request, std::string &error) {
     const auto &kind = request.kind;
-    if (kind != "ray" && kind != "sphere" && kind != "capsule" && kind != "box") {
+    if (kind != "ray" && kind != "sphere" && kind != "cylinder" && kind != "capsule" && kind != "box") {
         error = "unknown cast shape";
         return false;
     }
@@ -25,7 +25,7 @@ inline bool Validate(const PreparedCast &request, std::string &error) {
         error = "cast requires nonzero orientation/direction and nonnegative distance";
         return false;
     }
-    if (request.radius < 0 || request.halfHeight < 0 ||
+    if ((kind == "cylinder" && (request.radius <= 0 || request.halfHeight <= 0)) || request.radius < 0 || request.halfHeight < 0 ||
         (kind == "box" && (request.halfExtents.x <= 0 || request.halfExtents.y <= 0 ||
                            request.halfExtents.z <= 0))) {
         error = "invalid cast dimensions";
@@ -43,6 +43,9 @@ inline PhysicsCastHit Execute(RuntimeWorld &world, const PreparedCast &request, 
     if (request.kind == "sphere")
         return world.Physics().SphereCast(request.pose.position, request.radius,
                                           request.direction, request.maximum, filter);
+    if (request.kind == "cylinder")
+        return world.Physics().CylinderCast(request.pose, request.radius, request.halfHeight,
+                                           request.direction, request.maximum, filter);
     if (request.kind == "capsule")
         return world.Physics().CapsuleCast(request.pose, request.radius, request.halfHeight,
                                            request.direction, request.maximum, filter);

@@ -259,7 +259,7 @@ declare module "judas" {
     surface:string|null;
     entity: Entity | null; entityId: EntityId; bodyId: number;
     point: Vec3; normal: Vec3; distance: number; fraction: number;
-    primitiveIndex: number; initialOverlap: boolean; shape: "capsule" | "sphere" | "box" | "terrain" | "hull" | "triangle-mesh" | "planar";
+    primitiveIndex: number; initialOverlap: boolean; shape: "cylinder" | "capsule" | "sphere" | "box" | "terrain" | "hull" | "triangle-mesh" | "planar";
     childKey:number;feature:number|null;
   }
   export interface FluidSample { immersion: number; density: number; velocity: Vec3; acceleration: Vec3 }
@@ -298,7 +298,7 @@ declare module "judas" {
     clearOverrides():boolean;
   }
   export interface ColliderShapeInfo {
-    type:"box"|"sphere"|"compound"|"hull"|"triangle-mesh"|"terrain"|"capsule"|"planar";
+    type:"box"|"sphere"|"compound"|"hull"|"triangle-mesh"|"terrain"|"cylinder"|"capsule"|"planar";
     key:number;position:Vec3;rotation:Quat;halfExtents:Vec3|null;radius:number|null;halfHeight:number|null;
     asset:AssetId|null;vertexCount:number;triangleCount:number;twoSided:boolean;
   }
@@ -1039,7 +1039,7 @@ declare module "judas" {
     {kind:"capsule";radius:number;halfHeight:number}|{kind:"convex";vertices:{x:number;y:number}[]};
   export interface Body2DInfo {kind:"circle"|"box"|"capsule"|"convex"|"chain";radius:number;vertices:{x:number;y:number}[];lockRotation:boolean;oneWay:boolean;normal:Vec3}
   export type OverlapShape = {kind:"box";halfExtents:Vec3}
-    | {kind:"sphere";radius:number} | {kind:"capsule";radius:number;halfHeight:number};
+    | {kind:"sphere";radius:number} | {kind:"capsule"|"cylinder";radius:number;halfHeight:number};
   export interface ShapeOverlapResult {
     hits:{bodyId:number;entityId:EntityId;entity:Entity|null}[];
     truncated:boolean;
@@ -1058,6 +1058,7 @@ declare module "judas" {
     raycastMany(rays: RaycastRequest[], filter?: QueryFilter): (CastHit | null)[];
     sphereCast(origin: Vec3, radius: number, direction: Vec3, maximum: number, filter?: QueryFilter): CastHit | null;
     sphereCastMany(casts: SphereCastRequest[], filter?: QueryFilter): (CastHit | null)[];
+    cylinderCast(pose: CastPose, radius: number, halfHeight: number, direction: Vec3, maximum: number, filter?: QueryFilter): CastHit | null;
     capsuleCast(pose: CastPose, radius: number, halfHeight: number, direction: Vec3, maximum: number, filter?: QueryFilter): CastHit | null;
     capsuleCastMany(casts: CapsuleCastRequest[], filter?: QueryFilter): (CastHit | null)[];
     boxCast(pose: CastPose, halfExtents: Vec3, direction: Vec3, maximum: number, filter?: QueryFilter): CastHit | null;

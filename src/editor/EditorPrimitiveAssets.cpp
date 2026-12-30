@@ -2,7 +2,6 @@
 #include "EditorDocument.h"
 #include "AssetDatabase.h"
 #include "Project.h"
-#include "CollisionAsset.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -60,7 +59,7 @@ SceneObjectId CreateEditorPrimitive(EditorDocument& doc,const Project& project,A
             directory/=part;if(fs::is_symlink(fs::symlink_status(directory)))throw std::runtime_error("Generated primitive folders must not be symbolic links.");
             fs::create_directories(directory);
         }
-        const auto model=directory/(kind+"-v1.obj"), collision=directory/(kind+"-v1.judascollision");
+        const auto model=directory/(kind+"-v1.obj");
         const auto bytes=PrimitiveOBJ(kind=="capsule");
         if(fs::exists(model)){
             std::ifstream existing(model,std::ios::binary);const std::string actual{std::istreambuf_iterator<char>(existing),{}};
@@ -72,25 +71,14 @@ SceneObjectId CreateEditorPrimitive(EditorDocument& doc,const Project& project,A
             std::error_code ec;fs::copy_file(temporary,model,fs::copy_options::none,ec);fs::remove(temporary);
             if(ec)throw std::runtime_error("Cannot publish primitive mesh: "+ec.message());
         }
-        AssetRecord mesh,shape;
+        AssetRecord mesh;
         if(const auto* found=assets.FindByRelativePath(fs::relative(model,project.RootDir()).generic_string()))mesh=*found;
         else if(!assets.Track(model.u8string(),mesh,error))return 0;
-        CollisionAsset cooked;
-        if(fs::exists(collision)){
-            std::string reason;
-            if(!LoadCollisionAsset(collision.u8string(),cooked,error)||!cooked.convex||
-               cooked.sourceAsset!=mesh.id||CollisionAssetStale(cooked,model.u8string(),reason))
-                throw std::runtime_error("Existing primitive collision is modified or stale; refusing to replace it. "+error+reason);
-        }else{
-            CollisionCookSettings settings;settings.convex=true;
-            if(!CookCollisionFile(model.u8string(),mesh.id,settings,collision.u8string(),cooked,error))return 0;
-        }
-        if(const auto* found=assets.FindByRelativePath(fs::relative(collision,project.RootDir()).generic_string()))shape=*found;
-        else if(!assets.Track(collision.u8string(),shape,error))return 0;
         doc.BeginEdit();auto& object=doc.GetScene().CreateObject(kind=="capsule"?"Capsule":"Cylinder");const auto id=object.id;
         object.parent=parent;object.transform.position=parent?glm::vec3(0):position;
         object.render=SceneRenderComponent{};object.render->shape=SceneShape::Mesh;object.render->meshAsset=mesh.id;
-        object.body=SceneBodyComponent{};object.body->shape=SceneShape::ConvexHull;object.body->collisionAsset=shape.id;object.body->mass=5;
+        object.body=SceneBodyComponent{};object.body->shape=kind=="capsule"?SceneShape::Capsule:SceneShape::Cylinder;
+        object.body->radius=.5f;object.body->halfExtents={.5f,kind=="capsule"?.5f:1.f,.5f};object.body->mass=5;
         doc.CommitEdit();if(!doc.ValidationError().empty()){error=doc.ValidationError();return 0;}
         doc.Select(id);return id;
     }catch(const std::exception& e){error=e.what();return 0;}

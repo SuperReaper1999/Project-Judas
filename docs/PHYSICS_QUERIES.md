@@ -42,6 +42,8 @@ if (hit && hit.entity?.valid) console.log(hit.point, hit.normal, hit.distance);
 physics.sphereCast(origin, radius, direction, maximum, filter);
 physics.capsuleCast({position:origin, rotation:{w:1,x:0,y:0,z:0}},
                     radius, halfHeight, direction, maximum, filter);
+physics.cylinderCast({position:origin, rotation:{w:1,x:0,y:0,z:0}},
+                     radius, halfHeight, direction, maximum, filter);
 physics.boxCast({position:origin, rotation:{w:1,x:0,y:0,z:0}},
                 halfExtents, direction, maximum, filter);
 ```
@@ -76,7 +78,7 @@ No query changes poses, velocities, forces, contacts, warm starts or events.
 The tree's reusable query scratch is used on the authoritative thread, as with
 existing queries; these calls are not a concurrent worker-query interface.
 
-Rays use analytic sphere and oriented-box intersections. Translating convex
+Rays use analytic sphere, capsule, cylinder and oriented-box intersections. Translating convex
 casts use separating-plane advancement. Sphere/capsule-to-box distance uses
 an exact piecewise-quadratic segment/AABB closest pair; box-to-box reuses
 Judas's robust signed-separation/contact manifold. Compound children use
@@ -93,7 +95,7 @@ Euclidean distance bound. Crossings are bracketed with 512 intervals within its
 conservative bounding sphere, then bisected; capsules use nine core samples,
 matching the existing player surface convention. Very thin terrain features or
 grazing crossings can be missed; this is not exact arbitrary-terrain CCD.
-Box casts against radial terrain are explicitly unsupported and report an
+Box and cylinder casts against radial terrain are explicitly unsupported and report an
 error if that terrain is among the permitted candidates. Filter terrain out
 or use ray/sphere/capsule queries. No fake demo terrain path exists.
 

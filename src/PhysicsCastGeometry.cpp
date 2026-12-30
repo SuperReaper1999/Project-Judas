@@ -60,6 +60,10 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
         const double half=cast.type==ShapeType::Capsule?cast.halfHeight:0;
         glm::dvec3 a=center-queryR[1]*half,b=center+queryR[1]*half;
         Distance d;
+        if(target.shape.type==ShapeType::Cylinder || cast.type==ShapeType::Cylinder) {
+            auto x=AxialDistance(cast,targetCenter+center,queryR,target,INFINITY);
+            return Distance{x.gap,x.normal,x.point};
+        }
         if(cast.type!=ShapeType::Box) {
             if(target.shape.type==ShapeType::Capsule){auto x=SegmentGeometry(targetCenter+a,targetCenter+b,cast.radius,target);d={x.gap,x.normal,x.point-targetCenter};}
             else if(target.shape.type==ShapeType::Sphere)d=SegmentSphere(a,b,cast.radius,target.shape.radius);
@@ -94,6 +98,8 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
     };
     if(target.shape.asset) {
         auto sample=[&](double t,uint32_t feature=UINT32_MAX){const glm::dvec3 center=glm::dvec3(pose.position)+dir*t;
+            if(cast.type==ShapeType::Cylinder)
+                return AxialDistance(cast,center,queryR,target,maximum-t+1e-5,feature);
             if(cast.type==ShapeType::Box){RigidBody body;body.position=glm::vec3(center);body.orientation=pose.rotation;return PolyGeometry(PrimitiveAt(cast,body,0),target,maximum-t+1e-5,feature);}
             double half=cast.type==ShapeType::Capsule?cast.halfHeight:0;return SegmentGeometry(center-queryR[1]*half,center+queryR[1]*half,cast.radius,target,maximum-t+1e-5,false,feature);
         };
@@ -153,7 +159,7 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
         return nearest;
     }
     if(target.shape.type==ShapeType::Terrain) {
-        if(cast.type==ShapeType::Box)throw std::invalid_argument("box casts against radial terrain are unsupported; use sphere/capsule casts");
+        if(cast.type==ShapeType::Box||cast.type==ShapeType::Cylinder)throw std::invalid_argument("box casts against radial terrain are unsupported; use sphere/capsule casts");
         // Same authoritative radial surface and nine core samples as the player
         // query. Terrain has approximate distance, no supplied Lipschitz bound:
         // bracket crossings at a declared finite resolution, not fake exact CCD.
@@ -189,7 +195,7 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
             if(disc<0)return {};
             double t=-projection-std::sqrt(disc);if(t<0||t>maximum)return {};return MakeHit(t,distance(t),false);
         }
-        if(target.shape.type==ShapeType::Capsule){
+        if(AxialShape(target.shape.type)){
             auto start=distance(0);if(start.gap<=0)return MakeHit(0,start,true);
             const auto o=glm::transpose(targetR)*origin,v=glm::transpose(targetR)*dir;
             const double r=target.shape.radius,h=target.shape.halfHeight;
@@ -201,7 +207,13 @@ PrimitiveCastHit CastAgainstPrimitive(const Shape& cast,const BodyTransform& pos
                     if(t>=0&&t<=maximum&&t<best&&accepts(o+v*t))best=t;
             };
             roots(v.x*v.x+v.z*v.z,o.x*v.x+o.z*v.z,o.x*o.x+o.z*o.z-r*r,[&](auto p){return p.y>=-h&&p.y<=h;});
-            for(double end:{-h,h}){auto a=o-glm::dvec3(0,end,0);roots(glm::dot(v,v),glm::dot(a,v),glm::dot(a,a)-r*r,[&](auto p){return end<0?p.y<=-h:p.y>=h;});}
+            if(target.shape.type==ShapeType::Cylinder) {
+                if(v.y!=0) for(double end:{-h,h}) {
+                    double t=(end-o.y)/v.y;
+                    auto p=o+t*v;
+                    if(t>=0 && t<=maximum && t<best && p.x*p.x+p.z*p.z<=r*r) best=t;
+                }
+            } else for(double end:{-h,h}){auto a=o-glm::dvec3(0,end,0);roots(glm::dot(v,v),glm::dot(a,v),glm::dot(a,a)-r*r,[&](auto p){return end<0?p.y<=-h:p.y>=h;});}
             return std::isfinite(best)?MakeHit(best,distance(best),false):PrimitiveCastHit{};
         }
         auto o=glm::transpose(targetR)*origin,v=glm::transpose(targetR)*dir,h=glm::dvec3(target.shape.halfExtents);

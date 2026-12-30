@@ -23,6 +23,25 @@ int main(int argc,char** argv){
  resources.GetMesh("46464646464646464646464646464601",error);resources.WaitForAll();
  // Core fixture has no behaviour scripts; all physics steps below use the ordinary game fixed-step function.
  for(auto& o:scene.Objects())o.scripts.clear();scene.Find(11)->animation->clip="Wave";
+ {
+  Scene modified=scene;auto& bone=modified.Find(10)->ragdoll->bones.at(1);
+  bone.shape=RagdollShape::Capsule;bone.radius=.16f;bone.halfExtents.y=.3f;
+  RuntimeWorld mapped,restored;
+  bool ok=mapped.Build(modified,&resources,error);
+  if(ok){mapped.UpdateAnimations(0);ok=mapped.EnterRagdoll(10,error);}
+  if(ok)StepPlayedWorld(mapped,host.GetWindow(),1.f/60);
+  std::map<std::string,SaveChunk> chunks;Scene snapshot;
+  ok=ok&&WorldPersistence::Capture(mapped,chunks,error)&&WorldPersistence::SceneFrom(chunks,snapshot,error)&&
+     restored.Build(snapshot,&resources,error,nullptr,nullptr,true)&&WorldPersistence::Prepare(restored,error)&&
+     WorldPersistence::Restore(restored,chunks,error);
+  auto hasCapsule=[](RuntimeWorld& w) {
+   Shape s;BodyTransform pose;
+   return w.Physics().GetBodyShape(w.RuntimeBody(w.RagdollBody(10,"Elbow")),s,pose)&&
+          s.type==ShapeType::Capsule&&s.halfHeight==.3f&&s.radius==.16f&&!s.asset;
+  };
+  Check(ok&&hasCapsule(mapped)&&hasCapsule(restored),"mapped native capsule dimensions survive cold reconstruction");
+  if(!ok)std::puts(error.c_str());
+ }
  RuntimeWorld world;Check(world.Build(scene,&resources,error),"normal runtime builds shared animation and ragdoll authoring");world.UpdateAnimations(0);
  auto* a=world.RuntimeAnimation(10);a->playback.Seek(*a->asset,.5);world.ResolveAnimationPose(*a,0);auto entryPose=a->finalPose;
  auto globals=PoseGlobalMatrices(a->asset->skeleton,entryPose);auto transform=world.PresentedTransform(10,scene.Find(10)->transform,1);auto model=glm::translate(glm::mat4(1),transform.position)*glm::mat4_cast(transform.rotation);

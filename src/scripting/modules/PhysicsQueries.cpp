@@ -180,11 +180,11 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
             error = "invalid cast maximum";
             return false;
         }
-        if ((kind == "sphere" || kind == "capsule") && !Number(c, spec, "radius", request.radius)) {
+        if ((kind == "sphere" || (kind == "capsule" || kind == "cylinder")) && !Number(c, spec, "radius", request.radius)) {
             error = "invalid radius";
             return false;
         }
-        if (kind == "capsule" && !Number(c, spec, "halfHeight", request.halfHeight)) {
+        if ((kind == "capsule" || kind == "cylinder") && !Number(c, spec, "halfHeight", request.halfHeight)) {
             error = "invalid capsule halfHeight";
             return false;
         }
@@ -197,7 +197,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
                 return false;
             }
         }
-        if (kind == "box" || kind == "capsule")
+        if (kind == "box" || (kind == "capsule" || kind == "cylinder"))
             if (!JS_IsUndefined(rotation) && !(Number(c, rotation, "w", request.pose.rotation.w) &&
                                                Number(c, rotation, "x", request.pose.rotation.x) &&
                                                Number(c, rotation, "y", request.pose.rotation.y) &&
@@ -227,6 +227,7 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
         JS_SetPropertyStr(c, o, "initialOverlap", JS_NewBool(c, hit.initialOverlap));
         JS_SetPropertyStr(c, o, "shape",
                           JS_NewString(c, hit.shape == ShapeType::Planar         ? "planar"
+                                          : hit.shape == ShapeType::Cylinder     ? "cylinder"
                                           : hit.shape == ShapeType::Capsule      ? "capsule"
                                           : hit.shape == ShapeType::Sphere       ? "sphere"
                                           : hit.shape == ShapeType::Terrain      ? "terrain"
@@ -285,16 +286,16 @@ JSValue HandlePhysicsQueries(BindingContext &context, const std::string &op, int
             if (!valid)
                 return JS_ThrowTypeError(c, "positive box halfExtents required");
             shape = Shape::Box(halfExtents);
-        } else if (kind == "sphere" || kind == "capsule") {
+        } else if (kind == "sphere" || (kind == "capsule" || kind == "cylinder")) {
             float radius = 0, halfHeight = 0;
             if (!Number(c, spec, "radius", radius) || radius <= 0 ||
-                (kind == "capsule" &&
-                 (!Number(c, spec, "halfHeight", halfHeight) || halfHeight < 0)))
+                ((kind == "capsule" || kind == "cylinder") &&
+                 (!Number(c, spec, "halfHeight", halfHeight) || halfHeight < 0 || (kind == "cylinder" && halfHeight == 0))))
                 return JS_ThrowTypeError(
-                    c, "positive radius and nonnegative capsule halfHeight required");
-            shape = kind == "sphere" ? Shape::Sphere(radius) : Shape::Capsule(radius, halfHeight);
+                    c, "positive radius and valid axial halfHeight required");
+            shape = kind == "sphere" ? Shape::Sphere(radius) : kind == "cylinder" ? Shape::Cylinder(radius, halfHeight) : Shape::Capsule(radius, halfHeight);
         } else
-            return JS_ThrowTypeError(c, "overlapShape requires box, sphere or capsule");
+            return JS_ThrowTypeError(c, "overlapShape requires box, sphere, cylinder or capsule");
         SceneTransform pose;
         if (!KnownOptions(c, placement, {"position", "rotation"}))
             return JS_ThrowTypeError(

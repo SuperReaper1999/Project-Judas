@@ -243,6 +243,10 @@ BodyHandle PhysicsWorld::CreateShape(const Shape &input, const BodyTransform &po
     auto valid = [&](const Shape &s) {
         if (s.type == ShapeType::Box && !positive(s.halfExtents))
             throw std::invalid_argument("box dimensions must be finite positive");
+        if (AxialShape(s.type) && (!std::isfinite(s.radius) || !(s.radius > 0) ||
+            !std::isfinite(s.halfHeight) || s.halfHeight < 0 ||
+            (s.type == ShapeType::Cylinder && s.halfHeight == 0)))
+            throw std::invalid_argument("invalid cylinder or capsule size");
         if (s.type == ShapeType::Sphere && (!std::isfinite(s.radius) || s.radius <= 0))
             throw std::invalid_argument("sphere radius must be finite positive");
         if ((s.type == ShapeType::ConvexHull || s.type == ShapeType::TriangleMesh) &&
@@ -772,6 +776,10 @@ float PhysicsWorld::GetBodySupportDistance(BodyHandle handle,
         float extent = 0.0f;
         if (primitive.shape.type == ShapeType::Sphere) {
             extent = primitive.shape.radius;
+        } else if (AxialShape(primitive.shape.type)) {
+            const auto local = glm::transpose(PrimitiveRotation(primitive))*glm::dvec3(direction);
+            const double radial = primitive.shape.type==ShapeType::Cylinder ? std::hypot(local.x,local.z) : 1;
+            extent = float(radial*primitive.shape.radius+std::abs(local.y)*primitive.shape.halfHeight);
         } else if (primitive.shape.type == ShapeType::Box) {
             const glm::vec3 localDirection =
                 glm::conjugate(glm::normalize(primitive.body.orientation)) * direction;

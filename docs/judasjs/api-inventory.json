@@ -1950,6 +1950,11 @@
       "maximum": 2
     },
     {
+      "symbol": "physics.cylinderCast",
+      "minimum": 5,
+      "maximum": 6
+    },
+    {
       "symbol": "physics.gravity",
       "minimum": 1,
       "maximum": 1
@@ -7351,6 +7356,17 @@
         "jointCreate"
       ],
       "type": "docs/judas.d.ts:physics.createJoint",
+      "reference": "docs/judasjs/physics.md"
+    },
+    {
+      "symbol": "physics.cylinderCast",
+      "kinds": [
+        "call"
+      ],
+      "native": [
+        "cast"
+      ],
+      "type": "docs/judas.d.ts:physics.cylinderCast",
       "reference": "docs/judasjs/physics.md"
     },
     {

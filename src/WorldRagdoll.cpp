@@ -477,7 +477,7 @@ bool RuntimeWorld::EnterRagdoll(EntityId id,std::string& error){
             }
         }else {EntityPhysicalState inherited;if(GetEntityState(id,inherited)){state.linearVelocity=inherited.linearVelocity;state.angularVelocity=inherited.angularVelocity;}}
         SceneObject body;body.name="Articulation: "+b.joint;body.body=SceneBodyComponent{};auto& component=*body.body;
-        component.motion=instance.dynamic[i]?SceneBodyMotion::Dynamic:SceneBodyMotion::Static;component.shape=b.shape==RagdollShape::Box?SceneShape::Box:SceneShape::Sphere;
+        component.motion=instance.dynamic[i]?SceneBodyMotion::Dynamic:SceneBodyMotion::Static;component.shape=b.shape==RagdollShape::Box?SceneShape::Box:b.shape==RagdollShape::Capsule?SceneShape::Capsule:SceneShape::Sphere;
         component.halfExtents=b.halfExtents*w.scale.x;component.radius=b.radius*w.scale.x;component.mass=b.mass;component.friction=b.friction;component.restitution=b.restitution;component.collisionLayer=b.collisionLayer;component.collisionMask=b.collisionMask;
         if(!instance.dynamic[i])component.collisionMask=0;
         body.tags=definition->tags; // identity/filter consumers see normal mapped entities
