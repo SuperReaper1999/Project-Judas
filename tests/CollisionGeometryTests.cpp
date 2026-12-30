@@ -95,6 +95,32 @@ int main(){try{
  auto shared=std::make_shared<CollisionAsset>(asset);Shape hull=Shape::Cooked(shared,"fixture");RigidBody body;body.position={0,0,0};body.orientation={1,0,0,0};auto pose=PrimitiveAt(hull,body,0);auto point=PointGeometry({0,0,0},pose);require(point.valid&&point.contains&&std::abs(point.gap-1)<1e-8,"inside nearest surface distinct from contains");
  PhysicsWorld world;world.Init();auto h=world.CreateShape(hull,{{0,0,0},{1,0,0,0}},false,0,.5,0);auto hit=world.Raycast({0,0,5},{0,0,-1},10);require(hit.hit&&hit.body.id==h.id&&std::abs(hit.distance-4)<1e-5,"hull ray exact face");auto sphere=world.SphereCast({0,0,5},.5,{0,0,-1},10);require(sphere.hit&&std::abs(sphere.distance-3.5)<1e-4,"hull sphere cast");
  settings.convex=false;MeshData plane;for(auto p:{glm::vec3(-10,0,-10),glm::vec3(10,0,-10),glm::vec3(10,0,10),glm::vec3(-10,0,10)}){MeshVertex v;v.position=p;plane.vertices.push_back(v);}plane.indices={0,2,1,0,3,2};if(!CookCollision(plane,settings,loaded,error))throw std::runtime_error(error);require(true,"plane cook");require(!loaded.faces[0].active[0],"coplanar diagonal inactive");Shape mesh=Shape::Cooked(std::make_shared<CollisionAsset>(loaded),"plane");auto floor=world.CreateShape(mesh,{{0,-3,0},{1,0,0,0}},false,0,.5,0);auto ray=world.Raycast({5,0,5},{0,-1,0},10);require(ray.hit&&ray.body.id==floor.id&&std::abs(ray.distance-3)<1e-5,"mesh ray real triangle");require(!world.Raycast({5,-4,5},{0,1,0},.5).hit,"one sided mesh backface");
+ // Exact live pile poses. Near-coplanar rim triangles used to produce
+ // duplicate horizon edges on expansion 13 of the penetration query.
+ {
+    PrimitivePose a,b;
+    a.shape=b.shape=Shape::Cylinder(.3f,.3f);
+    a.parentPosition={-0x1.340826p+0f,0x1.d6ba4cp-1f,0x1.446a24p+3f};
+    a.parentOrientation={0x1.ff1662p-1f,0x1.f3327p-7f,-0x1.d4e768p-5f,-0x1.dddbccp-8f};
+    b.parentPosition={-0x1.1c8c12p+0f,0x1.cb001cp-1f,0x1.579ad8p+3f};
+    b.parentOrientation={0x1.ffd41ap-1f,0x1.904036p-9f,-0x1.9e5be8p-6f,-0x1.2c051ap-8f};
+    auto query=[](const PrimitivePose& a,const PrimitivePose& b){
+        return AxialDistance(a.shape,PrimitiveCenter(a),PrimitiveRotation(a),b,0);
+    };
+    auto left=query(a,b),right=query(b,a);
+    require(left.contains&&right.contains&&std::abs(left.gap+.00037021)<1e-8&&
+            std::abs(left.gap-right.gap)<1e-9&&glm::dot(left.normal,right.normal)<-.99999,
+            "tilted cylinder rim maintains a closed horizon in both orders");
+    // Nearly touching cap against a level cap, with the exact axes at impact.
+    b.parentPosition={0x1.33d70ap+2f,0x1.e3d25cp-1f,0x1.9eb852p+3f};
+    b.parentOrientation={1,0,0,0};
+    auto cap=AxialDistance(a.shape,{0x1.33da82p+2,0x1.5dd4d8p-2,0x1.9ec41p+3},
+        glm::dmat3(
+            {0x1.fff98835dcc23p-1,-0x1.4586ad3d902dp-7,-0x1.a96d180a61853p-16},
+            {0x1.4586ad3d99b36p-7,0x1.fff7d2fcd6fdfp-1,0x1.4e8d7ff5241cdp-8},
+            {-0x1.a96cfae33f001p-16,-0x1.4e8d7ff5492f3p-8,0x1.fffe4ac6fa3bbp-1}),b,0);
+    require(cap.contains&&std::abs(cap.gap)<1e-7,"near-tangent cap keeps a connected horizon");
+ }
  for(auto shape:{Shape::Cylinder(.5f,.5f),Shape::Capsule(.5f,.5f)}){
     RigidBody axial;axial.orientation={1,0,0,0};
     const bool cylinder=shape.type==ShapeType::Cylinder;

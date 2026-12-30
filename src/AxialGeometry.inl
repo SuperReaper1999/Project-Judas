@@ -115,27 +115,38 @@ GeometryDistance penetration(const Solid& a,const Solid& b,Simplex s,double tol)
         if(std::max(dl,dr)<=tol) return result(s.x,s.y,n,0);
         s.v[s.count++]=dl>dr?l:r;
     }
-    struct Face { int i,j,k; V normal; double dist; };
+    struct Face { int i,j,k; V normal; double dist; bool remove=false; };
     std::vector<Face> faces;
     std::vector<Vertex> points(s.v,s.v+4);
     std::vector<std::pair<int,int>> boundary;
-    const V inside=(s.v[0].p+s.v[1].p+s.v[2].p+s.v[3].p)*.25;
+    // Establish winding once. Each new triangle inherits its oriented
+    // horizon edge. Independently flipping slivers against a centroid can
+    // leave two neighbours traversing the same edge in the same direction.
+    if(glm::dot(glm::cross(points[1].p-points[0].p,points[2].p-points[0].p),
+                points[3].p-points[0].p)>0)
+        std::swap(points[0],points[1]);
     auto face=[&](int i,int j,int k) {
+        // Anchor the cross product on a short edge so that two almost
+        // identical long vectors do not cancel as a rim converges.
+        if(norm2(points[j].p-points[k].p)<norm2(points[i].p-points[j].p))
+            std::tie(i,j,k)=std::make_tuple(j,k,i);
+        if(norm2(points[k].p-points[i].p)<norm2(points[i].p-points[j].p))
+            std::tie(i,j,k)=std::make_tuple(k,i,j);
         V p=points[i].p, n=glm::cross(points[j].p-p,points[k].p-p);
         if(norm2(n)==0) return;
-        if(glm::dot(n,inside-p)>0) {std::swap(j,k);n=-n;}
         n=direction(n);
         faces.push_back({i,j,k,n,glm::dot(n,p)});
     };
-    face(0,1,2);face(1,2,3);face(2,3,0);face(3,0,1);
+    face(0,1,2);face(2,1,3);face(2,3,0);face(3,1,0);
     for(int it=0;it<96&&!faces.empty();++it) {
         // A closed triangular convex hull has at most 2V-4 faces.
         // Bound malformed horizons even for degenerate coincident features.
         if(faces.size()>2*points.size())
             throw std::runtime_error("invalid axial penetration horizon");
-        auto f=*std::min_element(faces.begin(),faces.end(),[](const auto& l,const auto& r){
+        auto closest=std::min_element(faces.begin(),faces.end(),[](const auto& l,const auto& r){
             return l.dist<r.dist;
         });
+        auto f=*closest;
         auto w=support(a,b,f.normal);
         const double depth=glm::dot(f.normal,w.p);
         if(depth-f.dist<=tol || it==95) {
@@ -149,9 +160,33 @@ GeometryDistance penetration(const Solid& a,const Solid& b,Simplex s,double tol)
             if(prev==boundary.end()) boundary.emplace_back(i,j);
             else boundary.erase(prev);
         };
-        faces.erase(std::remove_if(faces.begin(),faces.end(),[&](const Face& t){
-            if(glm::dot(t.normal,w.p-points[t.i].p)<=0) return false;
-            edge(t.i,t.j);edge(t.j,t.k);edge(t.k,t.i);return true;
+        // Visible faces of a convex polytope form a disk. Flood from the
+        // selected face, never cutting out isolated coplanar slivers due to
+        // roundoff. A triangle touching the rim at a separate vertex must
+        // wait for another shared edge or it would pinch the horizon.
+        auto remove=[&](Face& t) {
+            t.remove=true;
+            edge(t.i,t.j);edge(t.j,t.k);edge(t.k,t.i);
+        };
+        remove(*closest);
+        bool expanded;
+        do {
+            expanded=false;
+            for(auto& t:faces) {
+                if(t.remove || glm::dot(t.normal,w.p-points[t.i].p)<=0) continue;
+                int shared=0,vertices=0;
+                for(auto [i,j]:boundary) {
+                    shared+=(i==t.j&&j==t.i)||(i==t.k&&j==t.j)||(i==t.i&&j==t.k);
+                    vertices+=i==t.i||i==t.j||i==t.k;
+                }
+                if(shared==2 || (shared==1 && vertices==2)) {
+                    remove(t);
+                    expanded=true;
+                }
+            }
+        } while(expanded);
+        faces.erase(std::remove_if(faces.begin(),faces.end(),[](const Face& t){
+            return t.remove;
         }),faces.end());
         int k=int(points.size());
         points.push_back(w);

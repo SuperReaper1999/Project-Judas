@@ -132,3 +132,33 @@ Cumulative dropped/truncated CPU totals must stay constant. If the first
 reading already includes losses from loading or warmup, the first CPU
 interval is unverified and excluded from scope statistics. Its wall time
 and any independently matched GPU tags remain in the record.
+
+## Axial rigid bodies and 100 passive rigs
+
+Use a fresh output path. The optional last argument is the **original** 1,024-piece
+cooked-cylinder diagnostic project, never the ordinary mixed lab.
+
+```sh
+python3 tools/workspace_storage.py run -- python3 -B tools/benchmarks/stress/axial.py build/native .cache/axial-input --cooked /path/to/active-1024.judasproj
+```
+
+This uses the Recovery Lab generator, NumPy and the matching
+`judas_model_import_cli`. The two rig projects share one asset directory.
+`separated` has a ten-by-ten layout. `pile` drops four layers of 25. Each actor
+uses the same 14 mapped bodies, including eight capsule limb segments and
+13 parent constraints. One script sets the camera. Neither layout runs a motor
+or recovery controller. Check for 1,400 active dynamic bodies and 1,300 joints
+at entry. Inspect contact counts, joint rows and preparation time, safety holds
+and the worst interval as well as frame percentiles.
+
+Adding the cooked project creates `cylinders` (original), `cylinder` (native
+radius and straight half-height 0.30 m) and `capsule` (both 0.15 m). All retain
+the original visual meshes, IDs, mass, ordering and stimulus. The capsule
+control preserves total height, with a narrower footprint. Physics outcomes
+can differ. The original mixed-body case is a separate control.
+
+Use these case names with the normal stress runner. Compare fixed replays at
+the same ticks. Live comparisons need the same timed exposure and starting
+tick. Report the interval crossing the deadline, actual ticks per elapsed
+second, clipping, cap hits and discarded time. Frame-count-only live runs
+do not measure a common duration.
