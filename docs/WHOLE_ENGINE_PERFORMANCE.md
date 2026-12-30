@@ -71,6 +71,55 @@ outcomes and completion intervals. `compare_captures.py` compares matched captur
 than substituting an isolated render loop. Existing SDL harness inputs and
 [the test harness](TEST_HARNESS.md) drive real applications.
 
+## Repeating the physical desktop baseline
+
+Use one clean, pinned Experimental Release build with Vulkan enabled on the
+Ryzen 5 5600 / GTX 970 desktop. Record the actual RAM, clocks, driver and
+display mode. Use the guarded build command above only for missing or stale
+targets. Keep the compiler and present observer beside the benchmark.
+Close editors and other workloads. Use a fresh profile and the same display,
+shadow and particle settings throughout. Disable VSync, caps, debug overlays,
+validation and profiling. Reject software rendering or backend fallback.
+
+Reuse the retained `WORKLOADS.json` inputs. The December 29 audit found
+56 of 513 files absent under `.cache/platform-audit/workloads` and 5 of 18
+under `.cache/ram3200-rebenchmark-94dccbdf/dense-input`. Before timing,
+restore **only missing files** from the manifest's own `source_revision`
+(`ca0d4371` and `94dccbdf` respectively). Match Git blobs under `projects/`
+by SHA-256, including renamed copies. All missing hashes were found. Refuse
+symlinks, paths outside the input root and conflicting bytes. Keep both
+manifests unchanged. The runner verifies every file and the aggregate digest.
+
+Run each case three times per cell, sequentially. Alternate backend order
+between repeats. Use OpenGL and Vulkan at **both 1280×720 and 1920×1080**.
+Example first trial from the repository root, with `B` set to the build directory:
+
+```sh
+w=.cache/platform-audit/workloads
+JUDAS_GRAPHICS=opengl JUDAS_GL_PROFILE=modern python3 tools/workspace_storage.py run -- \
+  python3 -B tools/benchmarks/run_whole_engine.py --binary "$B/judas_whole_engine_benchmark" \
+  --project "$w/combined/terrain_v2_workshop.judasproj" --workload-manifest "$w/WORKLOADS.json" \
+  --out .cache/jan02/opengl-1280x720-combined-1 --resolution 1280x720 \
+  --warmup-seconds 2 --seconds 20 --cap 0 --no-profile
+```
+
+Use [the matrix case paths](../tools/benchmarks/run_matrix.py) for combined
+and animation (20 s), animation-ik (45 s), populated-rendering, particles,
+fleet (hold W with `--key key:W`) and terrain-excavation (pulse T with
+`--pulse key:T`), the last four for 10 s each. Add
+`water_v2_workshop/water_v2_workshop.judasproj` (10 s, `--pulse key:F`)
+and `Scenes/room1024.judas` (20 s, dense input root and manifest).
+Give each trial a fresh output name. Check storage between cells and retain
+the 256 MiB per-capture limit.
+
+Check `invocation.json`, `application/run.json`, end images and live telemetry
+before continuing. Require the requested drawable, active foreground frames,
+no script/resource failures, the combined case's 32 supported actors and
+5,000 live particles, and real excavation, circulation and fleet movement.
+Report the measurement contract above per trial and the median of trial p99s
+per cell. Preserve hitches and invalid runs. Compare only matched captures.
+The historical 720p OpenGL data cannot establish a Vulkan or 1080p regression.
+
 ## Attribution and comparison controls
 
 Use `JUDAS_PROFILE_DEPTH` to keep a complete bounded trace. With profiling active,

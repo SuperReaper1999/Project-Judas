@@ -87,8 +87,9 @@ int main() {
         // two-distance Atlas probes reject grass through the distant deck
         // (eye before projection). BasicWaterPreviewTests checks that a
         // radial sea leaves exposed ground dry and clips at its inner bed.
-        // Combined rectangular area light and two-room mesh fragment.
-        0x22a30e27e6f8e95full, 0x924306b0b9efcfdeull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
+        // Point-face depth gathers advance mesh.frag and its diffuse variant below.
+        // ShadowSamplingRenderTests checks the clamped filter on all six faces.
+        0x22a30e27e6f8e95full, 0x43e1b9b576d89538ull, 0x35ac22cb93f43d64ull, 0x9bf89d21ce59df9eull,
         0xee3dfe2e18412c0dull, 0x6f641e8eaa5da171ull, 0x0183210d9e1a752cull, 0xcabdf66de2492589ull};
     for (std::size_t i = 0; i < builtins.size(); ++i) {
         const auto *source = Source(builtins[i]);
@@ -123,7 +124,7 @@ int main() {
     // Independent integration regression for the exact Astra 28 effect, not
     // a replacement for any of the eight reviewed source identities above.
     std::string probe = MeshFragmentSource(true);
-    Check(Fingerprint(probe) == 0xc910e02937a066c4ull,
+    Check(Fingerprint(probe) == 0xc6b39e128631e492ull,
           "desktop variant preserves the integrated diffuse fragment bytes");
     const auto uniforms = probe.find("uniform bool uBounceEnabled;");
     const auto room = probe.find("uniform sampler2D uRoomMap;");
