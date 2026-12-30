@@ -1,4 +1,6 @@
 #include "PhysicsWorld.h"
+#include "DynamicBody.h"
+#include "PerformanceProfiler.h"
 #include "SaveArchive.h"
 #include "WorldPersistence.h"
 #include "RuntimeWorld.h"
@@ -426,6 +428,71 @@ void WorldContactHistory(bool joint) {
     }
 }
 
+void DeferredArrivalRestore() {
+    // Save just before several independent, symmetric three-box collisions.
+    // A fresh world must rebuild the frontier, with or without the debugger.
+    Scene scene;
+    for (int lane=0; lane<12; ++lane) {
+        for (int side : {-1,0,1}) {
+            auto& box=scene.CreateObject("Parcel");
+            box.transform.position={2.45f*side,0,128.f*lane};
+            box.body=SceneBodyComponent{};
+            box.body->motion=SceneBodyMotion::Dynamic;
+            box.body->halfExtents={.22f,.18f,.16f};
+            box.body->friction=.4f;
+            box.body->restitution=1;
+            box.body->initialLinearVelocity={-90.f*side,0,0};
+        }
+    }
+    RuntimeWorld original,restored,observed;
+    std::string error;
+    if (!original.Build(scene,nullptr,error)) throw std::runtime_error(error);
+    const auto step=[](RuntimeWorld& world) {
+        world.Physics().Step(dt);
+        // Match the game's completed-step publication before capturing the scene.
+        SyncDynamicBodiesFromPhysics(world.DynamicBodies(),world.Physics());
+    };
+    step(original);
+    const auto capture=[&](RuntimeWorld& world) {
+        std::map<std::string,SaveChunk> chunks;
+        if (!WorldPersistence::Capture(world,chunks,error)) throw std::runtime_error(error);
+        return chunks;
+    };
+    const auto saved=capture(original);
+    Scene loaded;
+    if (!WorldPersistence::SceneFrom(saved,loaded,error)) throw std::runtime_error(error);
+    for (auto* world : {&restored,&observed}) {
+        if (!world->Build(loaded,nullptr,error,nullptr,nullptr,true) ||
+            !WorldPersistence::Prepare(*world,error) || !WorldPersistence::Restore(*world,saved,error))
+            throw std::runtime_error(error);
+        WorldPersistence::Published(*world);
+    }
+    observed.Physics().SetDebugObserver([](const auto&){});
+    auto& profiler=PerformanceProfiler::Get();
+    profiler.Clear();
+    profiler.Enable(true);
+    for (auto* world : {&original,&restored,&observed}) {
+        { ProfileFrame frame("Restored simultaneous contacts"); step(*world); }
+        const auto history=profiler.History();
+        if (history.empty()) throw std::runtime_error("missing simultaneous contact profile");
+        bool reused=false;
+        for (const auto& c:history.back().counters)
+            if (c.name=="Physics CCD reused starts" && c.value>0) reused=true;
+        Check(reused==(world!=&observed) && world->Physics().LastStepStats().impactResponsesApplied>0,
+              "real simultaneous impacts exercise deferred starts only on ordinary paths");
+    }
+    profiler.Enable(false);
+    const auto expected=capture(original);
+    for (auto* world : {&restored,&observed}) {
+        const auto actual=capture(*world);
+        bool same=expected.size()==actual.size();
+        for (const auto& [key,value] : expected) {
+            auto it=actual.find(key);
+            same &= it!=actual.end() && it->second.version==value.version && it->second.data==value.data;
+        }
+        Check(same,"restored simultaneous impacts preserve exact published save contents");
+    }
+}
 void WorldParticipant(){
  Scene scene;auto a=scene.CreateObject("first joint body").id;auto b=scene.CreateObject("second joint body").id;
  for(auto id:{a,b}){auto* o=scene.Find(id);o->body=SceneBodyComponent{};o->body->managed=true;o->body->motion=SceneBodyMotion::Dynamic;}
@@ -563,4 +630,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore();WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

@@ -211,6 +211,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
             std::size_t geometryEstimate = 0;
 #endif // JUDAS_EXPERIMENTAL_CHALLENGER
             bool evaluated = false, found = false, queued = false;
+            bool deferred = false, deferredTouching = false;
         };
         using Entry = std::tuple<double, Key, std::size_t, std::uint64_t>;
         using ArrivalQueue = std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>>;
@@ -341,7 +342,16 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
         std::size_t helperQueryJobs=0,helperQueryRoots=0,ownerQueryRoots=0,frozenQueryRoots=0;
         std::uint64_t frozenQueryWallNanoseconds=0;
         struct RootObservation { bool ready=false,touching=false; double hit=0; };
-        std::size_t lazyDeferredFutures=0,lazyImmediateFlushes=0;
+        // Keep every observation on the instrumented and trial paths. A change
+        // to collision geometry disables reuse for the rest of this pass.
+#if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
+        const bool hasClock = clock != nullptr;
+#else
+        constexpr bool hasClock = false;
+#endif
+        const bool reuseDeferred = !debugObserver && !searchObserver && !hullArrival && !hasClock;
+        const auto initialGeometryEpoch = impactGeometryEpoch;
+        std::size_t lazyDeferredFutures=0,lazyImmediateFlushes=0,reusedStarts=0;
         double lazyDeferredFrom=0;
         std::vector<RootObservation> lazyCurrent;
         std::vector<std::size_t> lazyDeferred;
@@ -354,6 +364,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 pair.revisionB == bodies[b].impactTrajectoryRevision)
                 return;
             ++pair.version;
+            pair.deferred = false;
             pair.evaluated = true;
             pair.found = false;
             pair.from = from;
@@ -485,6 +496,16 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                         !active(pair) || !CanRespond(a,b) ||
                         !nativeBoxPart(bodies[a].shape,pa) ||
                         !nativeBoxPart(bodies[b].shape,pb)) continue;
+                    // An unrelated simultaneous response can leave this exact
+                    // start predicate pending. Only reuse its non-arrival at
+                    // this instant. The future search still runs at the barrier.
+                    if (pair.deferred && pair.from == from && initialGeometryEpoch == impactGeometryEpoch &&
+                        pair.revisionA == bodies[a].impactTrajectoryRevision &&
+                        pair.revisionB == bodies[b].impactTrajectoryRevision) {
+                        lazyCurrent[n] = {true, pair.deferredTouching, double(dt) + 1};
+                        ++reusedStarts;
+                        continue;
+                    }
                     const auto manifold=PairAt(a,b,int(pa),int(pb),from,0);
                     if (manifold.uncertain) continue;
                     auto& current=lazyCurrent[n];
@@ -524,6 +545,15 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                             // invalidate an old heap observation. A retained
                             // dirty future must not leave that entry visible.
                             ++pair.version;pair.found=false;pair.evaluated=false;
+                            // Unpublished pairs can borrow the evaluation key.
+                            // Never carry this state across evaluate() or a pass.
+                            if (reuseDeferred) {
+                                pair.deferred = true;
+                                pair.deferredTouching = current.touching;
+                                pair.from = from;
+                                pair.revisionA = bodies[pair.key[0]].impactTrajectoryRevision;
+                                pair.revisionB = bodies[pair.key[1]].impactTrajectoryRevision;
+                            }
                             lazyDeferred.push_back(index);
                         } else {
                             pairs[index].queued=false;
@@ -1064,6 +1094,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
 #if defined(JUDAS_EXPERIMENTAL_CHALLENGER)
         advanceHullClock(dt);
 #endif
+        JUDAS_PROFILE_COUNTER("Physics CCD reused starts",double(reusedStarts),ProfileCounterMode::Sum);
         JUDAS_PROFILE_COUNTER("Physics CCD lazy deferred futures",double(lazyDeferredFutures),
                               ProfileCounterMode::Sum);
         JUDAS_PROFILE_COUNTER("Physics CCD lazy immediate flushes",double(lazyImmediateFlushes),

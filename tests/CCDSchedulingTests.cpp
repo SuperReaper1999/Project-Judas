@@ -282,14 +282,15 @@ Result Run(JobSystem& jobs,unsigned lanes,unsigned kind){
 using FrozenWorld=PhysicsWorld::Impl;
 unsigned FrozenSlot(BodyHandle handle){return handle.id&FrozenWorld::kSlotMask;}
 struct FrozenResult {
-    Words state;std::size_t deferred=0,flushes=0;
+    Words state;std::size_t deferred=0,flushes=0,reused=0;
 };
-FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind){
+FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool observe=false){
     const auto laneText=std::to_string(lanes);
     SavedEnvironment laneMode("JUDAS_MK2_QUERY_LANES",laneText.c_str());
     auto& profiler=PerformanceProfiler::Get();profiler.ConfigureEnvironment("CCD frozen scheduling correctness");
     profiler.Clear();profiler.Enable(true);
     PhysicsWorld physics;Check(physics.Init(),"frozen procedural world initializes");
+    if(observe)physics.SetDebugObserver([](const auto&){});
     physics.SetJobSystem(&jobs,4);
     auto& world=*physics.m_impl;
     const auto box=[&](glm::vec3 position,glm::vec3 velocity,float restitution=1.f){
@@ -381,6 +382,7 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind){
     }
     result.deferred=std::size_t(std::max(0.,Counter("Physics CCD lazy deferred futures")));
     result.flushes=std::size_t(std::max(0.,Counter("Physics CCD lazy immediate flushes")));
+    result.reused=std::size_t(std::max(0.,Counter("Physics CCD reused starts")));
     const auto diagnostics=profiler.Diagnostics();
     Check(diagnostics.droppedEvents==0&&diagnostics.truncatedFrames==0,"frozen control diagnostics are complete");
     const auto jobState=jobs.Stats();Check(jobState.running==0&&jobState.queued==0,"frozen helpers join before observation");
@@ -789,9 +791,16 @@ int main(){try{
     }
     for(unsigned kind=0;kind<5;++kind){
         const auto reference=FrozenControl(jobs,1,kind);
+        // The debugger requests each observation, including those that would
+        // normally be reused while independent pairs resolve at the same time.
+        const auto observed=FrozenControl(jobs,1,kind,true);
+        Check(observed.reused==0 && observed.state.values==reference.state.values,
+              "deferred starts preserve ordered motion, touch history and impulses");
+        Check(reference.reused>0,"unchanged deferred start actually reused");
         lazyDeferred+=reference.deferred;lazyFlushes+=reference.flushes;
         for(unsigned lanes:{2u,4u})for(unsigned repeat=0;repeat<2;++repeat){
             const auto current=FrozenControl(jobs,lanes,kind);
+            Check(current.reused==reference.reused,"same deferred starts across worker counts");
             Check(current.state.values==reference.state.values,
                 "frozen immediate/future ordering preserves exact physical and impulse state across workers");
             lazyDeferred+=current.deferred;lazyFlushes+=current.flushes;
