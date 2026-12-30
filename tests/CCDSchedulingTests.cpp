@@ -263,6 +263,67 @@ Result Run(JobSystem& jobs,unsigned lanes,unsigned kind){
     return result;
 }
 
+// A full Step exercises speculative rows, swept observations and ordered publication.
+// Standalone cooked convexes can borrow frozen lanes. Page callbacks must stay
+// on the owner even when enough adjacent requests would fill a batch.
+void CheckResidentHullQueries(JobSystem& jobs) {
+    MeshData mesh;
+    for (int z : {-1,1}) for (int y : {-1,1}) for (int x : {-1,1}) {
+        MeshVertex v;
+        v.position = {.24f*x+.03f*z,.25f*y,.21f*z};
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices={0,4,6,0,6,2,1,3,7,1,7,5,0,1,5,0,5,4,2,6,7,2,7,3,0,2,3,0,3,1,4,5,7,4,7,6};
+    CollisionCookSettings settings;
+    settings.convex = true;
+    auto hull = std::make_shared<CollisionAsset>();
+    std::string error;
+    Check(CookCollision(mesh,settings,*hull,error),"cook skewed hull "+error);
+    const auto owner = std::this_thread::get_id();
+    std::atomic<unsigned> callbacks{0},wrongThread{0};
+    auto paged = std::make_shared<CollisionAsset>(*hull);
+    paged->acquirePage = [&] {
+        ++callbacks;
+        if (std::this_thread::get_id()!=owner) ++wrongThread;
+        return hull;
+    };
+    auto replay = [&](unsigned lanes,bool stream) {
+        const auto text = std::to_string(lanes);
+        SavedEnvironment mode("JUDAS_MK2_QUERY_LANES",text.c_str());
+        auto& profiler=PerformanceProfiler::Get();
+        profiler.Clear();
+        profiler.Enable(true);
+        PhysicsWorld world;
+        Check(world.Init(),"convex world");
+        world.SetJobSystem(&jobs,4);
+        const auto shape=Shape::Cooked(stream?paged:hull,"skewed");
+        for (unsigned i=0;i<48;++i) {
+            const float x=2.f*i;
+            world.CreateShape(shape,{{x,0,0},{1,0,0,0}},false,0,.6f,0);
+            const auto body=world.CreateShape(i%2?shape:Shape::Box(glm::vec3(.25f)),
+                {{x,.74f,0},{1,0,0,0}},true,1,.6f,0);
+            world.SetLinearVelocity(body,{0,-90,0});
+            world.SetAngularVelocity(body,{0,1,0});
+        }
+        std::vector<std::vector<std::uint32_t>> frames;
+        double roots=0;
+        bool touched=false;
+        for (unsigned i=0;i<4;++i) {
+            {ProfileFrame frame("resident convex CCD");world.Step(dt);}
+            roots+=Counter("Physics CCD query frozen roots");
+            touched|=!world.LastStepTouchEvents().empty();
+            frames.push_back(Snapshot(world).values);
+        }
+        Check(touched,"convex fixture has actual contacts");
+        Check((lanes>1&&!stream)?roots>=8:roots==0,"resident hull batch and serial fallback");
+        return frames;
+    };
+    const auto reference=replay(1,false);
+    for(unsigned lanes:{2u,4u})
+        Check(replay(lanes,false)==reference,"ordered convex CCD continuation");
+    Check(replay(4,true)==reference && callbacks>0 && !wrongThread,"paged hull remains owner-only");
+}
+
 using FrozenWorld=PhysicsWorld::Impl;
 unsigned FrozenSlot(BodyHandle handle){return handle.id&FrozenWorld::kSlotMask;}
 struct FrozenResult {
@@ -813,6 +874,7 @@ int main(){try{
     // solver or contact-cadence switch is retained just for this regression.
     SavedEnvironment depth("JUDAS_PROFILE_DEPTH","1");
     JobSystem jobs(3);
+    CheckResidentHullQueries(jobs);
     std::array<std::size_t,5> helperCoverage{};
     std::size_t lazyDeferred=0,lazyFlushes=0;
     for(unsigned kind=0;kind<9;++kind){

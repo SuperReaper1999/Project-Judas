@@ -601,6 +601,17 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                             child.rotation==glm::quat(1,0,0,0);
                     });
             };
+            // Only immutable standalone hulls held by frozen bodies. Keep owner-only
+            // observations, paged geometry and specialised arrival paths serial.
+            const auto batchPair=[&](const Shape& a,const Shape& b) {
+                if (!a.asset && !b.asset) return batchShape(a) && batchShape(b);
+                const auto supported=[](const Shape& s) {
+                    if (!s.asset) return s.type == ShapeType::Box;
+                    return s.type == ShapeType::ConvexHull && s.asset->convex &&
+                           !s.asset->acquirePage && s.boxes.empty();
+                };
+                return reuseDeferred && supported(a) && supported(b);
+            };
             const bool mayBatch=requestedQueryLanes>1&&contactJobs&&
                 !contactJobs->IsShutDown()&&contactJobLanes>1&&!searchObserver&&
                 std::fegetround()==FE_TONEAREST&&pendingCount>=8;
@@ -611,8 +622,7 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 for(std::size_t n=0;n<pendingCount&&queryPositions.size()<maximumQueryRoots;++n){
                     const auto& pair=pairs[pending[n]];
                     const auto a=pair.key[0],b=pair.key[1];
-                    if(active(pair)&&CanRespond(a,b)&&batchShape(bodies[a].shape)&&
-                       batchShape(bodies[b].shape)&&
+                    if(active(pair)&&CanRespond(a,b)&&batchPair(bodies[a].shape,bodies[b].shape)&&
                        !(pair.evaluated&&pair.revisionA==bodies[a].impactTrajectoryRevision&&
                          pair.revisionB==bodies[b].impactTrajectoryRevision))
                         queryPositions.push_back(n);
