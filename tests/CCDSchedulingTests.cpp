@@ -424,6 +424,21 @@ FrozenResult FrozenControl(JobSystem& jobs,unsigned lanes,unsigned kind,bool obs
         }
         ordered.push_back(later);
         box({0,0,1120},{70,0,0});box({.43f,0,1120},{-70,0,0});
+    }else if(kind==9){
+        // Only capsule pairs can supply a deferred future here. One shared
+        // endpoint is redirected now, while the isolated future must survive.
+        auto limb=[&](float x,float z,float speed){
+            auto body=physics.CreateShape(Shape::Capsule(.22f,.2f),{{x,0,z},{1,0,0,0}},true,1,0,1);
+            physics.SetLinearVelocity(body,{speed,0,0});
+            return body;
+        };
+        receiver=box({0,0,128},{0,0,0});
+        limb(std::nextafter(.44f,std::numeric_limits<float>::infinity()),128,-70);
+        limb(-.44f,0,70);
+        limb(0,0,0);
+        box({.66f,0,0},{0,0,0});
+        limb(0,256,0);
+        limb(.66f,256,-70);
     }else{
         // A redirected body's newly possible arrival precedes every previously
         // queued future event, despite that pair's earlier stationary future.
@@ -875,6 +890,14 @@ int main(){try{
     SavedEnvironment depth("JUDAS_PROFILE_DEPTH","1");
     JobSystem jobs(3);
     CheckResidentHullQueries(jobs);
+    const auto eagerCapsules=FrozenControl(jobs,1,9,true);
+    Check(!eagerCapsules.deferred,"debug observer retains eager capsule searches");
+    for(unsigned lanes:{1u,2u,4u}){
+        const auto scheduled=FrozenControl(jobs,lanes,9);
+        Check(scheduled.deferred && scheduled.prepared,"capsule future survives to the barrier");
+        Check(scheduled.state.values==eagerCapsules.state.values,
+              "capsule deferral preserves ordered impulses, motion and history");
+    }
     std::array<std::size_t,5> helperCoverage{};
     std::size_t lazyDeferred=0,lazyFlushes=0;
     for(unsigned kind=0;kind<9;++kind){

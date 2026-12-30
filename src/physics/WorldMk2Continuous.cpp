@@ -491,6 +491,12 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                 const auto nativePart=[&](const Shape& shape,unsigned part) {
                     if (shape.asset) return false;
                     if (part == 0 && nativeSphere(shape)) return true;
+                    // At zero margin PairTouches and PairAt both use AxialContacts.
+                    // Resolve the current instant before deferring any future search.
+                    if (part == 0 && shape.type == ShapeType::Capsule)
+                        return reuseDeferred && initialGeometryEpoch == impactGeometryEpoch &&
+                               shape.pivotOffset == glm::vec3(0) && std::isfinite(shape.radius) &&
+                               shape.radius > 0 && std::isfinite(shape.halfHeight) && shape.halfHeight >= 0;
                     glm::vec3 half(0);
                     if (shape.type==ShapeType::Box && part==0) half=shape.halfExtents;
                     else if (shape.type==ShapeType::CompoundBoxes && part<shape.boxes.size()) {
@@ -513,6 +519,11 @@ void PhysicsWorld::Impl::Mk2Continuous(float dt, const std::vector<char> *requir
                         !active(pair) || !CanRespond(a,b) ||
                         !nativePart(bodies[a].shape,pa) ||
                         !nativePart(bodies[b].shape,pb)) continue;
+                    // Keep compound children on their existing part-specific path.
+                    if ((bodies[a].shape.type == ShapeType::Capsule ||
+                         bodies[b].shape.type == ShapeType::Capsule) &&
+                        (bodies[a].shape.type == ShapeType::CompoundBoxes ||
+                         bodies[b].shape.type == ShapeType::CompoundBoxes)) continue;
                     // An unrelated simultaneous response can leave this exact
                     // start predicate pending. Only reuse its non-arrival at
                     // this instant. The future search still runs at the barrier.

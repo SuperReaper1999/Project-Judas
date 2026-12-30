@@ -430,7 +430,7 @@ void WorldContactHistory(bool joint) {
     }
 }
 
-void DeferredArrivalRestore(bool mixed, unsigned lanes) {
+void DeferredArrivalRestore(bool mixed, unsigned lanes, bool capsules=false) {
     judas_physics_test::SavedEnvironment laneMode("JUDAS_MK2_QUERY_LANES", std::to_string(lanes).c_str());
     // Save just before several independent, symmetric three-body collisions.
     // A fresh world must rebuild the frontier, with or without the debugger.
@@ -442,7 +442,10 @@ void DeferredArrivalRestore(bool mixed, unsigned lanes) {
             box.body=SceneBodyComponent{};
             box.body->motion=SceneBodyMotion::Dynamic;
             box.body->halfExtents={.22f,.18f,.16f};
-            if (mixed && lane%2 && side) {
+            if (capsules && !(lane%2) && side) {
+                box.body->shape=SceneShape::Capsule;
+                box.body->radius=.22f;
+            } else if (mixed && lane%2 && side) {
                 box.body->shape=SceneShape::Sphere;
                 box.body->radius=.22f;
             }
@@ -696,4 +699,4 @@ void PhysicalEntityPersistence(){
  }
 }
 }
-int main(){try{AxialContinuation();AxialContinuation(true);JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}
+int main(){try{AxialContinuation();AxialContinuation(true);JointContinuation();SignedZeroContinuation();ContactHistory();WorldContactHistory(false);WorldContactHistory(true);CompletedPublication();PhasedContactPublication();IndependentQueryPublication();DeferredArrivalRestore(false,4);DeferredArrivalRestore(true,1);DeferredArrivalRestore(true,4);DeferredArrivalRestore(true,4,true);WorldParticipant();MassFieldValidation();DurableMassProperties();PhysicalEntityPersistence();}catch(const std::exception& e){Check(false,e.what());}std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;}

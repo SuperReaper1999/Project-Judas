@@ -352,6 +352,27 @@ ContactManifold AxialContacts(const PrimitivePose& a,const PrimitivePose& b,doub
     const axial::Solid first{a.shape,PrimitiveRotation(a),PrimitiveCenter(a)};
     ContactManifold out;
     std::vector<Contact> mesh;
+    // Contact queries need no witness beyond the margin. Project on each
+    // box axis, including the other columns' contributions for rounded
+    // rotation matrices. max(1, |n|^2) bounds |n| for the ball and margin.
+    // Keep near-boundary cases on the existing distance path. This guard
+    // exceeds its 1e-10 relative tolerance and double projection roundoff
+    // even after subtracting large world positions. Leave casts unchanged.
+    if (a.shape.type==ShapeType::Capsule && b.shape.type==ShapeType::Box && margin>=0) {
+        const auto m=PrimitiveRotation(b);
+        const V center=PrimitiveCenter(b),delta=first.center-center,h=b.shape.halfExtents;
+        const double gap=margin+double(a.shape.radius);
+        const auto scale=glm::abs(first.center)+glm::abs(center)+h;
+        const double slack=1.e-8*(1+scale.x+scale.y+scale.z+gap+double(a.shape.halfHeight));
+        for(int i=0;i<3;++i){
+            const auto n=m[i];
+            const double d=std::abs(glm::dot(delta,n));
+            if(d<=h[i]+gap) continue;
+            const auto box=glm::dot(glm::abs(glm::transpose(m)*n),h);
+            if (d>box+std::abs(glm::dot(first.axes[1],n))*a.shape.halfHeight+
+                  gap*std::max(1.,glm::dot(n,n))+slack) return out;
+        }
+    }
     axial::visit(first,b,margin,[&](const GeometryDistance& d) {
         auto c=make(a,b,d.queryPoint,d.point,d.normal,d.gap);
         if(b.shape.type==ShapeType::TriangleMesh) {mesh.push_back(c);return;}

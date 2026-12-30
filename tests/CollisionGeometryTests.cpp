@@ -121,6 +121,24 @@ int main(){try{
             {-0x1.a96cfae33f001p-16,-0x1.4e8d7ff5492f3p-8,0x1.fffe4ac6fa3bbp-1}),b,0);
     require(cap.contains&&std::abs(cap.gap)<1e-7,"near-tangent cap keeps a connected horizon");
  }
+ // Face separation must account for margin, rotation and large translations.
+ for(float origin:{0.f,8192.f})for(float angle:{0.f,.63f}){
+    PrimitivePose limb,box;
+    limb.shape=Shape::Capsule(.25f,.5f);
+    box.shape=Shape::Box({.5f,.5f,.5f});
+    const auto q=glm::angleAxis(angle,glm::normalize(glm::vec3(1,2,3)));
+    limb.parentOrientation=box.parentOrientation=q;
+    box.parentPosition={origin,origin,origin};
+    for(float gap:{-.01f,.01f,.04f}){
+        limb.parentPosition=box.parentPosition+q*glm::vec3(.75f+gap,0,0);
+        for(float margin:{0.f,.02f}){
+            const bool expected=gap<margin;
+            require((AxialContacts(limb,box,margin).count>0)==expected &&
+                    (AxialContacts(box,limb,margin).count>0)==expected,
+                    "capsule face separation retains signed margin in both orientations");
+        }
+    }
+ }
  for(auto shape:{Shape::Cylinder(.5f,.5f),Shape::Capsule(.5f,.5f)}){
     RigidBody axial;axial.orientation={1,0,0,0};
     const bool cylinder=shape.type==ShapeType::Cylinder;
