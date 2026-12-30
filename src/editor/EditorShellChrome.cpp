@@ -386,6 +386,9 @@ void DrawEditorMainMenu(EditorDocument &doc, EditorPanelState &state, EditorRequ
         }
         if (ImGui::MenuItem("Run project", nullptr, false, hasProject && editing))
             requests.runProject = true;
+        ImGui::Separator();
+        ImGui::MenuItem("Show FPS and frame time", nullptr, &state.showGameFps);
+        ImGui::SetItemTooltip("Applies to Game and the next Run project. Launch an exported game with --show-fps.");
         ImGui::EndMenu();
     }
     // Always use the same searchable action list as the keyboard shortcut.

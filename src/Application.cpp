@@ -219,6 +219,7 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
     world.SetPreparationYield({});
     if(!options.networkMode.empty())world.Network().SetLaunch(options.networkMode,options.networkAddress,options.networkPort,false);
     InteractivePlay play;
+    play.FrameRate().Enable(options.showFps);
     if (!play.Begin(world, worldCoordinates, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
@@ -324,7 +325,10 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
             auto* saves=sceneControl->Saves(host.Resources());
             if(physicsDebugSave){const auto* status=saves->Status(physicsDebugSave);if(status)physicsDebugView->ServiceStatus(status->operation+": "+status->state+" "+status->error,saves->Busy());}
         }
-        if(window.ConsumeLifecycleClockReset())previousCounter=SDL_GetPerformanceCounter();
+        if (window.ConsumeLifecycleClockReset()) {
+            previousCounter = SDL_GetPerformanceCounter();
+            play.FrameRate().Reset();
+        }
         const bool suspended=!window.ApplicationActive();
         if(suspended!=applicationSuspended){host.Audio().SetApplicationSuspended(suspended);applicationSuspended=suspended;}
         if(suspended){
@@ -343,7 +347,10 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
         if (control && control->frameSeconds) frameDeltaTime = control->frameSeconds(frameDeltaTime);
 
         const float interpolation = play.Frame(window, frameRenderer, frameDeltaTime);
-        if(play.ConsumeDiagnosticClockReset())previousCounter=SDL_GetPerformanceCounter();
+        if (play.ConsumeDiagnosticClockReset()) {
+            previousCounter = SDL_GetPerformanceCounter();
+            play.FrameRate().Reset();
+        }
         if(physicsDebugger){
             const bool checkpoint=physicsDebugger->ConsumeCheckpoint(),restore=physicsDebugger->ConsumeRestore();
             if(checkpoint||restore){
@@ -358,7 +365,9 @@ int Application::Run(int argc, char** argv, ApplicationControl* control) {
 
         if (control && control->afterFrame) control->afterFrame(host, world, play);
         { JUDAS_PROFILE_WAIT("Swap present wait"); window.SwapBuffers(); }
+        play.FrameRate().Presented();
         if (settings && settings->BackendSwitchPending()) {
+            play.FrameRate().Reset();
             wholeGPU.End();
             const auto title = options.project.Settings().name;
             if (!settings->AdvanceBackendSwitch(world,title.c_str(),!(control && control->hidden),interpolation,error)) {

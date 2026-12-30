@@ -27,8 +27,8 @@ JavaScript. The scene and controller are yours to change.
 - **Scripts:** the starter player has `Assets/game.js` attached. Open the attached
   script or find it in Asset Browser. Edit its exposed properties in the Inspector
   before editing source. Stop Play before changing authored components.
-- **View → 2D authoring:** sprite-sheet/frame-animation tools and Tilemap painter.
-  These specialized tools need not stay open for ordinary scene editing.
+- Open **Window → Animation → Sprite sheets and frame animation** to edit clips.
+  For level painting, open **Window → World → Tilemap painter**.
 - Mouse wheel zooms the scene view, middle drag pans, and F frames the selection.
   Use the 2D view controls when authoring in XY. Save before running/exporting.
 
@@ -61,10 +61,12 @@ use its debugger/reload controls deliberately rather than restarting blindly.
 
 ## 4. Build a level and animate it
 
-Open **View → 2D authoring → Tilemap painter**, create/select a grid and a palette,
-choose a tile and paint in the viewport. Enable collision only on intended solid
-layers. Save the tilemap draft. Use Undo/Redo rather than deleting your scene to
-undo a stroke. One-way segments are separate from tilemap solid rectangles.
+In **Window → World → Tilemap painter**, choose a **Sprite-sheet palette** and
+click **Create tilemap**, or select an existing **Map**. Choose a tile, enable
+**Paint in Scene view** and drag to paint. Release to commit one undoable stroke
+or press Escape to cancel it. Save the scene to keep the map. Enable **Solid
+collision cells** only on intended solid layers. One-way segments are separate
+from tilemap solid rectangles.
 
 The sprite-sheet tool slices image frames, defines clips and timed events, and
 previews animation without executing gameplay events. Save the sheet and attach

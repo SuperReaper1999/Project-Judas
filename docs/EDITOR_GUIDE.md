@@ -617,11 +617,14 @@ no native day/night clock; project scripts choose transitions.
 
 ## Play, stop and ship
 
-**F5 / Play** instantiates the authored scene. Running Play uses the normal
-full-window runtime view; authoring rails collapse. A paused game can expose
-runtime inspection and render previews. Project scripts own modern input, camera and pause meaning;
-projects keep their own script-defined controls. **Stop / F5** discards runtime
-state and returns to the authored scene.
+**F5 / Play** runs the authored scene in **Game**. Click Game to give it
+input. Press **Shift+F1** to use the editor while the game is running.
+Project scripts control the camera, gameplay and pause behaviour.
+**Stop / F5** discards runtime state and returns to the authored scene.
+
+Choose **Play → Show FPS and frame time** to see the
+[frame counter](PROFILER.md#in-game-frame-rate) in Game and on the next
+**Run project**. This setting lasts for the editor session.
 
 Select the startup scene and input bindings in **File → Project settings**.
 Open **File → Build & Export…**. **Run project** launches the separate runtime.

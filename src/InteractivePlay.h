@@ -6,6 +6,7 @@
 #include <string>
 
 #include "AerodynamicDrag.h"
+#include "FrameRateDisplay.h"
 #include "Simulation.h"
 #include "WorldCoordinates.h"
 
@@ -34,6 +35,7 @@ public:
     void SetPhysicsDebugger(std::shared_ptr<PhysicsEventDebugger>);
     std::shared_ptr<PhysicsEventDebugger> PhysicsDebugger()const{return m_debugger;}
     bool ConsumeDiagnosticClockReset();
+    FrameRateDisplay& FrameRate() { return m_frameRate; }
     void SetFixedStepMeasurementFlags(bool fire, bool fluid);
     // Presentation policy persists through scene/save replacement. No callback recovery.
     void SetScriptFaultNoticeEnabled(bool enabled) {
@@ -75,6 +77,7 @@ public:
     double LastSceneMilliseconds() const { return m_lastSceneMilliseconds; }
 
 private:
+    FrameRateDisplay m_frameRate;
     std::shared_ptr<PhysicsEventDebugger> m_debugger;
     bool m_debugClockReset=false;
     bool m_scriptFaultNotice = false;

@@ -74,6 +74,7 @@ bool ParseRuntimeOptions(int argc, char** argv, RuntimeOptions& out, std::string
     for(int i=1;i<argc;++i){
         const std::string option=argv[i];
         if(option=="--no-mods")out.noMods=true;
+        else if(option=="--show-fps")out.showFps=true;
         else if(option=="--host"||option=="--join"){
             if(!out.networkMode.empty()||i+1>=argc){outError="Use --host PORT or --join IPv4:PORT once";return false;}
             out.networkMode=option=="--host"?"host":"join";std::string endpoint=argv[++i],port=endpoint;
@@ -84,7 +85,7 @@ bool ParseRuntimeOptions(int argc, char** argv, RuntimeOptions& out, std::string
     }
     argc=int(filtered.size());argv=filtered.data();
     if (argc > 2) {
-        outError = "usage: judas [project.judasproj | scene.judas]";
+        outError = "usage: judas [--show-fps] [project.judasproj | scene.judas]";
         return false;
     }
     if (const char* script = std::getenv("JUDAS_TEST_SCRIPT")) out.testScriptPath = script;

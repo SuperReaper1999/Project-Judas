@@ -223,6 +223,7 @@ struct EditorPanelState {
     std::shared_ptr<PlayFieldSelection> playFieldSelection;
     bool focusLiveInspector = false; // One request, kept through asynchronous Play startup.
     bool playPaused = false;
+    bool showGameFps = false; // Session preference for Play and Run project, never saved in a game.
     bool showWorldBuilding = false;
     DebugLineList recipePreview;
     DebugLineList navigationPreview;

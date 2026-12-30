@@ -1,9 +1,31 @@
 # Profiling and GPU diagnostics
 
+## In-game frame rate
+
+In the 2.7 development editor, choose **Play → Show FPS and frame time**.
+You can change it before or during Play. If the game owns the mouse, press
+**Shift+F1** first. Look in the top-right corner of **Game**. The same
+setting applies to the next **Run project** in this editor session.
+
+For a standalone Linux game, launch with `./judas --show-fps`. From a
+development build, use `judas --show-fps path/to/game.judasproj`.
+Omit the flag to start without the display. It defaults to off, uses no
+game keys and adds nothing to the project's HUD, preferences or saves.
+
+The first completed presentation starts the clock. About every half second,
+the counter divides the number of presentation intervals by elapsed wall
+time for FPS and shows the mean interval in milliseconds. This includes
+waits, VSync and frame caps. Editor readings include the editor's own work.
+When a game pauses, the counter measures the frames still being presented.
+Changing pause state, hiding Game, resizing, suspending or switching graphics
+backend starts a fresh sample. The reading does not measure physics ticks,
+GPU work alone or monitor scanout. Use the profiler for individual hitches.
+
 ## Getting started
 
-Open a project in `judas_editor`, then **View → Diagnostics and extensions → Profiler**. Toggle **Collect**;
-opening/closing the window does not enable/disable collection. **Freeze capture**
+Open a project in `judas_editor`, then choose **Window → Debug → Profiler**.
+Toggle **Collect** to start or stop recording. Opening or closing the panel
+leaves this setting unchanged. **Freeze capture**
 stops recording while the game continues. Disable **Follow latest**, select a
 history frame or spike, inspect its hierarchy/counters/GPU passes, then resume.
 In Play, press **F8** (or enable **Inspect live Play**) to release the cursor for
@@ -113,7 +135,6 @@ from Basic Water and do not imply per-subsystem frame allowances.
 Audio backend callbacks are deliberately not instrumented: the collector has
 registration/clock machinery not certified for that real-time callback.
 The legacy specialized diagnostics remain in a labelled collapsible section.
-The lightweight runtime FPS/debug HUD remains intact.
 
 The editor reports **Editor hierarchy** CPU time plus matched and submitted
 row counts. A large list normally submits only the visible rows.

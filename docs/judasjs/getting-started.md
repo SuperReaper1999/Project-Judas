@@ -8,21 +8,20 @@ complete authoring and subsystem workflow.
 
 [API index](../JUDASJS.md) · [Lifecycle](lifecycle.md) · [Cookbook](cookbook.md) · [IDE setup](practices.md)
 
-Judas runs ordinary project JavaScript. You author entities/components/assets and
-use scripts to supply game rules. No C++ recompilation is needed to change those
-rules. This guide describes the current Alpha API; the source version is recorded
+You write game rules in JudasJS. On Linux, [Editor Play and Export](compiled-projects.md)
+use Node.js to compile saved scripts to C++. You do not need to write C++ or
+rebuild the engine. This guide describes the current Alpha API. The source version is recorded
 in [engine-version.json](../../engine-version.json). Tooling changes and platform
 coverage are recorded on the [landing page](../JUDASJS.md),
 [support matrix](../ALPHA_SUPPORT_MATRIX.md) and [qualification history](../DEVELOPMENT_READINESS.md).
 
 ## 1. Create an ordinary project
 
-Open the current `judas_editor` and choose **File → New project…**. Supply a
-directory and game name. The editor creates a `.judasproj`, `Assets/`,
-`Scenes/main.judas` and `Saves/`, then opens the starter scene. The scene contains
-a floor, uniform-gravity region, light and a historical Player start marker.
-Project creation does **not** supply an implicit native
-character, input policy or camera. Add those explicitly when your game needs them.
+Open `judas_editor`, choose **File → New project…** and enter a directory and
+game name. Under **Template**, choose **Empty 3D scene** to start with a floor,
+uniform gravity and a lamp. The default **3D script starter** also adds a
+rotating box and a camera controlled by `Assets/game.js`. Choose **Create** to
+open `Scenes/main.judas` in the new project. Neither 3D template adds a player.
 
 A small project can look like this:
 
@@ -30,8 +29,8 @@ A small project can look like this:
 MyGame/
   MyGame.judasproj
   Assets/
-    scripts/main.js
-    scripts/main.js.judasmeta
+    Scripts/main.js
+    Scripts/main.js.judasmeta
     ui/hud.judasui
     ui/hud.judasui.judasmeta
   Scenes/main.judas
@@ -40,18 +39,20 @@ MyGame/
   Saves/
 ```
 
-Use the inspector and **Create** menu for scene content. The named source editor
-under **View → Terrain and world tools → World building / named source** supports direct document editing;
-see [formats, field names and CLI](../NAMED_AUTHORING.md). These are authoring
+Use the Inspector and **Create** menu for scene content. For direct document
+editing, open **Window → World → World building** and expand **Scene source
+(same document / undo)** or **Project / world / input / prefab named source**.
+See [formats, field names and CLI](../NAMED_AUTHORING.md). These are authoring
 formats, not APIs you import into the game VM.
 
 ## 2. Write, register and attach a script
 
-The direct editor route is: select an object → **Create script & attach** → name
-the file → **Create & edit**. Registration and attachment happen automatically.
-Use **Save source**, save the scene, then Play. **Attach existing script** reuses
-a registered script; **Edit script** reopens it. Source edits are not silently
-reloaded. The manual asset/behaviour route below is still available.
+Select an object. In the Inspector, expand **Add behaviour** for its first
+script or **Add another script** if it already has one. Choose **Create script & attach**,
+name the file and click **Create & edit**. The editor registers and attaches the
+file in `Assets/Scripts/`. Use **Save source**, save the scene, then Play.
+For a registered script, use **Attach existing script**. To register a file
+you created outside the editor, follow the steps below.
 
 For a ready-to-edit player, the hierarchy/Create menu offers first- and
 third-person player presets with CharacterMotor, capsule visual and ordinary
@@ -59,11 +60,13 @@ project JavaScript. **V** switches views on the same player. See the
 [editor workflow](../EDITOR_GUIDE.md#make-a-controllable-player) for controls,
 input requirements and camera ownership.
 
-1. Save a UTF-8 `.js` file under your project's `Assets/scripts/` directory.
-2. Open **View → Asset Browser**, press **Rescan**, then **Track** the script in
-   the untracked list. This creates its stable `.judasmeta` identity.
-3. Select an entity, choose **Add component… → Scripts**, and choose the script
-   asset for its enabled behaviour slot. **Add behaviour** adds another slot.
+1. Save a UTF-8 `.js` file under your project's `Assets/Scripts/` directory.
+2. Open **Window → Content → Asset Browser**. In the browser's **View** menu,
+   choose **Rescan project files**, then reopen that menu and select **Import
+   and asset tools**. Under **Untracked files**, click **Track** next to the
+   script to create its stable `.judasmeta` identity.
+3. Select one scene object. In the Asset Browser, click **Back to content**,
+   right-click the script and choose **Attach to selected object**.
 4. Save the scene. Press **Play scene** / F5. **Stop** / F5 returns to authored state.
 
 Start with the complete, executed [minimal.js](examples/minimal.js): copy it to
@@ -149,8 +152,8 @@ dynamic force/impulse or kinematic command for continuous motion.
 | Restart/next scene | Save a `.judas` in the project's scene directory; `scenes.reload/load` queues replacement at the safe outer boundary. |
 | Independent instances | [Prefabs](entities.md#worldspawnprefab-construction-options); asset data shares, runtime state does not. |
 
-In **File → Project settings → Input actions, axes and vectors**, author logical
-bindings and save the project. Scripts read names through `input`; they do not poll
+In **File → Project settings → Input**, create actions, scalar axes or paired
+vectors, add bindings and save the project. Scripts read names through `input`; they do not poll
 keys directly. Review required names in each cookbook fixture. Unknown input names
 read neutral rather than throwing. Gravity/support/camera up remain separate;
 derive movement from entity/motor frames, not global world-Y.

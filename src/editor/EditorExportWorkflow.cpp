@@ -37,13 +37,15 @@ bool EditorProjectWorkflow::RunProject(EditorContext &context, std::string &outM
         outMessage = "the saved project has no startup scene (Project settings)";
         return false;
     }
+    std::vector<std::string> arguments{context.project.ProjectFile()};
+    if (context.panels.showGameFps) arguments.emplace_back("--show-fps");
 #ifdef _WIN32
     const auto runtime = fs::u8path(EngineExecutableDir()) / RuntimeExecutableName();
     if (!fs::is_regular_file(runtime)) {
         outMessage = "runtime not found beside editor: " + runtime.u8string();
         return false;
     }
-    if (!WindowsLaunchProcess(runtime, {context.project.ProjectFile()}, outMessage))
+    if (!WindowsLaunchProcess(runtime, arguments, outMessage))
         return false;
     outMessage = "Launched " + runtime.u8string();
     return true;
@@ -74,10 +76,12 @@ bool EditorProjectWorkflow::RunProject(EditorContext &context, std::string &outM
     for (std::string &s : envStrings)
         envp.push_back(s.data());
     envp.push_back(nullptr);
-    std::string argv0 = runtime, argv1 = context.project.ProjectFile();
-    char *argv[] = {argv0.data(), argv1.data(), nullptr};
+    std::string argv0 = runtime;
+    std::vector<char*> argv{argv0.data()};
+    for (auto& argument : arguments) argv.push_back(argument.data());
+    argv.push_back(nullptr);
     pid_t pid = 0;
-    const int result = posix_spawn(&pid, runtime.c_str(), nullptr, nullptr, argv, envp.data());
+    const int result = posix_spawn(&pid, runtime.c_str(), nullptr, nullptr, argv.data(), envp.data());
     if (result != 0) {
         outMessage = "could not launch the runtime: " + std::string(std::strerror(result));
         return false;

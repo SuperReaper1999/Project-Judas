@@ -18,7 +18,7 @@ The example is deliberately small, with visible primitive collision/visual geome
 - F6 saves the lesson. Quit the whole application, reopen and F9 to cold-load.
   Observe counters, actual bodies and vehicle state, then continue interacting.
 
-Open **View → Diagnostics and extensions → Runtime Inspector**. Pick a root entity,
+Open **Window → Debug → Runtime Inspector**. Pick a root entity,
 then the streamed crate. Compare owners, references, retention reasons, physical
 publication and script phases. Save diagnostics use isolated EditorSlots during
 Play; your exported standalone uses Slots. The tool does not mutate the world.

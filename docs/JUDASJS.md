@@ -14,9 +14,13 @@ eternal compatibility promise or an Alpha release announcement.
 [Making a game by hand](judasjs/getting-started.md) →
 [Copyable cookbook](judasjs/cookbook.md).
 
-For editor completion, copy [judas.d.ts](judas.d.ts) into your project and follow
-[IDE setup](judasjs/practices.md). Judas remains JavaScript; TypeScript, npm and
-Node are optional developer tools and are not part of the game runtime.
+Write gameplay in JavaScript. On Linux, [native script authoring](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
+requires Node.js for Editor Play, Run Project and Export. The SDK supplies
+the TypeScript parser. The exported game runs the compiled scripts without
+Node.js, npm or a TypeScript installation.
+
+For optional editor completion, copy [judas.d.ts](judas.d.ts) into your
+project and follow [IDE setup](judasjs/practices.md).
 
 The Linux SDK includes native 2D authoring and runtime primitives:
 [sprites and orthographic cameras](judasjs/sprites-2d.md),
@@ -29,7 +33,9 @@ not built-in game rules.
 
 ## Find an API
 
-[Game settings and preferences](judasjs/settings.md) covers video, audio and controls.
+Search the [API inventory](judasjs/API_INVENTORY.md) for a symbol and follow
+its reference link. [Game settings and preferences](judasjs/settings.md)
+covers video, audio and controls.
 
 ## Execution and ownership essentials
 
@@ -88,7 +94,7 @@ compares a fresh actual-VM enumeration. This is not full behavioural certificati
 
 ## Human developer review
 
-1. Find raycast, Joint, Animation, Ragdoll and CharacterMotor from the table.
+1. Find `physics.raycast`, `Joint`, `Animation`, `Ragdoll` and `Character` in the API inventory.
 2. Open `judas.d.ts` in an editor and check useful JS completion.
 3. Copy and run a cookbook script with its stated asset/component setup.
 4. Compare its signatures and results with familiar runtime behaviour.

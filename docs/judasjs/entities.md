@@ -59,7 +59,7 @@ operations remain callable while disabled, although physics participation stops.
 | `setPoses(ids, packed)` | Apply world positions and rotations in order from a Float64Array. See [packed poses](#packed-poses). |
 | `queryTags(required=[], excluded=[])` | All required, no excluded project tags; sorted live Entity wrappers. Unknown tags throw. |
 | `spawnPrefab(assetID, transform)` | Partial placement defaults to identity; normal hierarchy/components, independent runtime IDs. Returns root Entity or throws; no half-valid success. |
-| `overlap(min,max,filter={})`, `sweepCapsule(...)` | Read-only existing queries; [physics reference](physics.md). |
+| `overlap(min,max,filter={})` | Returns `Entity[]` for conservative broadphase matches. For a moving capsule, use [`physics.capsuleCast`](physics.md#physics). |
 | `viewRay`, `setView`, `clearView`, `fluidSample` | [Camera/liquid reference](effects-camera.md). |
 | `appearance`, `setAppearance`, `resetAppearance` | Root-world sun, ambient, background and environment state; [lighting/material reference](materials.md). |
 

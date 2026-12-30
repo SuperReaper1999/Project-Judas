@@ -1,6 +1,7 @@
 #include "Application.h"
 #include "AssetDatabase.h"
 #include "EngineHost.h"
+#include "InteractivePlay.h"
 #include "Project.h"
 #include "RuntimeWorld.h"
 #include "WorldPresentation.h"
@@ -361,8 +362,11 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
     using Clock = std::chrono::steady_clock;
     Clock::time_point lastFrame;
     auto minimumPacedFrame = Clock::duration::max();
-    control.beforeFrame = [&](EngineHost& host, RuntimeWorld& world, InteractivePlay&) {
+    control.beforeFrame = [&](EngineHost& host, RuntimeWorld& world, InteractivePlay& play) {
+        Require(play.FrameRate().Enabled() == (terminalPhase == "live"),
+                "Frame display must be explicitly requested for this launch");
         if (transitionSimulationTime) {
+            Require(play.FrameRate().Label().empty(), "Graphics rebuild retained the old FPS reading");
             Require(world.UI().Find("live-hud") == hud && world.CameraTexture(2).IsValid(),
                     "HUD ownership or camera target was lost on a rebuilt backend");
             Require(world.SimulationTimeSeconds() == *transitionSimulationTime,
@@ -430,8 +434,9 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
         }
     };
     std::string executable = "settings-fixture", projectPath = project;
-    char* args[] = {executable.data(), projectPath.data()};
-    const int result = Application{}.Run(2, args, &control);
+    std::string show = "--show-fps";
+    char* args[] = {executable.data(), projectPath.data(), show.data()};
+    const int result = Application{}.Run(terminalPhase == "live" ? 3 : 2, args, &control);
     Require(result == 0 && finished, "Standalone settings session did not reach " + terminalPhase);
     std::cout << "PASS standalone " << terminalPhase << " with " << frames << " gameplay frames";
     if (terminalPhase != "corrupt") {

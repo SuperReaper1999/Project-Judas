@@ -9,8 +9,8 @@ and [planar physics](physics-2d.md) for the underlying public components.
 1. Create a 2D project and import a PNG through the Asset Browser. Use the sprite
    sheet editor to slice it into frames and save a `.judassprite` palette.
 2. Right-click that sheet in the Asset Browser and choose **Paint tilemap from
-   this sheet**, or open **View → 2D authoring → Tilemap painter**. Select the
-   palette and create a grid. The new root is selected immediately.
+   this sheet**, or open **Window → World → Tilemap painter**. Choose the
+   **Sprite-sheet palette** and click **Create tilemap**. The new root is selected immediately.
 3. Select a tile thumbnail and enable **Paint in Scene view**. Left-drag paints;
    right-drag erases. Rectangle tools fill or erase an inclusive cell rectangle.
    Fast brush strokes interpolate cells. Release commits one undoable action;
@@ -19,7 +19,7 @@ and [planar physics](physics-2d.md) for the underlying public components.
    of its generated children to return to its painter. Save the scene normally.
 5. Use the layer controls to add decoration above or below collision tiles.
    Collision, sorting layer and order are per layer; flips are per painted cell.
-   Advanced settings contain cell dimensions and explicit palette rebuilding.
+   Open **Layer and grid settings** to resize cells or rebuild from the palette.
 
 The palette uses stable frame keys. Renaming/reordering frames does not retarget
 painted cells. Removing a used frame rejects rebuilding. After changing a palette,

@@ -18,6 +18,17 @@ int RunBrowserApplication(int argc,char** argv);
 
 int main(int argc, char** argv) {
     if (HandleBuildIdentityArguments(argc, argv, "runtime")) return 0;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    if (argc == 2 && std::string(argv[1]) == "--help") {
+        std::puts("Usage: judas [options] [project.judasproj | scene.judas]\n"
+                  "  --show-fps    Show FPS and wall frame time in the game corner\n"
+                  "  --no-mods     Launch without mods\n"
+                  "  --host PORT   Host a session\n"
+                  "  --join IPv4:PORT   Join a session\n"
+                  "  --version, --build-info, --build-info-json");
+        return 0;
+    }
+#endif
 #ifdef __ANDROID__
     AndroidLogBridge logBridge;
     if(argc!=3||std::string(argv[1])!="--android-content"||chdir(argv[2])!=0){

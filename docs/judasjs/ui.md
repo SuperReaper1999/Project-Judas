@@ -8,7 +8,11 @@ Runtime edits copy authored data and never change the source asset.
 `ui.get(name): UIDocument|null`; `ui.load(asset,name): UIDocument` (unique name,
 registered UI asset). Invalid load throws TypeError. Loaded documents belong to
 calling script/entity slot. `ui.quit()` requests ordinary shutdown.
-`ui.debugOverlayVisible` toggles engine diagnostics independently of game UI.
+
+V2 [removed the old no-op](../V2_BREAKING_CHANGES.md) `ui.debugOverlayVisible`.
+Use a UI document for a game-owned HUD. The engine's
+[frame counter](../PROFILER.md#in-game-frame-rate) is an editor or launch
+option independent of script UI.
 
 ## UIDocument
 
@@ -68,6 +72,11 @@ Returns undefined. Validated atomic subset of: `placeholder`, `accessibleLabel`,
 pixels; maxBytes integer 1..16384. Unknown keys throw. No DOM or arbitrary CSS.
 
 ### Text input
+
+On a TextInput, read or set `selection` as `{anchor, caret}`. Both positions
+count extended grapheme clusters from the start of the text. A JavaScript
+string's UTF-16 length can give a different result. Set both positions to
+zero to move the caret to the start. Out-of-range positions throw.
 
 ### Scroll container / virtual list
 

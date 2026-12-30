@@ -10,11 +10,13 @@ Fixed game exports omit source debugger probes and the module loader.
 ## Start debugging
 
 1. Open the project in Judas Editor.
-2. Choose **View → JudasJS developer tools**, or select an object's **Edit script**.
-   The source pane comes first; ordinary editing does not require a debugger.
-3. Expand **Debugger and reload options** and enable **Attach debugger**. Set the
-   one-based **Line**, then **Toggle breakpoint**. Enable debugging before Play
-   to catch initialization. Native attachment also works after loading.
+2. Choose **Window → Scripting → JudasJS developer tools** and select a
+   **Project script**. For an attached script, you can also use **Edit script**
+   or **Edit shared script** in the Inspector.
+3. Expand **Debugger and reload options** and enable **Attach debugger (Play)**.
+   In the source pane, set the one-based **Line**, then **Toggle breakpoint**.
+   Enable debugging before Play to catch initialization. Native attachment
+   also works after loading.
 4. Play. A source breakpoint suspends the current JS/C call stack and the world.
 5. Use **Continue (F5)**, **Step into (F11)**, **Step over (F10)**, **Step out**, or
    **Stop Play**. Select a stack frame to inspect its arguments, compiled locals,

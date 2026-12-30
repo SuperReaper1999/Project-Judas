@@ -29,10 +29,14 @@ motion prediction. Invalid input throws TypeError; zero maximum can test initial
 overlap. Hits choose nearest distance, then body/primitive identities for ties.
 
 `CastHit`: `{entity,entityId,bodyId,point,normal,distance,fraction,primitiveIndex,
-initialOverlap,shape,childKey,feature}`. Target surface point and outward normal; deep initial
+initialOverlap,shape,childKey,feature,physicalMaterial,surface}`. Target surface point and outward normal; deep initial
 overlap has a deterministic feature normal, not unique physical penetration data.
-`physicalMaterial` is the actual body-assigned stable asset ID or null; no per-triangle
-material is fabricated. `shape` is `capsule`, `sphere`, `box`, `terrain`, `hull` or `triangle-mesh`; compounds return child primitive index and authored stable `childKey`. Single shapes use key 0. `feature` identifies a cooked triangle where meaningful, otherwise null; recooking can change feature keys.
+`physicalMaterial` is the body-assigned stable asset ID or null. `surface`
+is the optional contact name, including any [terrain paint override](#gravity-physical-materials-and-runtime-joint-configuration).
+`shape` is `capsule`, `sphere`, `box`, `terrain`, `hull`, `triangle-mesh` or
+`planar`. Compounds return the child primitive index and authored stable
+`childKey`. Single shapes use key 0. `feature` identifies a cooked triangle
+where meaningful, otherwise null. Recooking can change feature keys.
 `bodyId` is an opaque generation-bearing number, not a controllable JS Body.
 `entity` can be null for unassociated geometry; otherwise it may later become
 invalid. Retained hit data does not update with the world.
@@ -105,13 +109,15 @@ for (let i=0; i<hits.length; ++i) {
 [The copyable 100-ray fan](examples/ray-fan.js) includes optional scalar-result
 comparison. It only returns observations; ledge selection/climbing remain game JS.
 
-`world.overlap(min,max,filter={})` returns entity wrappers from conservative
-broadphase bounds in ascending body-slot order, NOT exact overlap penetration
-tests or an entity-ID sort. `world.sweepCapsule(from,
-displacement,rotation=identity,filter={})` retains the existing player-sized capsule
-(radius 0.3, cylinder half-height 0.6); result always has `{hit,distance,normal,entityId}`,
-including miss. It sweeps a displacement, not a unit direction/maximum pair. Use
-`physics.capsuleCast` for explicit shape dimensions. Neither returns a Character.
+`world.overlap(min, max, filter = {})` returns an `Entity[]` of conservative
+broadphase matches in ascending body-slot order. To test a stationary
+shape against collision geometry, see [`physics.overlapShape`](#multi-hit-shape-overlap).
+
+To sweep a capsule, call
+`physics.capsuleCast(pose, radius, halfHeight, direction, maximum, filter)`.
+Supply the starting position and optional rotation in `pose`. Pass a
+nonzero direction and a separate maximum distance in metres. The nearest
+hit is a `CastHit`. A miss returns `null`.
 
 Terrain: ray/sphere/capsule sample actual RadialTerrain, using approximate radial
 surface distance/bracketing. Thin/grazing features can be missed. Box casts reject

@@ -7,8 +7,14 @@ component ownership sets. Normal motion does not invalidate structural identity.
 Script synchronization copies active slot metadata; callback dispatch snapshots
 entity/slot keys. Inert scenery does not cause unrelated full definition copies.
 Physics events resolve observed generation-aware body handles and freeze deliveries
-before callbacks; active contact ownership retains exit identity. Explicit
-`world.entities`/full-world native enumeration still enumerates the world.
+before callbacks. Active contact ownership retains exit identity.
+
+[`world.queryTags(required, excluded)`](judasjs/entities.md#world) calls
+`RuntimeWorld::QueryEntities`, which scans the entity category table even
+when few tags match. With both arrays omitted, it returns all published,
+non-destroyed entries as entity wrappers in ID order. For a local search
+among physical bodies, [`world.overlap`](judasjs/physics.md) returns
+conservative broadphase candidates.
 
 Character discovery uses authored component membership. Necessary coarse evolution,
 physics, animation, presentation and rendering remain real per-entity work. This is

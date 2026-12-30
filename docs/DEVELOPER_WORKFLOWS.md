@@ -16,15 +16,15 @@ Position does not determine ownership. A root entity remains resident even after
 travelling far away. A regional entity belongs to its region until explicitly
 adopted; moving it across a boundary is not an ownership transfer.
 
-During Play open **View → Diagnostics and extensions → Runtime Inspector**.
+During Play, press **Shift+F1** if the game captures the mouse, then open
+**Window → Debug → Runtime Inspector**.
 Choose a live entity, including streamed entities absent from the authored root
 hierarchy. Owner, stable save reference, region status, demand count and actual
 retention reasons are visible. The selected object's ordinary Inspector also has
-**Ownership & readiness → Open Runtime Inspector**. Pause with Escape if the game
-captures the mouse. The tool is read-only; it does not request regions or inspect
-state by calling gameplay callbacks.
+**Ownership & readiness → Open Runtime Inspector**. The tool is read-only.
+It does not request regions or call gameplay callbacks to inspect state.
 
-Use **World regions** for request/release controls. Repeated editor Request is
+Use **Window → World → World regions** for request/release controls. Repeated editor Request is
 idempotent per row; Release removes only that editor lease, not gameplay demand. Each request retains
 its own demand; release your own token. Unload can be deferred by other demand,
 manual pins, hard references or physical assemblies crossing owner boundaries.

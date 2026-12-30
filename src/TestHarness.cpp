@@ -232,7 +232,10 @@ int RunTestHarness(Window& window,Renderer& renderer,InteractivePlay& play,const
     if(c.kind=="EXPECT_NO_QUIT")Require(!play.QuitRequested(),"unexpected quit at frame "+std::to_string(frame));
     if(c.kind=="EXPECT_PAUSED")Require(play.IsPaused()==(c.value!=0),"pause expectation failed");
    }
-   if(script.realtime||script.presentAll)window.SwapBuffers();
+   if(script.realtime||script.presentAll){
+    window.SwapBuffers();
+    play.FrameRate().Presented();
+   }
    if(script.presentAll){
     // Keep synthetic simulation time independent of this observer. Interval
     // includes work after the previous swap, including harness telemetry.

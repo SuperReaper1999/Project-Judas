@@ -11,6 +11,7 @@
 #include "EditorToolPanels.h"
 #include "EngineHost.h"
 #include "EnginePaths.h"
+#include "InteractivePlay.h"
 #include "ModTools.h"
 #include "PerformanceProfiler.h"
 #include "RenderPreview.h"
@@ -477,6 +478,9 @@ int EditorApplication::Run(int argc, char **argv) {
         m_shell.views.ConfigureInput(window, m_panels.mode == EditorMode::Play);
         if (m_panels.mode == EditorMode::Play) {
             const bool render = m_shell.views.ShouldRenderGame();
+            auto& fps = m_playSession.play->FrameRate();
+            fps.Enable(m_panels.showGameFps);
+            if (window.ConsumeLifecycleClockReset()) fps.Reset();
             const bool sceneVisible = m_shell.views.Scene().visible;
             const bool capture = m_shell.views.Game().focused &&
                                  (m_shell.views.Game().hovered || window.IsMouseCaptured()) &&
@@ -488,6 +492,7 @@ int EditorApplication::Run(int argc, char **argv) {
                 m_sceneViewport.RenderLive(liveContext, m_playSession, deltaSeconds, !render);
             }
             if (resumed) {
+                fps.Reset();
                 previousCounter = SDL_GetPerformanceCounter();
                 auto refreshed = Context(requests);
                 m_shell.Draw(refreshed, m_preferences);
@@ -556,6 +561,7 @@ int EditorApplication::Run(int argc, char **argv) {
             window.SwapBuffers();
         }
         m_shell.PresentVulkanViewports(host);
+        if (m_playSession.play) m_playSession.play->FrameRate().Presented();
     }
 
     Shutdown(true);

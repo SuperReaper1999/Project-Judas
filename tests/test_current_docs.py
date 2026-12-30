@@ -62,6 +62,28 @@ class CurrentDocumentationTests(unittest.TestCase):
 
 
 class MaintainedWalkthroughTests(unittest.TestCase):
+    def test_editor_panel_routes_match_registered_categories(self):
+        # Match panel routes in current guides, including line-wrapped labels.
+        # Local popups (such as Asset Browser's View menu) are not shell routes.
+        editor = docs.ROOT / 'src/editor'
+        sources = '\n'.join((editor / f).read_text() for f in
+                            ('EditorCorePanels.cpp', 'EditorToolPanels.cpp'))
+        panels = dict(re.findall(
+            r'registry\.Add\(\s*\{\s*"[^"]+",\s*"([^"]+)",\s*"([^"]+)"', sources))
+        self.assertIn('Profiler', panels)
+        documents = json.loads((docs.ROOT / 'tools/verification/current-docs.json').read_text())
+        for path in documents['documents']:
+            if not path.startswith('docs/') or not path.endswith('.md'):
+                continue
+            text = (docs.ROOT / path).read_text()
+            for route in re.findall(r'\*\*((?:Window|View)\s*(?:→|>)[^*]+)\*\*', text):
+                parts = re.split(r'\s*(?:→|>)\s*', ' '.join(route.split()))
+                with self.subTest(document=path, route=route):
+                    if parts[0] == 'View':
+                        self.assertNotIn(parts[1], panels, 'Use Window and the registered panel category')
+                    elif len(parts) >= 3 and parts[1] in panels.values():
+                        self.assertEqual(panels.get(parts[2]), parts[1])
+
     def test_beacon_grove_generator_and_packaged_readmes_match(self):
         project = docs.ROOT / 'projects/beacon_grove/README.md'
         template = docs.ROOT / 'tools/demos/beacon_grove/README.md'

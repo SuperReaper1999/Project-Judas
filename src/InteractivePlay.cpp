@@ -25,6 +25,57 @@ double MillisecondsSince(Clock::time_point start) {
 }
 }  // namespace
 
+void FrameRateDisplay::Reset() {
+    m_pending = m_started = false;
+    m_intervals = 0;
+    m_label.clear();
+}
+
+void FrameRateDisplay::Prepare(int width, int height, bool paused, bool vulkan) {
+    if (!m_enabled) return;
+    if (m_pending || width != m_width || height != m_height || paused != m_paused || vulkan != m_vulkan)
+        Reset();
+    m_width = width;
+    m_height = height;
+    m_paused = paused;
+    m_vulkan = vulkan;
+    m_pending = width > 0 && height > 0;
+}
+
+void FrameRateDisplay::PresentedAt(Clock::time_point time) {
+    if (!m_pending) return;
+    m_pending = false;
+    if (!m_started || time <= m_start) {
+        m_started = true;
+        m_start = time;
+        m_intervals = 0;
+        m_label.clear();
+        return;
+    }
+    ++m_intervals;
+    const double seconds = std::chrono::duration<double>(time - m_start).count();
+    if (seconds < .5) return;
+    char label[64];
+    std::snprintf(label, sizeof(label), "%.0f FPS   %.2f ms", m_intervals / seconds,
+                  1000.0 * seconds / m_intervals);
+    m_label = label;
+    m_start = time;
+    m_intervals = 0;
+}
+
+void FrameRateDisplay::Draw(Renderer& renderer, int width, int height, bool paused, bool vulkan) {
+    Prepare(width, height, paused, vulkan);
+    if (!m_pending || m_label.empty()) return;
+    // The game has finished its own UI pass. Use the engine font and output
+    // pixels, independently of project UI scale or letterboxed cameras.
+    const float scale = std::clamp(height / 2160.f, .30f, .45f);
+    const auto size = renderer.MeasureUIText(m_label, scale) + glm::vec2(18, 10);
+    if (width < size.x + 16 || height < size.y + 16) return;
+    const glm::vec2 origin{width - size.x - 8, 8};
+    renderer.DrawUIRect(origin, size, {.025f, .045f, .065f, .88f});
+    renderer.DrawUIText(m_label, origin + glm::vec2(9, 5), scale, {.88f, 1.f, .95f, 1.f});
+}
+
 bool InteractivePlay::Begin(RuntimeWorld& world, const WorldCoordinates& worldCoordinates, std::string& outError) {
     m_scriptFaultNotice=m_scriptFaultNoticeOverride.value_or(DefaultScriptFaultNoticeEnabled());
     PerformanceProfiler::Get().Boundary("Play begin");
@@ -43,6 +94,7 @@ bool InteractivePlay::Begin(RuntimeWorld& world, const WorldCoordinates& worldCo
 }
 
 void InteractivePlay::End() {
+    m_frameRate.Reset();
  PerformanceProfiler::Get().Boundary("Play end");
     if(m_debugger)m_debugger->Unbind();
     if(m_world){m_world->EndScripts();m_world->EndAudio();}
@@ -72,6 +124,9 @@ float InteractivePlay::Frame(Window& window, Renderer& renderer, float frameDelt
     JUDAS_PROFILE_SCOPE("Play frame");
     m_clockState = {};
     RuntimeWorld& world = *m_world;
+    const bool showRate = m_frameRate.Enabled() && render && window.ApplicationActive() &&
+                          !(SDL_GetWindowFlags(window.InputWindow()) & SDL_WINDOW_MINIMIZED);
+    if (m_frameRate.Enabled() && !showRate) m_frameRate.Reset();
     if(m_debugger&&m_debugger->Detached())SetPhysicsDebugger({});
     if(m_debugger&&m_debugger->Manual()){
         m_lastStepsThisFrame=0;
@@ -206,6 +261,8 @@ float InteractivePlay::Frame(Window& window, Renderer& renderer, float frameDelt
     // Milestone 13: HUD + pause menu overlay, drawn last, on top.
     renderer.BeginUIFrame(window.InputWidth(), window.InputHeight());
     if(authoredUI)world.UI().Draw(renderer,window.InputWidth(),window.InputHeight(),&world);
+    if (showRate)
+        m_frameRate.Draw(renderer, window.InputWidth(), window.InputHeight(), IsPaused(), window.UsesVulkan());
     if(m_scriptFaultNotice)DrawScriptFaultNotice(renderer,window.InputWidth(),window.InputHeight(),world.Scripts(),world.Resources()?world.Resources()->Assets():nullptr);
     renderer.EndUIFrame();
     if(destination)renderer.EndRenderTarget();

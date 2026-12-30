@@ -131,8 +131,9 @@ unextracted form; retargeting does not silently forget their separate motion tra
 
 ## Editor workflow
 
-Open the lab project, then **Asset Browser → Import & tools → Animation retargeting**
-or **View → Animation retargeting**.
+Open the lab project and choose **Window → Animation → Animation retargeting**.
+You can also open the Asset Browser's **View** menu, select **Import and asset
+tools**, then choose **Animation retargeting: map / preview / bake**.
 Enter `Sources/source.gltf`, `Imports/broad.judasimport` and
 `Imports/broad.judasretarget`. Load source + target on the worker, load the profile,
 validate, select Wave and Refresh comparison. Source is on the left, target on the

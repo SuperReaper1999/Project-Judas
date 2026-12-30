@@ -263,7 +263,6 @@ declare module "judas" {
     childKey:number;feature:number|null;
   }
   export interface FluidSample { immersion: number; density: number; velocity: Vec3; acceleration: Vec3 }
-  /** Plain wrappers reacquire native state. Treat the writable ID as opaque. */
   export type ResourceStatus = "unloaded"|"queued"|"loading"|"cpu-ready"|"ready"|"failed"|"cancelled";
   export interface AppearanceSettings {
     backgroundColor:Vec3;linearRendering:boolean;exposure:number;
@@ -401,6 +400,7 @@ declare module "judas" {
     /** fixedUpdate only. Signed m3; returns the actually accepted signed quantity. */
     changeVolume(point:Vec3,cubicMetres:number,radius?:number):number;
   }
+  /** Plain wrappers reacquire native state. Treat the writable ID as opaque. */
   export class Entity {
     readonly gridWater:GridWater|null;
     readonly basicWater:BasicWaterSettings|null;
@@ -570,7 +570,6 @@ declare module "judas" {
     spawnPrefab(asset: AssetId, transform?: TransformPatch, options?: PrefabSpawnOptions): Entity;
     /** Conservative broadphase candidates, not exact overlap results. */
     overlap(min: Vec3, max: Vec3, filter?: QueryFilter): Entity[];
-    /** Legacy fixed player-sized capsule; prefer physics.capsuleCast for explicit dimensions. */
   };
   export interface CharacterSettingsPatch {
     radius?: number; halfHeight?: number; offset?: Vec3;

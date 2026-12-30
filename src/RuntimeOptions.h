@@ -22,6 +22,7 @@ struct RuntimeOptions {
     std::string testScriptPath;  // empty: interactive
     bool IsTestRun() const { return !testScriptPath.empty(); }
     bool liveTelemetry = false;
+    bool showFps = false;
     bool fluidDiagnostics = false;
     bool fireDiagnostics = false;
 };

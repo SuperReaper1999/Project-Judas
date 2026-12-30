@@ -106,7 +106,7 @@ export default {
 };
 ```
 
-Open **View > AI actions and decisions**. The **Author actions** tab edits this
+Open **Window → AI → AI actions and decisions**. The **Author actions** tab edits this
 constrained data format, validates it and saves the same
 native definition used by scripts. It does not overwrite arbitrary JavaScript.
 Import the module into a gameplay script and instantiate `UtilityAgent` with
@@ -219,9 +219,11 @@ longer through a larger interval leaves ordinary `update` callbacks running.
 Skipping `tick` also pauses that agent's clocks and action execution.
 
 The UtilityAI C++ evaluator is world-independent. Each live instance
-mutates its state on each call. A script context can own up to 4,096 agents,
-with at most 16 per slot. An agent started from a shared coordinator still
-belongs to that coordinator's slot. Shared Detour queries and physics broadphase
+mutates its state on each call. A script context can own up to 4,096 agents.
+Each script slot defaults to 16. To create agents 17 through 32 in one
+slot, pass `32` as the fourth `UtilityAgent` constructor argument on each
+of those calls. An agent started from a shared coordinator still belongs
+to that coordinator's slot. Shared Detour queries and physics broadphase
 scratch require owner-thread access in current world bindings. Worker-backed
 asset decode and terrain preparation use immutable inputs and publish through
 the normal world owner. Physics cast batches reduce dispatches and repeated
@@ -343,8 +345,12 @@ result, and avoid a second inspection and conversion.
    still parses that reply into JS. A typed internal representation is worth
    evaluating for large active populations. Preserve scores, ordering,
    inspection and save bytes when comparing implementations.
-2. **Bound broadphase candidate work.** `AISenses.maxCandidates` limits work
-   after the broadphase has materialized matches. It is not a traversal limit.
+2. **Bound candidate processing.** Set `maxCandidates` when constructing
+   the sensor, for example `new AISenses({maxCandidates: 128})`. The
+   broadphase still collects every matching body. The sensor examines
+   only the first `maxCandidates` matches before sorting eligible targets
+   by distance and entity ID. Check `truncated` before assuming that the
+   nearest returned target is the nearest in the whole search area.
    Profile dense fields before proposing a bounded world-query collector or
    shared read-only candidate data. Preserve deterministic ordering and the
    existing truncation contract. Normal cast batches already solve the common

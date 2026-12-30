@@ -214,14 +214,17 @@ runtime assets and validates supported transitive dependencies.
 
 ## Editor ↔ source
 
-Open **View → Terrain and world tools → World building / named source**. Scene source and file-document
-source retain separate dirty drafts; Apply validates a candidate before one undo
-transaction. Scene generation divergence requires explicit apply/discard, and
+Open **Window → World → World building**. Expand **Scene source (same document / undo)**
+for the current scene or **Project / world / input / prefab named source** for a file.
+The two sections keep separate drafts. **Validate / apply source as one edit**
+validates the scene draft before one undo transaction. Use **Validate / stage file edit**
+and **Save staged source** for a file. Scene generation divergence requires explicit apply/discard, and
 external disk edits block Save. Scene **Review external semantic diff** and reload
 retain the pre-reload draft for recovery. Other documents explicitly require
 save/discard and reload; there is no implicit live project/VM hot reload.
-UI has the same source/visual document, undo/redo and disk-divergence policy in
-**Assets → select UI → Edit UI document**. Reload labels explicitly say discard.
+For a UI document, open **Window → Content → Asset Browser**, right-click the
+UI asset, choose **Inspect asset**, then **Edit UI document**. The source and
+visual editors share one document, undo history and disk-conflict checks.
 Invalid drafts stay visible while the validated document stays intact.
 
 Syntax diagnostics include JSON parser byte/line context where available; semantic
