@@ -1,4 +1,6 @@
-# Collision continuity and cached contact preparation
+# Investigate a fast contact
+
+Reproduce from the same saved state with a fixed tick. Record first contact, subsequent motion and any safety hold. A changed trajectory can invalidate predicted future hits. Check the event order as well as the final pose.
 
 ## What changes
 

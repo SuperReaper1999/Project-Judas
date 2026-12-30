@@ -1,4 +1,6 @@
-# Origin shifts and physical assemblies
+# Move a connected assembly between local frames
+
+Choose one owner for the assembly. Include its coupled participants before transferring it. Compare relative poses and velocities at the boundary. A camera offset alone cannot move a mechanism between frames.
 
 ## One chart, one authoritative world
 
@@ -75,21 +77,3 @@ absolute coordinates, especially when a script can be suspended; absent scripts
 receive no missed notifications. Rebuild local caches when the instance resumes.
 The hook is synchronous/budgeted/error-isolated, and fixed-only writes remain
 restricted to `fixedUpdate`.
-
-## Boundaries / remaining work
-
-- One shared local chart, checked at 8 km; absolute anchors are finite and bounded
-  to 1e12 m. This does not enable simultaneous widely separated active physics.
-- Grid Water regions translate through their existing owner. Analytic atmosphere
-  frames and combustion carrier/scalar state have origin handling; that does not
-  imply save/suspension participants. Retired PBF/reservoir owners are absent.
-- Planet collision retains one bounded focus; the lab prepares ahead and brakes
-  if collision is not ready. It does not silently drive through missing terrain.
-- Pending streaming blocks a shift; large travel still requires residency policy.
-  There is no transparent suspension of arbitrary live constraints/articulations.
-- Floating-point solvers can diverge slightly after translation. Reported matched
-  errors and tolerances are evidence for the exercised fixtures, not a global
-  determinism guarantee. Continuous active travel was measured over 2 km; the
-  authored watch route contains waystations over approximately 11 km.
-- Windows/Android origin-shift builds and physical-controller validation are unperformed;
-  they are informational/nonblocking under the established workflow.

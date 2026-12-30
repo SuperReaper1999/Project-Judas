@@ -1,4 +1,6 @@
-# signals — owned transient messages
+# Send an event between script instances
+
+Subscribe during the owning lifetime, publish plain event data and release the subscription when finished. Test scene re-entry. One event should reach each live subscriber once.
 
 [Index](../JUDASJS.md) · [Lifecycle](lifecycle.md) · [Save/restore](saves.md) ·
 [Streaming](streaming.md) · [UI](ui.md)

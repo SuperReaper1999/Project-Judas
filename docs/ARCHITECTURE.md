@@ -1,9 +1,8 @@
-# V2 architecture and ownership
+# Trace a game frame across the engine
 
-Engine, editor and SDK consume the same runtime, serializers and asset services.
-A project supplies gameplay policy in JudasJS; the engine supplies mechanics,
-resources, authoring and application services. [Readiness](DEVELOPMENT_READINESS.md)
-records the qualified configuration. Source existence is not device qualification.
+Start at the owner of the state that looks wrong. A missing object can mean an absent scene record, an unloaded region, a runtime creation failure or a culled draw. Check those boundaries in that order before changing rendering.
+
+For a reproducible trace, save a scene containing a moving object. Compare its stored transform, the pose after a fixed step and the pose presented to the camera. Repeat after Stop. Only values explicitly written to the project should survive that last transition.
 
 ## Application and world lifetime
 
@@ -12,7 +11,7 @@ records the qualified configuration. Source existence is not device qualificatio
 | `EngineHost` | Window/context, input, renderer, audio, jobs and resources | Shared by standalone applications, editor and native tests |
 | `Application` | Ordinary application loop, service pumping and harness entry | Harness drives this application; it is not a substitute engine |
 | `InteractivePlay` | Play lifecycle, accumulator and pause/presentation | One played world, including editor Scene/Game views |
-| `RuntimeWorld` | Live entities/components, handles, native systems and script VM | Authored Scene is input, not a mutable alias of runtime state |
+| `RuntimeWorld` | Live entities/components, handles, native systems and compiled script instances | Authored Scene is input, not a mutable alias of runtime state |
 | `SceneSession` | Project/scene transitions and session policy | Validates/stages replacement before retiring the active world |
 | `ResourceManager` / `AssetDatabase` | Registered identities, worker preparation and context-thread publication | Resource readiness/failure is explicit; file existence alone is insufficient |
 | `SaveService` / `WorldPersistence` | Coherent supported-state capture/restore | Ordinary slots, not old pose overlays or serialized VM heaps |

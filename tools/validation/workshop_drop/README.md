@@ -1,4 +1,6 @@
-# Workshop drop qualification
+# Replay a workshop drop
+
+Keep the input asset, authoring output and measurements separate. Inspect the first contact and the observed motion before comparing aggregate results.
 
 This is an offline authoring recipe and a native player regression for a packing
 bench. Gravity drops three 0.8 × 0.8 × 0.6 m boxes 0.32 m. The bench top is y=0.

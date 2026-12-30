@@ -1,4 +1,6 @@
-# Developer Workflows — four editable lessons
+# Follow an actor across streaming and save boundaries
+
+Keep this project directory intact. Try one action before pausing and one after resuming. Compare the visible crate with the reported region and script state.
 
 Copyright (c) 2026 Conner / SuperReaper1999. Original example code/content uses the
 repository MIT terms. DejaVu Sans is redistributed with its font licence.

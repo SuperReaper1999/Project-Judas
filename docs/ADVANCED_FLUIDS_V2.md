@@ -1,10 +1,6 @@
-# Advanced Fluids V2 — current architecture
+# Set up a finite fluid domain
 
-The original Water V2 Workshop passed operator gameplay and visual review.
-The newer Water Review scenes have separate automated checks and need their
-own human review. **Advanced Fluids V2 is available by project opt-in in every V2 build channel.**
-The obsolete Alpha-channel restriction is removed; no release or main promotion is implied. Basic Water and swimming
-remain available independently, with no advanced solver allocation by default.
+Start with a small closed grid. Confirm the fill and immersion of a stationary marker before adding a source, tide or wind. Compare total quantity with signed receipts. A linked boundary exchanges finite quantities without turning the grids into a planet-wide pressure solve.
 
 ## Authoritative implementation
 
@@ -116,19 +112,6 @@ Uniform gravity, external sea edges and connected tanks retain their
 existing alignment rules. Use a single consistent field over the site.
 A small field wholly inside a region can escape the corner-based change
 detector.
-
-## Demonstration and qualification
-
-Open [Water V2 Workshop](../projects/water_v2_workshop/README.md). It demonstrates
-filled pools, flow, moving props, floating/sinking, finite air behaviour, original
-basin geometry, rotated/radial cases, swimming and cold saves. See
-[physical model and measured limits](GAME_WATER_PREVIEW.md),
-[presentation](WATER_V2_PRESENTATION.md), and the
-[purge qualification](V2_BREAKING_CHANGES.md) for checkpoint-specific results.
-
-The old PBF and microscopic conservative-pressure prototypes are retired from the
-current engine. Their unsuccessful experiments and reference results remain in
-Git history; they are not production backends or pending implementation stages.
 
 ## Boundaries
 

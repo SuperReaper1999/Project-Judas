@@ -1,8 +1,82 @@
-# Experimental browser game builds
+# Export and serve a browser game
 
-Optional game export uses the same engine through WebAssembly/WebGL2. It requires
-explicit opt-in and a separate Emscripten/source toolchain; no browser editor or
-current-snapshot device certification is implied. See [the qualification matrix](DEVELOPMENT_READINESS.md).
+Use an export with the required browser toolchain and worker resources. Serve the complete package with the required isolation headers. Verify a fresh load and a reload before testing storage. The optional native transport bridge is for local loopback only. A plain HTTP server on another computer does not meet that contract.
+
+## Editor export and local preview
+
+Start the Linux source editor with `-ExpBrowserSupport=1`. Use **File → Build &
+Export… → Build for browser…** or **File → Export browser game (Experimental)…**.
+With this launch flag the focused
+export window also opens at startup. It handles the workflow; there is
+no need to navigate project settings or understand compiler paths.
+
+1. **Choose where to save it.** The default location is beside the project.
+   Use **Change folder…** to choose another parent folder if you want.
+2. **Build & play.** Setup is checked automatically. Save any edits when asked.
+   The editor prepares matching game tools, builds the web files and opens your
+   browser. The first build can take several minutes. Nothing is uploaded.
+3. Press **Play** on the browser page. Use **Show exported files** to find the
+   complete package, or **Export files only** if you do not want to play it.
+
+Each build gets a fresh folder (`Game-web`, `Game-web-2`, …), so earlier exports
+are preserved. When rebuilding with an existing local preview, the same address
+is reused: refresh that game tab to load the new build. This avoids opening a
+second tab that competes for the same saved-game lock. **Stop local preview**
+stops only this editor's local server. Closing the editor stops it too.
+
+**Setup & troubleshooting** contains installation paths, build workers, local
+port, prerequisite results and logs. They are hidden during the normal workflow.
+Tools are detected from the source checkout, the editor's build folder and an
+installed EMSDK where present. A missing SDK still requires installation; the
+editor never silently downloads or installs one.
+
+Automatic tool preparation updates only `judas` and `judas_export` in their
+existing native Release cache, after verifying it belongs to this exact source
+folder and has no cross-platform toolchain. It does not rebuild the editor,
+change the cache's channel, configure Debug/cross builds, or touch another
+checkout. Disable this option in troubleshooting if you manage the tools yourself.
+The CLI equivalent is `--prepare-native`. Combining it with `--check` remains
+read-only: it validates the cache without configuring or compiling anything.
+
+Cancelling a build stops its compiler descendants and preserves logs/staging for
+inspection. A cancelled/crashed build is not a successful export. If the entire
+editor is forcibly killed before cleanup, a cache lock can remain: inspect its
+recorded PID and verify that the compiler is gone before removing that lock.
+Do not remove a live job's lock or share a cache between simultaneous builds.
+Large compiler temporary files use the selected build filesystem, not a small
+RAM-backed `/tmp`. Toolchain/output fields are session choices, not game settings.
+
+### Command-line preflight
+
+Add `--check` to the normal `tools/build_browser.py` invocation. It emits a JSON
+`judas-browser-preflight` report and exits 0 when prerequisites pass, 2 otherwise.
+It needs the same explicit opt-in as building. Missing tools are reported together;
+a successful preflight is not an asset/game/browser certification.
+
+### Relocating and hosting the package
+
+New packages include `serve.py` and `browser_package.py`, in addition to the game,
+notices and provenance. Copy the **whole folder** to another location or machine
+with Python 3.10+; neither source checkout nor Emscripten is needed to preview it:
+
+```sh
+python3 /absolute/copied-package/serve.py --verify-only
+python3 /absolute/copied-package/serve.py --port 8081
+```
+
+The helper verifies every recorded SHA-256 and rejects missing, modified, unlisted
+or symlinked files and unsafe inventory paths before serving. It serves only
+inventoried paths, with no directory listing. Python bytecode caches are disabled
+so preview does not modify its own inventory. Keep served files immutable; rerun
+verification after changing anything. This local receipt detects corruption; it
+is not a signed publisher-authenticity manifest.
+
+For internet hosting, deploy the same immutable files on an HTTPS static host
+that supplies COOP `same-origin`, COEP `require-corp` and suitable resource policy.
+The included server is a localhost development preview, not a production hosting
+service. Hosts/iframes without the required isolation remain unsupported. Do not
+open index.html with file://. No public upload, installation or release happens
+from the editor.
 
 ## Deliberate opt-in
 
@@ -145,84 +219,6 @@ recorded below; it is not a speaker-quality certificate. Click the canvas after 
 autoplay. Quality/speaker output still needs human listening; measured Web Audio
 output is functional evidence, not a hardware listening test.
 
-## Editor export and local preview
-
-Start the Linux source editor with `-ExpBrowserSupport=1`. Use **File → Build &
-Export… → Build for browser…** or **File → Export browser game (Experimental)…**.
-With this launch flag the focused
-export window also opens at startup. It handles the workflow; there is
-no need to navigate project settings or understand compiler paths.
-
-1. **Choose where to save it.** The default location is beside the project.
-   Use **Change folder…** to choose another parent folder if you want.
-2. **Build & play.** Setup is checked automatically. Save any edits when asked.
-   The editor prepares matching game tools, builds the web files and opens your
-   browser. The first build can take several minutes. Nothing is uploaded.
-3. Press **Play** on the browser page. Use **Show exported files** to find the
-   complete package, or **Export files only** if you do not want to play it.
-
-Each build gets a fresh folder (`Game-web`, `Game-web-2`, …), so earlier exports
-are preserved. When rebuilding with an existing local preview, the same address
-is reused: refresh that game tab to load the new build. This avoids opening a
-second tab that competes for the same saved-game lock. **Stop local preview**
-stops only this editor's local server. Closing the editor stops it too.
-
-**Setup & troubleshooting** contains installation paths, build workers, local
-port, prerequisite results and logs. They are hidden during the normal workflow.
-Tools are detected from the source checkout, the editor's build folder and an
-installed EMSDK where present. A missing SDK still requires installation; the
-editor never silently downloads or installs one.
-
-Automatic tool preparation updates only `judas` and `judas_export` in their
-existing native Release cache, after verifying it belongs to this exact source
-folder and has no cross-platform toolchain. It does not rebuild the editor,
-change the cache's channel, configure Debug/cross builds, or touch another
-checkout. Disable this option in troubleshooting if you manage the tools yourself.
-The CLI equivalent is `--prepare-native`. Combining it with `--check` remains
-read-only: it validates the cache without configuring or compiling anything.
-
-Cancelling a build stops its compiler descendants and preserves logs/staging for
-inspection. A cancelled/crashed build is not a successful export. If the entire
-editor is forcibly killed before cleanup, a cache lock can remain: inspect its
-recorded PID and verify that the compiler is gone before removing that lock.
-Do not remove a live job's lock or share a cache between simultaneous builds.
-Large compiler temporary files use the selected build filesystem, not a small
-RAM-backed `/tmp`. Toolchain/output fields are session choices, not game settings.
-
-### Command-line preflight
-
-Add `--check` to the normal `tools/build_browser.py` invocation. It emits a JSON
-`judas-browser-preflight` report and exits 0 when prerequisites pass, 2 otherwise.
-It needs the same explicit opt-in as building. Missing tools are reported together;
-a successful preflight is not an asset/game/browser certification.
-
-### Relocating and hosting the package
-
-New packages include `serve.py` and `browser_package.py`, in addition to the game,
-notices and provenance. Copy the **whole folder** to another location or machine
-with Python 3.10+; neither source checkout nor Emscripten is needed to preview it:
-
-```sh
-python3 /absolute/copied-package/serve.py --verify-only
-python3 /absolute/copied-package/serve.py --port 8081
-```
-
-The helper verifies every recorded SHA-256 and rejects missing, modified, unlisted
-or symlinked files and unsafe inventory paths before serving. It serves only
-inventoried paths, with no directory listing. Python bytecode caches are disabled
-so preview does not modify its own inventory. Keep served files immutable; rerun
-verification after changing anything. This local receipt detects corruption; it
-is not a signed publisher-authenticity manifest.
-
-For internet hosting, deploy the same immutable files on an HTTPS static host
-that supplies COOP `same-origin`, COEP `require-corp` and suitable resource policy.
-The included server is a localhost development preview, not a production hosting
-service. Hosts/iframes without the required isolation remain unsupported. Do not
-open index.html with file://. No public upload, installation or release happens
-from the editor.
-
-
-
 ## Canvas, focus and lifecycle
 
 The shared shadow filter now compares each PCF texel with the receiver plane at
@@ -338,20 +334,3 @@ closes on invalid framing, more than 1,024 waiting frames or excess queued
 bytes. The browser itself may allocate a message before invoking a callback.
 These application bounds and Origin checks provide no authentication or
 public service protection. Use trusted local processes only.
-
-### Transport proof
-
-Use a fresh output directory, Emscripten 6.0.13 on PATH, g++, Python
-Playwright, Chromium and the bridge dependency. Run from the repository root.
-
-```sh
-python3 tools/workspace_storage.py run -- bash tests/browser/network_loopback.sh /usr/bin/chromium
-```
-
-The test compiles the actual transport for both platforms and uses the
-ordinary browser shell and Play button with a test main and no game assets.
-A native counter accepts a movement input, refuses a forged update and
-keeps its state across fresh connections. This test covers byte transport,
-disconnection and reconnection. It does not load a game, exercise
-`NetworkSession`, qualify matching content or prove session resumption,
-replication, LAN play or public deployment.

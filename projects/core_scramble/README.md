@@ -1,4 +1,6 @@
-# Core Scramble — M89 local multiplayer party game
+# Play a local arena round
+
+Open `core_scramble.judasproj` in the editor. Assign players before the round. Check independent steering and scoring, then disconnect a device. The arena shares one physical world.
 
 Two to four bumper bots, one physical arena, 90 seconds. Push/shove white energy
 cores into **your coloured goal**. Most cores wins; ties draw. Cores, bots and cargo
@@ -44,21 +46,6 @@ prefabs remain editable normal content. The generator recreates authored assets,
 not gameplay scripts. No C++ party-game flag/component/name check exists.
 
 Runtime player/device handles are not save IDs. The round's script state uses
-M61 entity references; restore rebinds saved physical bots instead of duplicating
+saved entity references. Restore rebinds saved physical bots instead of duplicating
 or resetting them. Input gestures, local focus and device tokens are reinitialized.
 Save/load is available through existing public developer APIs, not a new save menu.
-
-## Build
-
-```sh
-cmake --build build --target judas judas_export -j4
-build/judas_export projects/core_scramble/core_scramble.judasproj .cache/m89/CoreScramble-desktop
-python3 tools/build_android.py projects/core_scramble/core_scramble.judasproj \
-  --id org.projectjudas.corescramble --name 'Core Scramble' \
-  --cache .cache/m89/android --output .cache/m89/CoreScramble.apk
-```
-
-See [Android setup](../../docs/ANDROID.md). Use one ABI to reduce APK size.
-Android and desktop use the same gameplay scripts/assets. M89 hardware acceptance
-is pending; synthetic controller/emulator results are distinguished in
-[the M89 report](../../docs/qualification/baseline.json). No networking is included.

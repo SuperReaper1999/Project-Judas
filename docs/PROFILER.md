@@ -1,4 +1,6 @@
-# Profiling and GPU diagnostics
+# Explain a slow frame
+
+Start with the wall-time display. Reproduce one slow interval with profiling and inspect the enclosing scopes. Compare against a second run with capture off. Pair GPU samples by the frame that generated them. Loader waits, frame caps and presentation can all affect the wall interval.
 
 ## In-game frame rate
 

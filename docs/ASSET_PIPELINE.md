@@ -1,8 +1,8 @@
-# Cooked assets, mesh LOD and visual residency
+# Import, cook and reload an asset
 
-Current Experimental asset contracts. These extend rendering; old projects
-retain their existing behavior unless they explicitly opt into residency.
-Human review and non-Linux validation are separate from automated evidence.
+Import one texture and assign it to a visible mesh. Keep the asset and its tracking metadata together. Save and reopen before exporting. If an edit appears in the source preview but not the player, compare the tracked ID and the cooked dependency used by the export.
+
+Start with the default residency policy. Enable budgets only after checking which resources must remain available while a region loads.
 
 ## Authoring and cooking
 

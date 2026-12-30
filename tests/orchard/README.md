@@ -1,4 +1,6 @@
-# Orchard Shift
+# Observe a coordinated orchard task
+
+Use a fresh generated project. Watch the participants and inspect the state transition after completion. Separate the authored task logic from navigation and movement.
 
 A single game script coordinates 32 pickers on separate, unobstructed lanes.
 F closes or reopens new orders. The pickers finish current trips, return to

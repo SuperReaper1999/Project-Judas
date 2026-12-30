@@ -1,4 +1,6 @@
-# Hair and Fur Lab
+# Check attachment during motion
+
+Open `hair_fur_lab.judasproj` in the editor. Watch a stationary groom first. Trigger a sharp turn and check the roots as well as the tips.
 
 Open **hair_fur_lab.judasproj** in the Judas editor and press **Play**. The
 showcase contains a stylised fox with a short coat, a skinned horse with an

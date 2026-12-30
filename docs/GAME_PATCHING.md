@@ -1,7 +1,7 @@
-# Local Linux game patches · P3
+# Prepare a game update
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Prepare and verify an offline Linux game patch -->
 
-The desktop editor and SDK tool prepare a **game** update between two trusted Linux desktop exports. It is independent of the Judas engine update feed. Normal full exports remain unchanged. Use Python 3.11+ and Linux with libc renameat2 support.
+Keep a clean copy of the distributed game and build the replacement separately. Verify both identities before creating a patch. Try it on a disposable installation, including refusal against the wrong base. Save compatibility requires a separate decision.
 
 ## Build & Export on Linux
 
@@ -72,15 +72,3 @@ python3 -I -B trusted/game_patch.py stage A patch next --sha256 "$PATCH_SHA256"
 ## Save Evolution
 
 Personal slots live separately under the player's game data directory. Never bundle them. Preserve backups and test old slots in an isolated profile using the project's [Save Evolution policy](SAVE_EVOLUTION.md). Retaining the save ID preserves the namespace only. A changed scene or asset can invalidate a strict save. Require explicit developer-authorized compatibility and successful validation before claiming migration. Otherwise reject the load and keep the original build and slot available.
-
-## Qualification
-
-Run `python3 -B tests/test_game_patch.py`. On a GL/Vulkan desktop run
-`python3 tools/workspace_storage.py run -- python3 -B tests/desktop_game_patch.py SDK build/new-patch-proof`
-with an absolute SDK path. This exports Browser Player Lab twice, stages a delta, compares full inventories, exercises actual player movement, and checks an original save, cold reload, rejection after a scene edit and slot preservation.
-
-For offline delivery, run the following from the same checkout using the previous proof and a fresh output path. The test requires X11, bubblewrap and GNU tar. Keep the SDK and checkout under /home or /tmp so masking hides both. It checks a restrictive umask, mode-only drift, wrong version, movement on both renderers, original slot reload and exact inventories. The test driver uses the checkout for comparisons outside the player session.
-
-```sh
-python3 tools/workspace_storage.py run -- python3 -B tests/offline_game_patch.py "$SDK" build/new-patch-proof build/offline-proof
-```

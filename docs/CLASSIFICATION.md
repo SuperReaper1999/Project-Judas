@@ -1,7 +1,6 @@
-# Tags, categories and filtering
+# Separate gameplay tags from collision filters
 
-Tags describe entities; collision layers describe bodies; render layers describe
-presentation. They are three independent registries, not one shared layer.
+Give actors a shared tag for lookup. Configure physical layers and query filters separately. Test an included actor, an excluded actor and a sensor. Changing a tag alone cannot suppress a contact.
 
 ## Authoring
 
@@ -28,7 +27,7 @@ ID. `TagsOf`, `HasTag`, `AddTag`, `RemoveTag` and `QueryEntities(required, exclu
 candidateSet)` include ordinary static/body-free/dynamic entities. Queries return
 stable IDs in ascending order, include unloaded entities and exclude destroyed
 ones. Runtime tag mutations are transient; rebuild/RestoreAuthoredState restores
-the authored set. They are not new M29 saved-state fields. Created definitions
+the authored set. They are separate from per-instance save data. Created definitions
 carry their authored categories through normal creation/save reconstruction.
 
 `PhysicsWorld::SetCollisionFilter` updates a live generation-safe handle and clears
@@ -68,10 +67,3 @@ layers and masks. Source changes affect non-overridden properties; overrides and
 revert use their normal serialized keys. Effective resolved source content feeds
 the authored baseline fingerprint. Project context is passed through editor Play,
 standalone startup and export, including prefab source validation.
-
-## Validation and scope
-
-The native classification/query fixtures validate filters, round trips and runtime
-observations. Use the source validation manifest to select registered gates; no
-retired milestone launcher is required. Tag queries are explicit entity scans,
-not a constant-time ECS index or an implicit faction system.

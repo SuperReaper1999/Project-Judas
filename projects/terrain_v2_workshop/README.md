@@ -1,8 +1,6 @@
-# Terrain V2 — Highlands Workshop
+# Edit the Highlands and walk the result
 
-Editable Experimental terrain game. The sampled landscape and local excavated
-surfaces share one physical source. The uncut terrain collider is replaced;
-there is no separate cave prop hiding in front of an intact hillside.
+Open `terrain_v2_workshop.judasproj` in the editor. Compare solid and excavated ground. Enter the opening and check footing on both sides. Save an editor edit before comparing a runtime reset with reopening the scene.
 
 Run `build/judas projects/terrain_v2_workshop/terrain_v2_workshop.judasproj` or open
 that project in `build/judas_editor`. In the editor, use World → Terrain tools,
@@ -31,12 +29,7 @@ start fresh or provide an explicit content migration.
 `tools/create_terrain_v2_workshop.py` regenerates only this owned example and its
 original procedural material textures. It requires `build/judas_terrain_author`.
 
-This remains an Experimental preview requiring human review. Native authoring,
-regional streaming, source-owned navigation, planetary integration in the separate
-Planetary Workshop, and packaged-SDK/relocated exports are now exercised. Runtime
-sources still load all samples and collision chunks while resident; per-chunk
-physical interest and demand paging remain open. Advanced Fluids and release
-policy are not changed by this project.
+Check a fresh visit and a return visit separately. [Terrain residency](../../docs/TERRAIN_V2_RESIDENCY.md) explains how sample, collision and render pages are managed.
 
 The detailed grass, earth, rock and sand textures reuse the existing Lunar Island
 CC0 material catalogue. Sources and notices are preserved in

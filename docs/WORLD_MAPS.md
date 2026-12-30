@@ -1,6 +1,6 @@
-# Baked world maps
+# Bake a map and place a marker
 
-A world map associates an ordinary PNG texture with an authored horizontal X/Z region. Runtime UI samples the texture directly. A HUD crop and a full map can share the same resident asset. A map view can display engine-baked imagery or hand-painted artwork with matching bounds and orientation.
+Choose the area and axes, bake the map image and bind it to a document. Check a known landmark before adding a moving marker. A baked map can become stale when terrain changes.
 
 ## Bake and register an image
 

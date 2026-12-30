@@ -1,9 +1,6 @@
-# Hair and Fur V2
+# Attach a groom to a moving actor
 
-Hair and Fur is an opt-in visual component on Experimental. A groom owns a
-local growth patch, a material tint, and an optional set of fixed-step guides.
-It can live on a moving object, an ordinary transform child, or a bone socket.
-The character, animation and physics systems retain ownership of the actor.
+Check the rest pose and attachment on a stationary actor. Move the root and animate a limb to isolate attachment errors from simulation. Check visibility at the intended distance. Groom motion supplies visual detail and should not drive gameplay contacts.
 
 ## Author and preview a groom
 
@@ -81,5 +78,4 @@ unchanged.
 
 Groom authoring currently uses explicit patches and sockets. Surface painting,
 per-root skin weighting, standalone groom assets and per-fibre transparency
-are outside this increment. The lab and the hair-groom validation case provide
-automated evidence. Human visual acceptance is separate.
+are unsupported. Use [the groom lab](../projects/hair_fur_lab/README.md) to inspect attachment during motion.

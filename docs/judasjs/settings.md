@@ -1,4 +1,6 @@
-# Game settings
+# Build an options screen
+
+Read effective settings when the menu opens. Request changes from a user action and show the resulting settings after application. Keep a route to revert an unsupported display choice.
 
 A standalone Linux game can build its own settings screen with the ordinary
 runtime UI. Use project input actions and UI change events to call the settings

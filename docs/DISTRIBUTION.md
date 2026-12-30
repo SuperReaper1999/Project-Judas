@@ -1,4 +1,6 @@
-# Distributions and package verification
+# Check a Linux SDK before using it
+
+Verify the extracted directory, then run [a clean starter project](FIRST_PROJECT.md) outside it. Keep the packaged directory intact when copying between machines. A manifest checks file contents. It does not make an unknown download trustworthy.
 
 <!-- judas-release-status:start -->
 Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
@@ -9,12 +11,6 @@ Source identity and publication are separate. The
 [publication record](RELEASE_STATUS.json) is a dated receipt.
 Check the release page for subsequently published packages.
 <!-- judas-release-status:end -->
-
-Distribution channels are **Alpha**, future **Beta**, **Experimental** and
-**Stable** (GA only). `Local` is development provenance. Git branches remain main
-and Experimental; they are separate from distribution maturity. Selecting a build
-channel does not publish, promote or certify it. [Alpha v1.0.0](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v1.0.0-alpha.1)
-was published after final approval on 27 October 2026. See [versioning](VERSIONING.md) and [publication](RELEASING.md).
 
 ## Native SDK
 
@@ -174,16 +170,3 @@ that the provenance verifier cannot safely represent are refused explicitly.
 without Git; edited build inputs no longer masquerade as the clean frozen source.
 The external `.build.json` and `.sha256` identify the exact archive. As with SDK
 checksums, this is provenance/accidental-drift detection, not publisher signing.
-
-## Focused checks
-
-```sh
-python3 scripts/prealpha_packaging_checks.py --output .cache/prealpha/packaging/checks.json
-python3 scripts/prealpha_distribution_checks.py --output .cache/prealpha/packaging/distribution.json
-```
-
-These fixture tests exercise omissions, mixed identities, corruption, failed
-replacement, Windows DLL closure, Android presets and exact/deterministic source
-archives. They need Python and Git, but no compiler, SDK or device. They do not
-substitute for native Windows, Android or relocated executable smoke tests.
-Native platform results belong in the current evidence.

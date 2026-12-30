@@ -1,4 +1,6 @@
-# Build Linux binaries for Ubuntu 24.04 and newer
+# Build against a Linux distribution baseline
+
+Select the oldest intended runtime before linking. Build all shipped native components against a compatible userspace. Check dependencies on a clean installation. A successful run on the build machine cannot establish portability to older system libraries.
 
 A binary built on a newer distribution is **not** automatically portable to an
 older glibc. Use an isolated Ubuntu 24.04 compiler **and its complete development
@@ -90,18 +92,3 @@ than Ubuntu 24.04. A denied namespace operation is a setup failure, never a
 compatibility pass. Use Docker/Podman if the host disallows this backend. The
 bubblewrap backend was exercised here; Docker/Podman command construction has
 focused tests, but was not executed on this machine.
-
-## Qualification and application testing
-
-`--verify-only` repeats SDK inventory, ABI and loader qualification without a
-rebuild. `--extra-target NAME` can build additional focused native checks. The
-helper does **not** claim an application passed just because ELF inspection did.
-Run editor Play/Stop, actual gameplay and a relocated export inside the baseline
-environment as well. A headless Mesa/Xvfb run checks real software rendering;
-it is not a physical GPU or audio-device acceptance result.
-
-Keep platform libraries supplied by the target distribution. Packaged games need
-compatible SDL2, libstdc++, OpenGL and audio/window-system dependencies; Python
-and the compiler are build/SDK tools, not game runtime requirements. See
-[distribution qualification](DISTRIBUTION.md#binary-compatibility-qualification)
-and [first-project workflow](FIRST_PROJECT.md).

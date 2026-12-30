@@ -1,6 +1,6 @@
-# Practical JudasJS conventions
+# Make scripts survive scene replacement
 
-[Index](../JUDASJS.md) · [Lifecycle](lifecycle.md) · [Examples](cookbook.md)
+Exercise a script twice in one session. Delete its target, switch scenes and reload a save. Check both stale references and duplicate event subscriptions before investigating a gameplay disagreement.
 
 - Keep top-level modules declarative. Store per-instance behaviour on `this`, not
   mutable module globals unless sharing is intentional.

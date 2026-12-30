@@ -1,4 +1,6 @@
-# Particles V2 / Surface Workshop
+# Compare emitters and impact delivery
+
+Open `particle_v2_lab.judasproj` in the editor. Watch one burst and inspect the active backend before increasing the load. Count delivered impacts separately from visible particles.
 
 An editable consumer project for bounded visual particles, native collision and
 game-owned deposition. Advanced Fluids are neither enabled nor required.
@@ -79,33 +81,3 @@ relative commands in `Tools/COOK_COMMANDS.json`.
 The generator deliberately does not launch a build or modify the engine.
 The ordinary asset metadata, scene files and project closure support normal
 prefabs, editor Play/Stop, saves and standalone export.
-
-## Qualification and human checklist
-
-`Tests/smoke.test` is an automation route through paint/save/clean/load,
-watch/free camera, menu pause, real rotated geometry and explicit stress.
-Run with a new writable user-data directory and world-state reuse disabled:
-
-```sh
-JUDAS_WORLD_STATE=none XDG_DATA_HOME=/tmp/new-particle-workshop-user \
-JUDAS_TEST_SCRIPT="$PWD/projects/particle_v2_lab/Tests/smoke.test" \
-build/judas projects/particle_v2_lab/particle_v2_lab.judasproj
-```
-
-This is functional fixed-clock automation, not performance evidence. The
-dedicated `ParticlesV2Benchmark` measures complete simulation and presentation
-separately. Source generation/syntax checks alone do not establish gameplay or
-export acceptance; record actual runs in the engineering evidence.
-
-- Watch droplets collide and coat individual floor tiles, terrain and cave.
-- Check the rotating receiver catches particles between its endpoint poses.
-- Pause, save, clean, load: coating totals, colours and friction must return;
-  visual droplets begin transiently rather than being part of the saved paint.
-- Close the process, reopen/load and repeat that persistence check.
-- Try rotated gravity: geometry and acceleration change, not merely the camera.
-- Select stress explicitly; inspect actual active backend, population and errors.
-- Exercise Play/Stop and a relocated standalone export before acceptance.
-
-Moving concave meshes and arbitrary CPU terrain callbacks are not promised as
-GPU collision. Unsupported combinations and bounded sweep exhaustion must
-produce diagnostics; they must not be represented as successful no-hit queries.

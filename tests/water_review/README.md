@@ -1,4 +1,6 @@
-# Water Review
+# Compare water at a shore, gate and lake
+
+Open `WaterReview.judasproj`. Use the same view when comparing high and low tide. Check the moving foam as well as a still frame. The river and planetary examples have different controls.
 
 This directory supplies source assets for one **editable** editor project.
 The native fixture cooks the landscape and applies the same Water Brush
@@ -88,22 +90,3 @@ same crossing with and without the impulse. It does not propel the float
 directly. The impulse position assumes the original lake. See
 [planet construction sites](../../docs/PLANETARY_TERRAIN.md#planet-construction-sites)
 for limits.
-
-## Automated checks
-
-```sh
-python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests
-python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --river
-python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --wind
-python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --surf
-python3 -B tools/workspace_storage.py run -- build/native/judas_water_review_tests --planet
-python3 -B tools/workspace_storage.py run -- python3 -B tests/water_review/desktop.py build/native build/water-review-desktop
-```
-
-The native test checks actual terrain support, immersion, volume, support load
-and lift, plus the render surface field and a wet/dry witness. The desktop
-check needs a Linux display, both graphics backends and JudasJS build tools.
-It opens the editor, plays and stops, moves a native export, hides the
-project directory and compares a fresh player with another process loading
-the save. It leaves logs, captures and the test outputs in the chosen folder.
-Review the captures separately. These checks do not certify human usability.

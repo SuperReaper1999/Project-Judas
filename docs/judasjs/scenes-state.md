@@ -1,6 +1,6 @@
-# Scene/session/state and safe lifetimes
+# Move between scenes without losing progress
 
-[Index](../JUDASJS.md) · [Lifecycle](lifecycle.md) · [Entities](entities.md)
+Separate scene-owned references from session data and durable progress. Test a return trip and a fresh process. Resolve the new scene objects after transition instead of holding old handles.
 
 ## scenes
 
@@ -43,7 +43,7 @@ cycles/custom prototypes, Entity/UI wrappers, BigInt or VM pointers. Save state 
 must be an object/array for restore; prefer an object. Do not put handles in state;
 store [durable references](saves.md) and reacquire/validate, or game facts.
 
-Engine M29 captures `this.state`, keyed by entity/slot, validates the authored
+The save service captures `this.state`, keyed by entity/slot, validates the authored
 baseline and restores before `start`. Invalid captured state prevents valid save
 serialization; faulted slots are omitted. `entity.scriptState(slot)` reads a
 detached JSON snapshot or null. This is not live inter-script object sharing.

@@ -1,11 +1,38 @@
-# Physical balance and bounded recovery
+# Give a physical character a recovery policy
+
+Begin with a passive mapped rig and a floor. Inspect actual support before applying effort. Test a clear rise and a blocked one. Keep a failed recovery physical until the motor placement check succeeds.
+
+## Normal authoring and use
+
+In the ordinary editor select an animated entity with its existing ragdoll mapping.
+Under **Physical balance / recovery**, add the configuration, use the stable skeleton
+pickers for two upper/lower/foot chains, and author actual contact patches in each
+physical foot frame. Patch normal is outward, radius and offsets are metres. Clearance
+half extents must contain the authored box foot. Root up/forward are root-local axes.
+The controller does not infer humanoid anatomy or fit imported collision bodies.
+All mapped bodies must be dynamic in full physical mode; non-adjacent self collision
+retains normal authored filtering. The configuration shares scene/prefab identity and
+Undo/Redo with other components. Merely adding/enabling it does not start physics.
+
+Stiffness, damping, torque caps, support acceptance, transfer/dwell/deadline, step
+reach/clearance and query filtering are authored generic parameters, not game states.
+Use the ordinary script `requestBalance` only from a fixed update. Requests explicitly
+relinquish a motor via `motorHandoff`; exiting native control does not silently resume
+it. The lab's separate N command authorizes collision-checked motor return after an
+independent actual-standing check. A refused placement retains physical authority.
+The O compatibility control exercises existing partial physics with motor ownership;
+L and the gold socket demonstrate ordinary layers and final resolved-pose reads.
+
+No public unsafe bone memory, permanent pose ownership, root servo, foot pin or second
+physics world is exposed. See [the current JS reference](judasjs/animation-ragdolls.md)
+and [copyable task script](judasjs/examples/physical-balance.js).
 
 ## Fixed phases and ownership
 
 ```mermaid
 flowchart TD
   JS[Game task and permissions in fixedUpdate] --> OBS[Prior completed physical sample]
-  CLIP[Existing clips and project layers] --> POSE[Existing M47 actual physical pose contribution]
+  CLIP[Existing clips and project layers] --> POSE[Resolved physical pose contribution]
   REST[Mapped immutable physical rest and current entry pose] --> REF[Owned posture and contact reference composition]
   OBS --> PLAN[Bounded balance, foothold or recovery plan]
   PLAN --> REF
@@ -55,31 +82,6 @@ weighted-foot recovery fixtures). At one it uses the authored upright foot
 orientation (tested on curved ground with single-point contacts). It changes
 paired ankle targets, never creates support or modifies friction. Trying one
 policy everywhere demonstrably failed; original failures are retained.
-
-## Normal authoring and use
-
-In the ordinary editor select an animated entity with its existing ragdoll mapping.
-Under **Physical balance / recovery**, add the configuration, use the stable skeleton
-pickers for two upper/lower/foot chains, and author actual contact patches in each
-physical foot frame. Patch normal is outward, radius and offsets are metres. Clearance
-half extents must contain the authored box foot. Root up/forward are root-local axes.
-The controller does not infer humanoid anatomy or fit imported collision bodies.
-All mapped bodies must be dynamic in full physical mode; non-adjacent self collision
-retains normal authored filtering. The configuration shares scene/prefab identity and
-Undo/Redo with other components. Merely adding/enabling it does not start physics.
-
-Stiffness, damping, torque caps, support acceptance, transfer/dwell/deadline, step
-reach/clearance and query filtering are authored generic parameters, not game states.
-Use the ordinary script `requestBalance` only from a fixed update. Requests explicitly
-relinquish a motor via `motorHandoff`; exiting native control does not silently resume
-it. The lab's separate N command authorizes collision-checked motor return after an
-independent actual-standing check. A refused placement retains physical authority.
-The O compatibility control exercises existing partial physics with motor ownership;
-L and the gold socket demonstrate ordinary layers and final resolved-pose reads.
-
-No public unsafe bone memory, permanent pose ownership, root servo, foot pin or second
-physics world is exposed. See [the current JS reference](judasjs/animation-ragdolls.md)
-and [copyable task script](judasjs/examples/physical-balance.js).
 
 ## Bounds and lifetime
 

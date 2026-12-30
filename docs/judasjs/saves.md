@@ -1,15 +1,6 @@
-# `saves` — project-owned save policy
+# Choose what survives a restart
 
-[Save identity diagnostics and recovery walkthrough](../DEVELOPER_WORKFLOWS.md)
-
-Choose **Project Settings → World and persistence → Game saves**. Read the
-selection with `saves.mode`. The game decides when to save.
-
-| Setting | Script value | Load behaviour |
-| --- | --- | --- |
-| Off | `off` | Slot requests throw. Existing files and independent player preferences stay intact. |
-| Progress only | `progress` | Return the game's saved JSON object to the running script. Keep the current scene and simulation. |
-| Full world | `world` | Capture and restore world, script and session state. This is the default for existing projects. |
+Use progress data for an unlock or a high score. Use a world slot when the physical scene must continue. Test by exiting the process, loading the slot and checking the next tick for repeated rewards. Keep a separate test slot when changing engine versions.
 
 ## Progress only
 

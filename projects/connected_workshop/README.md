@@ -1,9 +1,6 @@
-# Connected Workshop — M99
+# Move freight with another player
 
-A small cooperative freight yard with two authored CharacterMotor operators,
-twelve ordinary rigid crates, delivery bays and one host-authoritative world.
-All controls, shoving, scoring and camera policy live in `Assets/scripts/game.js`.
-No session starts until you choose Host/Join; offline practice works immediately.
+Open `connected_workshop.judasproj` in the editor. Use matching host and client builds. Move a crate, check the shared result, then reconnect. A second window on the same machine only exercises loopback.
 
 ## Play locally with two independent processes
 
@@ -48,7 +45,7 @@ to shove. Host/Join/Disconnect/address controls are normal Judas runtime UI.
 Portrait uses the same overhead camera policy; landscape is easier to play.
 The operator accepted physical Android-to-Linux play over USB forwarding on
 2026-10-17; [scope and candidate](../../docs/qualification/baseline.json).
-Wi-Fi/Internet reachability and Windows M99 remain unvalidated.
+Test each target network independently. Windows is unsupported.
 
 ## Launch configuration
 
@@ -75,9 +72,7 @@ See the current networking reference for the exact runtime command-line options.
 - Shared score is project state in a replica; the engine contains no cargo or
   cooperative-game rules. Changing a shove impulse/speed needs no C++ rebuild.
 
-## Human check
+## Check a reconnect
 
 Host and join two processes; move both independently; shove the same crate and
-watch its physical endpoint agree; deliver several crates and compare scores;
-transfer cargo authority; disconnect/reconnect; stop/restart editor Play; repeat
-using a relocated standalone. Test a second machine/phone separately if available.
+transfer cargo authority and reconnect. Stop Play, reopen and repeat.

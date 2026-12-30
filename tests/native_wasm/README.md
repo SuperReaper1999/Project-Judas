@@ -1,4 +1,6 @@
-# First native JudasJS WebAssembly smoke
+# Run a native WebAssembly fixture
+
+Use the script to isolate compiler and module behaviour. Verify the generated output before testing graphics. A module run alone does not exercise a hosted browser.
 
 Run from repository root on a host with Node, the pinned TypeScript parser,
 and LLVM clang++ with the wasm32 code generator and wasm-ld:

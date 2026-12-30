@@ -1,18 +1,6 @@
-# Rendering architecture and graphics policy
+# Follow a draw from scene to presentation
 
-Judas shares one renderer across engine, editor and native SDK applications.
-OpenGL is the default backend. On qualified Linux builds with Vulkan enabled,
-`JUDAS_GRAPHICS=vulkan` selects native Vulkan execution through Judas's GLAD
-dispatch bridge. The shared renderer still submits through the same graphics
-interface. The historical explicit Vulkan mesh and shadow path requires
-`JUDAS_VULKAN_NATIVE_MESH=1` and remains experimental. See
-[Linux Vulkan integration](VULKAN_INTEGRATION.md) for setup and support scope.
-
-Desktop capability selection and GLES/WebGL adaptation use the same rendering
-architecture. [Lighting and shadows](LUCIFER_V2.md),
-[runtime appearance](RUNTIME_RENDERING.md), [materials](MATERIALS.md),
-[cameras](CAMERA_TARGETS.md), [particles](PARTICLES_V2.md) and
-[terrain](TERRAIN_V2.md) describe practical feature use.
+Start with the actual backend, drawable dimensions and active view. Inspect visible instances, submitted groups and passes. Confirm a missing object reached the view before debugging shader bindings. Separate GPU timings from CPU submission and presentation waits.
 
 ## Ownership
 
@@ -203,28 +191,3 @@ Diagnostic readback blocks and is unsuitable for ordinary frame-loop observation
 The [Linux Vulkan bridge](VULKAN_INTEGRATION.md) lowers supported buffer and
 dispatch operations to Vulkan. `ComputeDevice` provides no general
 image-allocation API.
-
-## Diagnostic controls
-
-| Setting | Meaning |
-| --- | --- |
-| `JUDAS_GL_PROFILE=auto|portable|modern` | Select validated capability policy; unsupported forced profiles reject |
-| `JUDAS_RENDER_BATCHING=0` | Comparison control for batching |
-| `JUDAS_SOLID_MESH=0` | Use the general fragment program for all mesh draws |
-| `JUDAS_FILTER_SINGLE_DEPTH=0` | Include every eligible one-instance depth draw in the dense prepass |
-| `JUDAS_PERSISTENT_UPLOADS=0` | Use portable upload ownership for comparison |
-| `JUDAS_SHADOW_REUSE=0` | Draw selected charts without cache reuse |
-| `JUDAS_SHADOW_COALESCE=0` | Retain original per-part shadow draws |
-| `JUDAS_LIGHT_LISTS=auto|texture|cpu|compute` | Select the supported light-list transport policy |
-| `JUDAS_PROFILE_RENDER_DETAIL=1` | With profiling active, aggregate material and GL draw CPU elapsed times |
-| `JUDAS_GPU_DIAGNOSTICS=1` | Bounded native debug callback; see [diagnostics](PROFILER.md) |
-
-GL-call elapsed time can include driver waits and is not GPU execution time.
-Do not add nested scopes or overlapping CPU/GPU intervals to claim frame cost.
-Changing shadows/quality for a test is not a fidelity-preserving optimization.
-The [whole-application policy](WHOLE_ENGINE_PERFORMANCE.md) and
-[qualification matrix](DEVELOPMENT_READINESS.md) specify measured boundaries.
-
-Portable policy tests on NVIDIA do not certify every GLES/WebGL device. Failed
-shader/resource/required capability preparation must surface an actionable error;
-feature support and actual device qualification remain separate.

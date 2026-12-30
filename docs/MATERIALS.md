@@ -1,11 +1,7 @@
-# Materials and environments
+# Assign a material and inspect its response
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Blend a baked local reflection near a doorway | #local-reflections-on-a-pbr-worktop -->
 
-Materials own appearance, not collision or gameplay. Use registered `.judasmat`
-assets, model material slots and explicit runtime instance overrides. The renderer
-consumes immutable shared resources; one entity's runtime patch does not rewrite
-the shared asset or another instance. See [exact script fields](judasjs/materials.md),
-[model import](MODEL_IMPORT.md) and [runtime appearance](RUNTIME_RENDERING.md).
+Apply one material to two objects. Change the asset for a shared edit or use an instance override to vary one object. Check texture interpretation under a neutral light before adjusting roughness, reflections or relief. Physical friction belongs to the collider.
 
 ## Author and assign
 

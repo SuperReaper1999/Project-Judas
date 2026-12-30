@@ -1,8 +1,6 @@
-# Multi-target IK and physical animation
+# Reach several targets with one skeleton
 
-The runtime solves explicit target frames and drives mapped physical joints.
-Project scripts own contact selection, actions, impacts and recovery. See
-[the public API](judasjs/animation-ragdolls.md) and [qualification scope](DEVELOPMENT_READINESS.md).
+Start with one reachable hand target, then pin the feet and move the hand beyond reach. Inspect residual error on every chain. Conflicting targets can leave error even when the solve completed. Keep IK and physical drives on clearly owned stages.
 
 ## Ownership and actual fixed-step phases
 
@@ -42,7 +40,7 @@ flowchart TD
   REF --> IK[Bounded shared target solve]
   IK --> DRIVE[Mapped boundary and physical drives]
   DRIVE --> PHYS[Judas PhysicsWorld contacts and constraints]
-  PHYS --> FINAL[M47 final pose resolution]
+  PHYS --> FINAL[Final pose resolution]
   IK --> FINAL
   FINAL --> READ[Joint reads, sockets and skinning]
   MOTOR[CharacterMotor root locomotion] --> DRIVE
@@ -78,38 +76,6 @@ Exact settings, caps, units, refusal/lifetime rules and executed examples are
 documented in [the animation/ragdoll reference](judasjs/animation-ragdolls.md).
 The lab consumes these public APIs, character-motor motor motion, named-authoring named authoring/import,
 UI UI, save-slot saves and export packaging.
-
-## Incremental adoption in an existing game
-
-1. Keep the existing motor, clips, crossfades, Carry/head-hidden layers and socket
-   attachments. Read `animation.info.joints` after `ready`, and author explicit
-   keys/contact frames using the normal skeleton picker. Names in the lab are
-   fixture data; do not copy them onto another rig.
-2. Add shared IK alone first. `configureIK` declares the body-root/spine/chains
-   and limits; `ikTargets` submits one complete set of desired palm/sole frames
-   during `fixedUpdate`. Use authoritative support/entity transforms. Remove a
-   support's targets if its safe handle is no longer valid. No ragdoll is needed.
-`ikStatus.ready` denotes asset availability; target residuals appear after a real solve, including after cold restore.
-3. Inspect each residual and `rootCorrection`, rather than relocating the whole
-   character to force contacts. A fixed callback reads the previous completed
-   result; newly submitted targets resolve at the upcoming reference boundary.
-   Presentation joint/socket reads use the displayed sample only for visuals.
-4. Add an ordinary explicit body/constraint mapping and one selected physical
-   region. Keep the visual hidden head/helper branches intact; an unmapped visual
-   joint needs no rigid body. `configurePhysical` plus `setMode('partial')` keeps
-   the motor's root authority while actual dynamic joints respond to impulses.
-5. Use `ragdoll.body(key)` and ordinary impulses for impacts. Set `effortWeight`
-   to zero as the passive-effort control: physical motion still supplies the
-   pose. `poseWeight` is a separate visual blend, not a way to disable physics.
-6. Explicitly hand off the motor for full `active`/`passive` modes. Passive release
-   preserves current physical motion. Return with a game-chosen, collision-valid
-   placement and fade; handle refusal without overwriting physical state. No
-   automatic recovery/get-up behaviour is provided.
-
-The copyable [multi-target example](judasjs/examples/multi-target-ik.js) and
-[physical-region example](judasjs/examples/physical-animation.js) run on the
-approved lab fixture through the real VM. Adapt their mappings and target policy,
-not their joint names, to a consumer game.
 
 ## Deliberate limits
 

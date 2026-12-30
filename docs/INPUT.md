@@ -1,37 +1,6 @@
-# Input actions, axes and rebinding
+# Bind a movement action
 
-Logical actions, axes and vector bindings decouple game policy from supported
-physical inputs. Device availability, routing and actual hardware acceptance
-are explicit; a synthetic test is not a controller or keyboard/IME trial.
-
-## Boundary and semantics
-
-Window adapts SDL events. The default global route selects one SDL game
-controller; optional [local-player routing](LOCAL_MULTIPLAYER.md) can assign
-additional devices and distinct player input maps. InputSystem owns portable raw
-control values, project mappings and logical state. Gameplay queries
-named actions/axes, not SDL codes. Existing Window Action/Consume wrappers remain
-compatibility adapters for current consumers and historical harnesses; their real
-path resolves named inputs. Historical scripted injection remains labelled tooling.
-
-`Action(name)` is non-consuming: held, pressed, released. Multiple bindings OR
-into one action. Edges accumulate through event processing, so even down/up within
-one poll is visible. BeginFrame clears frame edges and mouse delta/wheel; held
-inputs persist. `BeginFixedStep` snapshots pending edges once for all consumers.
-Zero-step frames retain pending edges; subsequent catch-up steps do not repeat
-those edges. FixedAction queries do not consume. Existing player jump latch remains
-in use. Pause/editor ownership discards pending gameplay requests; gameplay state,
-not InputSystem, decides whether an action is allowed.
-
-Axes sum scaled sources. Persistent axes are bounded [-1,1]; mouse-delta/wheel axes
-retain relative quantities and reset each poll. Opposed keys cancel. Stick axes use
-independent axial deadzones: zero inside d, signed (abs(value)-d)/(1-d) outside.
-This is an axial linear model, not a radial/response-curve system. SDL signed sticks
-normalize negative values by 32768 and positive by 32767; triggers normalize [0,1].
-Source scales and deadzones are binding data. Player/ship translation preserves
-analog magnitude, restricting diagonals to magnitude 1. Stick look is a rate
-(240 equivalent mouse pixels/second before existing mouse sensitivity); mouse look
-is an unscaled relative delta. Secondary cameras do not tick input separately.
+Create a logical action or axis and assign a keyboard and controller binding. Focus the Game view before testing. Check release on focus loss and reconnect. Use player-specific routing for a shared screen.
 
 ## Project data and rebinding
 
@@ -86,14 +55,31 @@ capability-gated gamepad and Android handset vibration. These are not blanket
 hardware qualification. There is no native Steam Input integration or general
 gameplay input recording/replay or macro system; the test harness is separate.
 
-## Human input checklist
+## Boundary and semantics
 
-1. Existing keyboard movement, jump, interaction and ship controls still work.
-2. Mouse look and Escape/cursor handling still work.
-3. Replace jump's Space binding, Save project, restart Play: new key works and Space does not.
-4. If hardware is available: controller movement/look/action work and stick center is quiet.
+Window adapts SDL events. The default global route selects one SDL game
+controller; optional [local-player routing](LOCAL_MULTIPLAYER.md) can assign
+additional devices and distinct player input maps. InputSystem owns portable raw
+control values, project mappings and logical state. Gameplay queries
+named actions/axes, not SDL codes. Existing Window Action/Consume wrappers remain
+compatibility adapters for current consumers and historical harnesses; their real
+path resolves named inputs. Historical scripted injection remains labelled tooling.
 
-Automated tests exercise actual SDL event/controller adapters, including a tiny
-SDL virtual controller. Synthetic input and vibration checks do not qualify
-physical devices. See the [test harness](TEST_HARNESS.md) and
-[qualification matrix](DEVELOPMENT_READINESS.md).
+`Action(name)` is non-consuming: held, pressed, released. Multiple bindings OR
+into one action. Edges accumulate through event processing, so even down/up within
+one poll is visible. BeginFrame clears frame edges and mouse delta/wheel; held
+inputs persist. `BeginFixedStep` snapshots pending edges once for all consumers.
+Zero-step frames retain pending edges; subsequent catch-up steps do not repeat
+those edges. FixedAction queries do not consume. Existing player jump latch remains
+in use. Pause/editor ownership discards pending gameplay requests; gameplay state,
+not InputSystem, decides whether an action is allowed.
+
+Axes sum scaled sources. Persistent axes are bounded [-1,1]; mouse-delta/wheel axes
+retain relative quantities and reset each poll. Opposed keys cancel. Stick axes use
+independent axial deadzones: zero inside d, signed (abs(value)-d)/(1-d) outside.
+This is an axial linear model, not a radial/response-curve system. SDL signed sticks
+normalize negative values by 32768 and positive by 32767; triggers normalize [0,1].
+Source scales and deadzones are binding data. Player/ship translation preserves
+analog magnitude, restricting diagonals to magnitude 1. Stick look is a rate
+(240 equivalent mouse pixels/second before existing mouse sensitivity); mouse look
+is an unscaled relative delta. Secondary cameras do not tick input separately.

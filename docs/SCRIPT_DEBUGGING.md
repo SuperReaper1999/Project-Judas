@@ -1,11 +1,8 @@
-# JudasJS debugging and deliberate reload
+# Find a failing callback and reload deliberately
 
-[API index](JUDASJS.md) · [Lifecycle](judasjs/lifecycle.md) · [State/lifetime](judasjs/scenes-state.md) · [Lab](../projects/developer_lab/README.md)
+Reproduce in Play with a single selected script instance. Record the first diagnostic, the asset and the lifecycle method. Stop before changing module imports or setup. For a stateful failure, compare a new game with a restored slot before assuming the same startup method ran.
 
-The [Linux source editor](judasjs/compiled-projects.md#play-in-the-editor)
-supports breakpoints, stepping, inspection and deliberate live reload on compiled
-JudasJS.
-Fixed game exports omit source debugger probes and the module loader.
+Use the [starter script](judasjs/examples/first-project.js) for a known-good camera and fixed update.
 
 ## Start debugging
 
@@ -179,5 +176,4 @@ This first implementation is integrated with Judas Editor, not DAP, CDP or an ID
 remote-debug protocol. IDE completion still comes from [judas.d.ts](judas.d.ts).
 There are no conditional breakpoints, expression watches,
 automatic hot reload, live-object migration or native C++ stepping. Use ordinary
-runtime diagnostics and native tools for native failures. Linux automated checks
-and human acceptance are recorded separately; Windows/Android script-debugging are unvalidated.
+runtime diagnostics and native tools for native failures.

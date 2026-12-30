@@ -1,4 +1,6 @@
-# Script diagnostics
+# Find the failing script instance
+
+Record the scene, entity, slot and callback at the first error. Reproduce with one script enabled and check the data rules below before debugging later failures.
 
 [Full-world save warnings](../SCRIPT_DEBUGGING.md#check-a-full-world-save-before-playing)
 are authoring advice. They never fault a slot or appear in `scripts.faults()`.

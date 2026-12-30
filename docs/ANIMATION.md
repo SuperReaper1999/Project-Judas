@@ -1,10 +1,6 @@
-# Animation, poses and skinning
+# Mix clips on a character
 
-Use the editor to import and preview a rig, project scripts to control playback,
-and the shared runtime to resolve its pose. [Model import](MODEL_IMPORT.md) owns
-source conversion; [the animation workflow](ANIMATION_WORKFLOW.md) owns clip
-selection, root motion and event editing. [Retargeting](ANIMATION_RETARGETING.md)
-is an import-time bake, not a second runtime or an automatic rig-conversion service.
+Start with one clip on its original rig. Check playback direction, looping and root motion before blending a second layer. Pick one owner for world movement so animation and the motor cannot advance the same actor twice.
 
 ## Assets and ownership
 

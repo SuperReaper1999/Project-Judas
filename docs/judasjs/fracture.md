@@ -1,9 +1,6 @@
-# Fracture
+# React to a fracture
 
-fracture adds an optional material partition to an ordinary `.judasdeform` asset.
-Judas owns physical demand, irreversible connectivity and material ownership.
-Project JS chooses loads, sounds, scoring and explicit cleanup; it does not need a
-health counter or a scripted collapse sequence.
+Attach a breakable asset and verify its intact state. Apply a controlled load and handle the fracture event once. Separating rendered objects does not create a physical fracture asset.
 
 ## Access and lifetime
 

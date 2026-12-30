@@ -1,4 +1,6 @@
-# Sprite sheets and frame animation
+# Advance a sprite clip
+
+Configure frames and timing on the sprite, then play the clip. Validate a loop boundary and a slow frame. Use animation events for visual cues and keep authoritative game time independent.
 
 Native frame animation shares the ordinary scene,
 renderer, resources and fixed-step lifecycle. It does not use a hidden skeleton.

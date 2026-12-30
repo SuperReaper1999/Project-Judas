@@ -1,11 +1,8 @@
-# Networking, sessions and replication
+# Host and join a game
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Check local host status and checkpoint on clean shutdown | #local-dedicated-status-on-linux -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Replicate runtime actors and restore a dedicated checkpoint -->
 
-Networking is optional and server-authoritative. Project JudasJS
-supplies game rules; a session supplies bounded transport, peer identities, input
-delivery and selected entity replication. It shares the existing authoritative
-world rather than creating a second network physics engine.
+Start with matching native builds on loopback. Send one player action and confirm the host applies it once. Disconnect and rejoin before moving to an authorised private network. Local success does not establish remote reachability or public-server security. Browser transport has a [separate local contract](BROWSER_SUPPORT.md#loopback-transport-experiment).
 
 ## Initial support boundary
 
@@ -381,18 +378,3 @@ Run the disposable acceptance fixture from the repository root.
 python3 tools/workspace_storage.py run -- cmake --build build --target judas_server judas_dedicated_region_tests -j4
 python3 tools/workspace_storage.py run -- python3 -Bu tests/test_dedicated_regions.py --server build/judas_server --helper build/judas_dedicated_region_tests
 ```
-
-## Human review checklist
-
-1. Host the lab; join from a second desktop process or the phone on the same LAN.
-2. Move independently and interact with the same physical objects; compare both views.
-3. Confirm client controls cannot directly seize a host-owned object or alter scores.
-4. Disconnect, observe the retained/retired player state, then reconnect.
-5. Try a wrong port and incompatible content; verify useful failure messages.
-6. Try delay/loss and observe interpolation and the documented TCP delay limit.
-7. Close the session, save/reload or change scene, then host/join again.
-8. Repeat with the relocated standalone package. save-evolution save-evolution testing remains
-   part of the combined operator review.
-
-Measured results and exact tested combinations belong to the evidence report;
-the mechanisms and limits above do not imply universal cross-platform acceptance.

@@ -1,4 +1,6 @@
-# Android arm64 native JudasJS smoke
+# Check the Android player contract
+
+Choose a disposable package identity and test inputs. Keep package inspection separate from on-device launch. A build alone cannot establish lifecycle or permission handling.
 
 This opt-in test uses the real JudasJS C++ emitter, value runtime and pinned ICU
 to link a small standalone Android executable. There is no QuickJS reference,

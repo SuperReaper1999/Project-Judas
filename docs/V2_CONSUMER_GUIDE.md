@@ -1,11 +1,8 @@
-# Local Alpha V2 SDK: consumer guide
+# Work from an installed SDK
 
-Use the SDK's build identity to identify its engine version and channel.
-The [publication receipt](RELEASE_STATUS.json) is a dated record and can name an
-earlier version. For newer published packages, check
-[GitHub Releases](https://github.com/SuperReaper1999/Project-Judas/releases).
-A local candidate does not establish publication or human acceptance. Alpha is
-a build designation; Experimental is the development branch.
+Check the version in the extracted SDK. Verify its manifest, build the [script starter](FIRST_PROJECT.md) and move the exported game before importing your own content. These checks isolate missing dependencies from project-specific errors.
+
+Linux is the supported authoring host. Use the SDK's own headers and examples. Development-only services described in the checkout can be absent in the published 2.6 kit.
 
 ## Start with the installed SDK
 
@@ -72,7 +69,7 @@ the project and its real gameplay before removing its previous SDK.
 ## Terrain, navigation and NPC authoring
 
 [SDK authoring](SDK_AUTHORING.md) is the property-level terrain → navmesh → NPC
-movement reference, with exact scene keys and the packaged Navigation Workshop.
+movement reference, with scene keys and a [packaged agent script](judasjs/examples/navigation.js).
 Use its matching profile IDs, collision source masks and bake workflow. A visible
 terrain mesh alone is not a baked navigation surface. Rebuild navigation after
 changing relevant collision or terrain geometry.
@@ -89,8 +86,7 @@ particle coverage and fluid solid queries remain independent of visual LOD.
 [Game AI](GAME_AI.md) cover movement and decisions. Utility AI chooses project
 actions; it does not automatically create movement, combat, jobs or inventory.
 Keep those rules in project JavaScript and handle missing/partial/invalid routes.
-Do not probe random scene property names when the SDK authoring reference already
-defines their schema.
+Check the profile and allowed areas when a route fails on a surface that appears walkable.
 
 ## Rendering and particles
 
@@ -120,10 +116,7 @@ lifecycle, not an extra particle VM or one rigid body per particle.
   coating, changed real friction and cold-save restoration. It is not a decal
   pretending to be durable material, nor a snow or fluid solver.
 
-The packaged `projects/particle_v2_lab/README.md` supplies the workshop controls,
-qualification boundaries and human checklist. Its 100k stress scene is selected
-explicitly; that fixed-geometry performance result does not certify 100k reliable
-moving-world particles or a complete game frame on every platform.
+The [particle lab](../projects/particle_v2_lab/README.md) separates emitter controls and stress workloads. A fixed-geometry run does not predict a moving game’s cost.
 
 ## Save, export and support boundaries
 
@@ -143,16 +136,7 @@ Run the exported game after relocation, outside the engine checkout. Preserve
 its complete package and provenance files. A local host-built SDK is not by
 itself a clean-machine or older-distribution certification.
 
-**V2 fluid execution is available by project opt-in in every V2 build channel.** Published V1 packages remain unchanged. Existing Experimental/Local
-builds retain advanced-fluid opt-in for repair and regression work; that
-availability is not qualification for a consumer game. Keep Advanced Fluid
-Dynamics disabled in this RPG upgrade. Basic Water and swimming remain
-independent, and Particles V2 is not the fluid solver. Browser support still
-needs its explicit opt-in and separate toolchain. Desktop Linux results do not
-establish Windows, Android-device, browser or controller acceptance for every V2
-change. See the
-[support matrix](ALPHA_SUPPORT_MATRIX.md) and the individual V2 qualification
-records for the actual tested scope.
+Advanced fluid simulation requires project opt-in. Basic water and swimming remain independent. Browser export requires separate tools. Check the [support matrix](ALPHA_SUPPORT_MATRIX.md) for the target platform.
 
 ## SDK versus source-checkout documentation
 

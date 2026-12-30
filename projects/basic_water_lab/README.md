@@ -1,8 +1,6 @@
-# Stillwater — Basic Water Lab
+# Swim in a Basic volume
 
-Ordinary Judas project demonstrating inexpensive water and script-owned swimming.
-Advanced Fluid Dynamics is explicitly disabled. No particle or conserved-flow
-components are authored here.
+Open `basic_water_lab.judasproj` in the editor. Cross the shoreline and return to dry ground. Compare the player response with the authored bounds. The script owns swimming and the scene uses no physical fluid grid.
 
 Open `basic_water_lab.judasproj` in the editor. Use WASD and mouse to explore;
 Space jumps / swims up, Q dives, Escape pauses / resumes and R reloads the scene.

@@ -1,4 +1,6 @@
-# Earlier reach on a second civilian rig
+# Compare recovery on another rig
+
+Keep the rig mapping and the support surface fixed while changing the initial pose. Confirm which body touches first and whether the character can actually walk after handover.
 
 This optional Recovery Lab project exercises one settled backward fall. Run from
 the repository root with NumPy, the native player, model importer and a fresh

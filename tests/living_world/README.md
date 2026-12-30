@@ -1,24 +1,8 @@
-# Community Workshop
+# Give residents memory, work and trade
 
-This optional project script adds one bounded relationship ledger per NPC.
-It works with [Utility AI](../../docs/judasjs/ai.md) and has no engine registration.
-From a source checkout generate a new project in a fresh directory.
+Start with one verified interaction and an uninformed control. Use stable project IDs and save each resident’s state. Add reports or commitments only after a cold load preserves the original event without repeating its reward. These helpers are optional game code.
 
-```sh
-python3 -B tests/living_world/prepare.py build/community
-```
-
-Open **Community.judasproj** in the desktop editor. Press Play. The west canteen
-gave Mara a meal. Only Mara approaches to help. Eli received nothing and waits.
-Inspect both agents under **Live decisions**. Open community.ai.js in the AI editor
-to tune the competition between assist and wait. The helper and game scripts
-are ordinary editable project assets. The generator reuses Little Haven's scene,
-art, cast-checked walk and input bindings, with a distinct save identity.
-
-**Try it.** Press H for a second, one-time delivery, K to save and L to load.
-F repeats the original event. Trust continues to fade. D removes the target.
-Load again and press C to replace the memory with two new encounters.
-Both changes leave Mara waiting. Use a fresh save profile for experiments.
+For a 3D route, begin with [Mill Survey](#mill-survey-p13), then compare [a blocked lane](#eastern-field-gate-p14) and [a delivery](#mill-exchange-p15). Scheduled movement assumes the supplied routes and gates. Arbitrary geometry needs its own admission checks.
 
 ## Use in another project
 
@@ -66,17 +50,6 @@ removes the row. Game code owns time advancement, pause and offline policy.
 The example uses 3600 ticks (60 seconds at 60 Hz). The helper validates schema,
 identity, settings, chronology, bounds and uniqueness on restore. Change schema
 or settings with an explicit game migration. Treat records as read-only.
-
-## Qualification
-
-```sh
-node tests/living_world/check.mjs
-SDL_VIDEODRIVER=x11 python3 tools/workspace_storage.py run -- python3 -Bu tests/living_world/qualify.py build/native build/community-check
-```
-
-Use a fresh output directory. The second command needs desktop graphics and a
-matching tools build. It runs Editor Play and a relocated Linux game with
-isolated profiles, including two fresh launches from the same unchanged save.
 
 ## Witnesses and addressed reports
 

@@ -1,4 +1,6 @@
-# Utility AI
+# Give an actor a decision and a target
+
+Create one agent for each independently scored actor. Supply observations in the update that makes the decision. Inspect the chosen action and target, then check what happens when you remove that target. Scoring cannot move an actor or reserve a target on its own.
 
 `import {UtilityAgent} from 'judas';`
 

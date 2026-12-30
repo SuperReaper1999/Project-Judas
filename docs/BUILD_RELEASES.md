@@ -1,4 +1,6 @@
-# Build identity and reproducible SDKs
+# Build tools with a matching identity
+
+Select the intended source revision before configuring. Keep the build-info file, native tools and packaged libraries together. Compare the player and editor identities before diagnosing a project mismatch. See [release procedure](RELEASING.md) for publication.
 
 `engine-version.json` owns SemVer, maturity and the display name. CMake's
 `JudasBuildIdentity.cmake` records the actual channel, revision/tree, source
@@ -44,35 +46,3 @@ Linux binaries inherit their build host ABI. The [Ubuntu 24.04 baseline builder]
 uses a complete older userland; it does not rewrite symbol requirements in newer
 binaries. [Windows](WINDOWS.md), [Android](ANDROID.md) and
 [browser](BROWSER_SUPPORT.md) have separate prerequisites and scopes.
-
-## CI and promotion
-
-[Routine CI](CI.md) builds one Alpha-labelled V2 configuration, selected registered
-checks and the public SDK. Advanced Fluids remains project-opt-in in every V2
-channel; retired channel skip plans are not the current validation policy.
-The [focused workflow](../.github/workflows/prealpha.yml) applies its path
-exclusions to pushes. A push containing only excluded files can skip focused
-gates. Pull requests targeting Experimental or main and manual dispatch use
-their own triggers without that path filter. The
-[Vulkan and SDK workflow](../.github/workflows/linux-vulkan.yml) has no
-documentation-only path exclusion on Experimental pushes or pull requests
-targeting Experimental, so documentation changes can trigger full Linux
-qualification as well as the dedicated documentation checks.
-
-Main promotion requires operator acceptance of the exact candidate. The machine
-proof in `scripts/check_ci_promotion.py` currently accepts a completed successful
-**Linux release-candidate workflow with its successful `linux` job**, from
-this repository at that exact SHA on Experimental or an owner dispatch on
-`release/2.4`. Routine focused gates
-alone are not that promotion proof. Incomplete/skipped/foreign-source or tooling-
-only success rejects. This check still does not establish human acceptance.
-
-A source archive records exact committed blobs and excludes generated caches.
-Unexpected authored inputs/dirty source must be addressed explicitly; testing does
-not turn output files into release source. [Release preparation](RELEASING.md)
-never publishes or promotes automatically. Successful routine diagnostics retain
-three days; failures/candidate artifacts fourteen days in the current workflows.
-See [storage policy](WORKSPACE_STORAGE.md) for local budgets and output ownership.
-
-Editor update checks compare trusted published version manifests, not Git ancestry,
-and never install or overwrite projects. See [versioning](VERSIONING.md#updates).

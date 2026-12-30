@@ -1,9 +1,8 @@
-# Judas Engine feature index
+# Choose an engine capability
 
-Choose a task below or browse the core systems by topic. **Included** means
-available in the indicated build within the guide's limits. **Opt-in** needs
-configuration or authoring. **Example** means project code you can adapt.
-Human acceptance covers specific workflows. Guides can include newer changes.
+**Included** identifies the normal path. **Opt-in** means an author must
+enable or configure it. **Example** points to editable game code. Check the
+linked guide for its platform, asset and runtime constraints.
 
 <!-- judas-release-status:start -->
 Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
@@ -49,38 +48,17 @@ Check the release page for subsequently published packages.
 
 ## What to expect in a project
 
-- **Editing and scripts.** Install the Linux SDK matching your project. Check the
-  [authoring prerequisites](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
-  before Play. Running field changes are temporary unless copied back.
-  Native editor plugins run with your privileges. Exported games do not load them.
-- **World building.** New roads can follow a landscape in 2.5. A snapped point
-  alone cannot clear an entire banked bend. In 2.6 use the
-  [clearance tool](ROAD_SPLINES.md#lift-a-road-over-a-hill) and grade explicitly.
-  Basic and Advanced water share a footprint. Advanced requires a simulation budget.
-- **Persistence.** [Progress only](PERSISTENCE.md) retains selected game data
-  across scene edits. A full-world save has stricter compatibility checks.
-  A [game patch](GAME_PATCHING.md) stages game files separately from saves.
-  It cannot migrate saves, authenticate a publisher or update the Judas SDK.
-- **Simulation.** The [Recovery Lab](../tests/recovery_lab/README.md) exercises
-  opt-in muscle drives and supported handover. A safe refusal can leave a body
-  physical. Version 2.6 also corrects Celestial force updates across substeps.
-  Test existing orbits before relying on old trajectories.
+Start with an [editable scene](FIRST_PROJECT.md), add [gameplay](JUDASJS.md)
+and check a [relocated export](EXPORTS.md). For exact callable methods see
+the [API inventory](judasjs/API_INVENTORY.md). A native C++ service may have
+no script binding. Project examples in the source tree can depend on assets
+outside the installed kit. See the [SDK inventory](../packaging/sdk-inventory.json).
 
 ## Evidence and limits
 
-The [2.5 review](ALPHA_V2_5_0_NOTES.md#desktop-review) and the [Field Day
-review](EDITOR_RENATUS.md#acceptance-boundary) at `12496cbc` cover different
-builds. Acceptance covers the desktop tasks tried. Village Shifts was checked
-with scripted input, including two cold loads. Treat new combinations as
-separate human checks.
-
-This index describes engine and SDK capabilities, not every JudasJS method or
-every combination of features. The [support matrix](ALPHA_SUPPORT_MATRIX.md)
-sets platform policy; [development readiness](DEVELOPMENT_READINESS.md) records
-what was actually tested. See the [developer index](README.md) for workflows.
-
-The [SDK inventory](../packaging/sdk-inventory.json) describes package contents.
-Source examples and test fixtures may require a checkout.
+Use the [support matrix](ALPHA_SUPPORT_MATRIX.md) for deployment targets
+and [current findings](CURRENT_FINDINGS.md) for known issues. The catalogue
+below groups the technical references by the task they support.
 
 ## Platforms, tooling and delivery
 
@@ -127,8 +105,7 @@ Source examples and test fixtures may require a checkout.
   checks public members separately from gameplay behaviour.
   [JudasJS](JUDASJS.md) · [API inventory](judasjs/API_INVENTORY.md) · [Debugging](SCRIPT_DEBUGGING.md)
 - **Included:** runtime test harness with scripted inputs, physics event inspection, CPU/GPU
-  profiling and discarded-simulation accounting. Synthetic tests are not
-  physical-device or human acceptance.
+  profiling and discarded-simulation accounting.
   [Harness](TEST_HARNESS.md) · [Physics event debugger](PHYSICS_EVENT_DEBUGGER.md) · [Profiler](PROFILER.md)
 
 ## Rendering, effects and presentation
@@ -143,8 +120,7 @@ Source examples and test fixtures may require a checkout.
 - **Included:** CPU/GPU particle paths, CPU fallback and budgeted collision or
   impact delivery. Graffiti Workshop paints on actual droplet contacts and
   uses project code for persistence; this is not a built-in decal painter.
-  Hair and fur supports fitted patches and bounded guide contacts. Human visual
-  review was completed during 2.5 testing. See the [performance limits](ALPHA_SUPPORT_MATRIX.md).
+  Hair and fur supports fitted patches and bounded guide contacts. Check the [performance limits](ALPHA_SUPPORT_MATRIX.md).
   [Particles](PARTICLES_V2.md) · [Graffiti](../projects/graffiti_workshop/README.md) · [Hair and fur](HAIR_AND_FUR.md)
 - **Included:** runtime UI with player focus, input, virtual lists, drag/drop,
   item transfers and live model previews; Unicode localisation and RTL.
@@ -170,12 +146,10 @@ Source examples and test fixtures may require a checkout.
   wheels and drive links, yield or fracture under load, and support independent
   finite-mass panels and breakable mounts. Detached material retains its physics.
   [Vehicles](VEHICLES_V2.md) · [Powertrains](POWERTRAINS.md) · [Deformable authoring](DEFORMABLES_V2_AUTHORING.md)
-- **Not included:** a continuously deforming single chassis whose changing
-  shape alters the impact that causes the crush. The shipped connected hull
-  is a graph of physical section bodies. Post-impact collider shortening, by
-  itself, does not establish same-impact coupling. The opt-in native constraint
-  batch is experimental, not a public JudasJS API, arbitrary-time CCD, or
-  whole-world rollback.
+- **Representation limits.** A connected hull uses physical section bodies.
+  The [optional hull path](CHALLENGER_CRUMPLING_CHECKPOINT.md) requires a
+  matching build and specific inputs. Neither path is a general continuous
+  deformation model. Native constraint batches require C++ integration.
   [Connected hulls](DEFORMABLES_V2_AUTHORING.md#connected-vehicle-hulls) · [Native constraint batch](PHYSICAL_CONSTRAINT_BATCH.md)
 
 ## Worlds, simulation and state

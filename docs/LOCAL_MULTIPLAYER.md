@@ -1,4 +1,6 @@
-# Local players, devices and views
+# Route two players on one machine
+
+Start with two independent actor identities. Assign a device and a view to each. Hold different actions simultaneously, then disconnect one device and check that the other player retains control. For remote peers see [networking](NETWORKING.md).
 
 ## Ownership and integration
 

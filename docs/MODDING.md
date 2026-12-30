@@ -1,9 +1,6 @@
-# Local mods and curated game kits
+# Enable a local contribution
 
-Modding is optional and off by default. Ordinary projects do not discover or
-execute mods. Game authors opt in through their project-owned `mod-contract`
-(quoted JSON in text projects, `modContract` in JSON projects).
-See the [JudasJS catalog](judasjs/mods.md) and [authoring reference](SDK_AUTHORING.md).
+Decide which game content can be extended. Publish a small contribution and resolve it by stable identity. Test enabled, disabled and missing content before distributing saves. Installing code requires trust in its author.
 
 ## Game-owned contract
 
@@ -60,7 +57,7 @@ are read-only; copy an explicitly published source before editing it.
 Kits use `Judas-ModKit-1`. Previous milestone-labelled kits are intentionally
 retired. The kit copies only declared base resources and matching offline docs;
 it never copies the private game wholesale. Terrain V2 authoring uses the normal
-native terrain pipeline; retired M75 terrain fork/cook commands no longer exist.
+native terrain pipeline; retired terrain fork/cook commands no longer exist.
 A game can allow ordinary native `.judasterrain` additions by including
 `"terrain"` in its contract's `additions`. In a kit-bound mod project, track
 the native file in Assets and use its assigned ID in a landscape's

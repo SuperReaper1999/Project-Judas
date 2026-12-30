@@ -1,6 +1,6 @@
-# Optional local mods
+# Resolve an optional contribution
 
-[Index](../JUDASJS.md) · [Modules/lifecycle](lifecycle.md) · [Scene/session](scenes-state.md)
+Query the loaded catalogue before using a reference. Boot once without the mod and keep a valid route through the game if its map or prefab is missing.
 
 These bindings expose detached metadata,
 not installation, permission or sandbox controls. See the [modding guide](../MODDING.md).

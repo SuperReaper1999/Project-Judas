@@ -1,21 +1,19 @@
-# Versioned SDK authoring reference
+# Build a navigable terrain with the Linux SDK
 
-Use this copy with its SDK BUILD_INFO.json. This reference describes the current
-Terrain V2, JudasScene 3 text/named documents and native navigation baker.
-Do not use old V1 terrain create/brush/cook commands or liquid-bake tools.
+Use tools from one package. Create the terrain source and register its products, bake navigation against that exact geometry and attach an agent to the matching surface. Ask for a route between two reachable points and check that the actor actually moves. After a geometry change, verify navigation readiness again before relying on the old route.
 
 [Baked world maps](WORLD_MAPS.md) covers the map baking command, asset import and
 JudasJS presentation API.
 
 ## Terrain → navmesh → NPC
 
-Create a landscape in **World → Terrain tools → New landscape**, then sculpt,
+Choose **Window → World → Terrain tools → New landscape**, then sculpt,
 paint or excavate it. Save and update playable terrain publishes the native
 asset, preview and source receipt together. Keep the owner root, unit-scale and
 static. See [Terrain V2](TERRAIN_V2.md) and the editable
 [Highlands Workshop](../projects/terrain_v2_workshop/README.md).
 
-From an existing project's root:
+Set `SDK` to the absolute path of the extracted Linux kit. In a fresh project directory, use unused filenames under `Authoring` and `Assets/Terrain`. Run from that project’s root.
 
 ```sh
 mkdir -p Authoring Assets/Terrain
@@ -96,7 +94,7 @@ corner distance are metres, and repathSeconds is seconds. The example disables
 avoidance for its single courier. Editor defaults enable avoidance and use
 3 m/s speed and 0.3 m arrival distance. The other agent values match the block.
 
-In fixedUpdate, wait for a usable route, set the destination, then feed
+In `fixedUpdate`, [sample the surface](judasjs/examples/navigation.js) before setting a destination. Wait until a route is available, then feed
 `entity.navigation.steering` into `entity.character.velocity`. Preserve the
 velocity along the motor's up vector so the controller can resolve gravity and
 contacts. Handle missing, partial and invalid paths separately from arrival.

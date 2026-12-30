@@ -1,4 +1,6 @@
-# World Workshop
+# Revisit a geographic edit
+
+Generate one site at a time. Save an edit near a seam, travel to a second site and return. Compare the original owner and terrain revision before changing the next feature.
 
 ## Harbour
 

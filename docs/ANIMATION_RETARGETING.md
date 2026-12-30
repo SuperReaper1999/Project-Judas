@@ -1,54 +1,45 @@
-# Import-time animation retargeting
+# Retarget a clip to another skeleton
 
-Import → map → retarget → preview → bake → use. Retargeting transfers an existing
-performance through the shared importer; project scripts decide when clips play.
-It is an authoring operation, not a runtime retargeting service.
+Load both rigs in their reference poses. Match anatomical roles and verify left and right with an asymmetric clip. Inspect feet, hands and root travel before saving the result. A plausible preview at frame zero does not establish a valid map.
 
-## Design and ownership
+## Editor workflow
 
-One version-1 `JudasRetarget` JSON authoring profile, saved as
-`Imports/*.judasretarget`, is referenced by `motions[].retargetProfile` in the
-existing `JudasImport` recipe. It is not a new runtime asset or animation player.
-The target recipe appends the baked clips to its immutable `.judasmodel` beside
-native clips. Geometry, materials, skin weights, inverse binds and rest skeleton
-are untouched. Runtime needs only that ordinary cooked model.
+Open the lab project and choose **Window → Animation → Animation retargeting**.
+You can also open the Asset Browser's **View** menu, select **Import and asset
+tools**, then choose **Animation retargeting: map / preview / bake**.
+Enter `Sources/source.gltf`, `Imports/broad.judasimport` and
+`Imports/broad.judasretarget`. Load source + target on the worker, load the profile,
+validate, select Wave and Refresh comparison. Source is on the left, target on the
+right, with the same time. Play, scrub, show declared reference and inspect skeleton
+axes. Preview separation/orbit never enters output motion.
 
-Profiles record source identity, target asset identity, key-sorted skeleton
-signatures, exact escaped hierarchy-key pairs, local reference corrections,
-source-to-target model alignment, positive translation scale and explicitly
-translated target joints. Source arrays/ordinals are not authored references.
-Unmapped source ancestors still affect observed model-space motion. Unmapped
-target joints keep their reference locals and carry descendants normally.
+Mappings use the existing full-key skeleton picker. Reference corrections can use
+quaternions or Euler-degree controls. Translation selection and scale are explicit.
+Undo/Redo/Cancel affect the bounded local draft. **Save profile**, **Save recipe
+operation** and **Bake / reimport target model** are distinct transactions.
+Save/reopen a profile before using Bake. Scene Undo does not undo filesystem writes.
+A changed draft is visibly stale until comparison is refreshed. Closing the panel
+or changing project cancels its pending work; last-good cooked assets remain active.
+Entering Play suspends the preview and defers completed publication until Edit;
+it does not cancel the authoring jobs. Workers never run game scripts, physics or
+raw OpenGL.
 
-Let `S(t)` and `Sr` be source joint model-space rotations, `Tr` its target
-reference rotation and `C` the profile's source-to-target model alignment:
+## Shared command-line workflow
 
+Run from the repository root with the built tool:
+
+```sh
+build/judas_model_import_cli --retarget-validate /path/to/Project/Sources/source.gltf /path/to/Project/Imports/broad.judasimport /path/to/Project/Imports/broad.judasretarget
+build/judas_model_import_cli --recipe /path/to/Project/Imports/broad.judasimport
 ```
-D = S(t) inverse(Sr)
-T(t) = C D inverse(C) Tr
-targetLocal = inverse(currentTargetParentRotation * targetFixedRotation) T(t)
-```
 
-`targetFixedRotation` is the retained fixed-affine node rotation, or identity
-when the node has none. Full ancestor paths are evaluated. Static reference corrections postmultiply
-rest **local** rotations; they never rewrite bind/rest/weights. The declared
-source reference therefore transfers to the declared target reference. Target
-local translations/scales are preserved by default; opted-in translation deltas
-include local translation deltas along intervening unmapped source helpers up to
-the nearest mapped ancestor, expressed in reference parent frames, alignment and
-the authored scale; mapped ancestor movement is not counted twice. Profile model axes
-are asset coordinates, never global gravity or camera up.
-
-Root extraction/in-place selection remains the existing recipe `rootMotion`
-policy, applied once after transfer. The selected motion root/translation axes
-and optional twist axis are explicit. Pelvis/body bob need not be discarded.
-Runtime `animation.rootMotion` remains a model-local interval query, not movement.
-
-The normal immutable CPU job/staging/publication path hashes source, profile,
-target and clip settings. Changed skeleton identities/reference data require a
-mapping review; changed clip content/settings require rebaking. Failed/cancelled
-or stale jobs preserve the last accepted output. Preview is authoring only;
-Renderer owns GPU resources and the played world is not used as a preview engine.
+`--retarget-profile SOURCE TARGET_RECIPE NEW_PROFILE SOURCE_ID TARGET_ASSET_ID`
+creates an empty manual draft and prints keys/takes/signatures; it will not overwrite
+an existing profile. `--inspect-motion SOURCE` prints the full source hierarchy.
+Standalone profile inspection uses default model-import source metadata normalization;
+custom source normalization belongs in the recipe/editor. Validation/cooking errors
+return nonzero. CLI and editor call the same C++ service, not a second Python backend.
+Retarget mathematics and validation remain in the shared native service.
 
 ## Supported envelope
 
@@ -128,45 +119,6 @@ selected-channel removal without storing locomotion; undeclared bob stays. No
 entity transform or motor is automatically driven. Extracted loop interval queries
 compose the existing motion frames. Already-extracted sources must be supplied in
 unextracted form; retargeting does not silently forget their separate motion track.
-
-## Editor workflow
-
-Open the lab project and choose **Window → Animation → Animation retargeting**.
-You can also open the Asset Browser's **View** menu, select **Import and asset
-tools**, then choose **Animation retargeting: map / preview / bake**.
-Enter `Sources/source.gltf`, `Imports/broad.judasimport` and
-`Imports/broad.judasretarget`. Load source + target on the worker, load the profile,
-validate, select Wave and Refresh comparison. Source is on the left, target on the
-right, with the same time. Play, scrub, show declared reference and inspect skeleton
-axes. Preview separation/orbit never enters output motion.
-
-Mappings use the existing full-key skeleton picker. Reference corrections can use
-quaternions or Euler-degree controls. Translation selection and scale are explicit.
-Undo/Redo/Cancel affect the bounded local draft. **Save profile**, **Save recipe
-operation** and **Bake / reimport target model** are distinct transactions.
-Save/reopen a profile before using Bake. Scene Undo does not undo filesystem writes.
-A changed draft is visibly stale until comparison is refreshed. Closing the panel
-or changing project cancels its pending work; last-good cooked assets remain active.
-Entering Play suspends the preview and defers completed publication until Edit;
-it does not cancel the authoring jobs. Workers never run game scripts, physics or
-raw OpenGL.
-
-## Shared command-line workflow
-
-Run from the repository root with the built tool:
-
-```sh
-build/judas_model_import_cli --retarget-validate /path/to/Project/Sources/source.gltf /path/to/Project/Imports/broad.judasimport /path/to/Project/Imports/broad.judasretarget
-build/judas_model_import_cli --recipe /path/to/Project/Imports/broad.judasimport
-```
-
-`--retarget-profile SOURCE TARGET_RECIPE NEW_PROFILE SOURCE_ID TARGET_ASSET_ID`
-creates an empty manual draft and prints keys/takes/signatures; it will not overwrite
-an existing profile. `--inspect-motion SOURCE` prints the full source hierarchy.
-Standalone profile inspection uses default model-import source metadata normalization;
-custom source normalization belongs in the recipe/editor. Validation/cooking errors
-return nonzero. CLI and editor call the same C++ service, not a second Python backend.
-Retarget mathematics and validation remain in the shared native service.
 
 ## Runtime and authoring limits
 

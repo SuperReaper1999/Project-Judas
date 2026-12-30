@@ -1,11 +1,7 @@
-# Animation, pose layers and articulated ragdolls
+# Transfer pose control between animation and physics
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Check support and request a guarded motor return | #guarded-recovery -->
 
-[Index](../JUDASJS.md) · [Physics/joints](physics.md) · [Character](character.md)
-
-Judas owns skeleton/pose infrastructure. Clips, physics and future producers
-contribute to a resolved pose; no producer owns bones permanently. JS controls
-WHY playback/physical transitions occur; it cannot access raw pose arrays or GL.
+Begin with a mapped skeleton and a valid clip. Check one limb in animation before enabling the ragdoll. Compare the resolved pose with body transforms when diagnosing a jump. A render pose alone does not establish contact or a safe return to the motor.
 
 ## Animation
 

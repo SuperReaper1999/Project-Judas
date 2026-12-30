@@ -1,4 +1,6 @@
-# Copyable JudasJS examples
+# Choose and adapt a working script
+
+Start with [the rotating box](../FIRST_PROJECT.md). Open the example source before attaching it. Its header identifies the components and properties it expects. Copy dependencies into the project and register the entry script. A file in the SDK examples directory is outside your game.
 
 [Index](../JUDASJS.md) · [Getting started](getting-started.md) · [Practices](practices.md)
 

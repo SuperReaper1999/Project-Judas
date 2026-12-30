@@ -1,5 +1,7 @@
-# Save slots and cold restoration
+# Save progress or resume a world
 <!-- judas-feature: 2.3.0-alpha.1 | Included | Choose full world, progress only or no saves -->
+
+Choose the slot contract before wiring the menu. Save a world after a visible state change, exit the process and inspect the first resumed update. A progress slot only restores what the game records. Use a different test slot when comparing older readers with newer data.
 
 Choose **Project Settings → World and persistence → Game saves**. The
 [saves API](judasjs/saves.md) shows how to request operations and handle results.

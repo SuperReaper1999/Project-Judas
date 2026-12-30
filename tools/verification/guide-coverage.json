@@ -1,0 +1,1207 @@
+{
+  "sourceRevision": "57b5aa1e52520c634d171a8432f71e9e1f6669b1",
+  "scope": "Each guide key is both its original path and current destination. Values identify implementation and usage evidence, not test execution. Records are separate. API names are grouped by reference, with individual members in docs/judasjs/api-inventory.json and native registration in src/scripting/Modules.json.",
+  "guides": {
+    "README.md": [
+      "src/ProjectStarter.cpp",
+      "src/ProjectExporter.cpp",
+      "src/editor/EditorPlaySession.cpp"
+    ],
+    "docs/2D_QUICKSTART.md": [
+      "src/Sprite.cpp",
+      "src/authoring/Tilemap.cpp",
+      "src/editor/EditorToolPanels.cpp"
+    ],
+    "docs/2D_TRAVERSAL.md": [
+      "docs/judasjs/examples/grid-player-2d.js",
+      "src/scripting/modules/PhysicsQueries.cpp"
+    ],
+    "docs/ADAPTIVE_RELIEF.md": [
+      "src/render/ReliefPatches.inl",
+      "tests/check_mesh_relief.py"
+    ],
+    "docs/ADVANCED_FLUIDS_V2.md": [
+      "src/fluid/GameWater.cpp",
+      "src/fluid/GameWaterPressure.cpp",
+      "src/fluid/GameWaterTransport.cpp",
+      "src/fluid/GameWaterPersistence.cpp"
+    ],
+    "docs/ANDROID.md": [
+      "src/AndroidPlatform.cpp",
+      "tools/build_android.py",
+      "tools/build_android_bundle.py",
+      "tools/verify_android.py",
+      "tests/android/meter/Host.java"
+    ],
+    "docs/ANIMATION.md": [
+      "src/AnimationEventIntervals.h",
+      "src/scripting/modules/Animation.cpp"
+    ],
+    "docs/ANIMATION_RETARGETING.md": [
+      "src/AnimationRetarget.cpp",
+      "src/editor/EditorToolPanels.cpp"
+    ],
+    "docs/ANIMATION_WORKFLOW.md": [
+      "src/AnimationEventIntervals.h",
+      "src/WorldSpriteAnimation.cpp",
+      "src/editor/EditorToolPanels.cpp"
+    ],
+    "docs/ARCHITECTURE.md": [
+      "src/Application.cpp",
+      "src/EngineHost.cpp",
+      "src/Simulation.cpp",
+      "src/WorldStartup.cpp",
+      "src/RuntimeWorld.cpp"
+    ],
+    "docs/ASSEMBLY_TRAVEL.md": [
+      "src/WorldOrigin.cpp",
+      "tests/OriginAssemblyTests.cpp"
+    ],
+    "docs/ASSET_PIPELINE.md": [
+      "src/AssetDatabase.cpp",
+      "src/AssetCook.cpp",
+      "src/AssetDependencies.cpp",
+      "src/ResourceManager.cpp",
+      "tests/AssetPipelineTests.cpp"
+    ],
+    "docs/AUDIO_AUTHORING.md": [
+      "src/AudioSystem.cpp",
+      "src/WorldAudio.cpp",
+      "src/AudioEnvironment.cpp"
+    ],
+    "docs/AUDIO_STREAMING.md": [
+      "src/AudioStream.cpp",
+      "src/AudioData.cpp",
+      "src/AudioSystem.cpp"
+    ],
+    "docs/BALANCE.md": [
+      "src/PhysicalBalance.cpp",
+      "src/PhysicalBalanceGetUp.cpp",
+      "src/WorldPhysicalBalance.cpp"
+    ],
+    "docs/BATCHED_QUERIES.md": [
+      "src/scripting/modules/PhysicsQueries.cpp",
+      "docs/judasjs/examples/paired-stick.js",
+      "docs/judasjs/examples/ray-fan.js"
+    ],
+    "docs/BENDING.md": [
+      "src/WorldDeformables.cpp",
+      "src/Fracture.cpp",
+      "src/StructuralMass.cpp"
+    ],
+    "docs/BROWSER_SUPPORT.md": [
+      "src/BrowserEntry.cpp",
+      "src/BrowserPlatform.cpp",
+      "src/editor/BrowserExportWorkflow.cpp",
+      "tools/serve_browser.py",
+      "tools/browser_loopback.py"
+    ],
+    "docs/BUILD_RELEASES.md": [
+      "engine-version.json",
+      "src/BuildIdentity.cpp",
+      "tools/package_sdk.py"
+    ],
+    "docs/CAMERA_TARGETS.md": [
+      "src/WorldPresentation.cpp",
+      "docs/judasjs/examples/portal-camera.js"
+    ],
+    "docs/CARNAGE_PERFORMANCE.md": [
+      "src/PerformanceProfiler.cpp",
+      "tools/benchmarks/stress/README.md"
+    ],
+    "docs/CHALLENGER_CRUMPLING_CHECKPOINT.md": [
+      "src/physics/ChallengerArrival.inl",
+      "src/physics/ChallengerHullClock.h",
+      "CMakeLists.txt"
+    ],
+    "docs/CHARACTER_MOTOR.md": [
+      "src/CharacterMotor.cpp",
+      "src/MotorPersistence.cpp",
+      "docs/judasjs/examples/character.js"
+    ],
+    "docs/CI.md": [
+      "tools/validation/suites.json",
+      "tools/release_docs.py"
+    ],
+    "docs/CLASSIFICATION.md": [
+      "src/Classification.cpp",
+      "src/scripting/modules/PhysicsQueries.cpp"
+    ],
+    "docs/COARSE_CRASH.md": [
+      "src/Fracture.cpp",
+      "src/WorldDeformables.cpp"
+    ],
+    "docs/COLLISION_AUTHORING.md": [
+      "src/physics/WorldBodies.cpp",
+      "src/CollisionAsset.h",
+      "src/CompoundPrimitive.h"
+    ],
+    "docs/COLLISION_CONTINUITY.md": [
+      "src/physics/WorldMk2Continuous.cpp",
+      "src/physics/WorldCCDSearch.cpp"
+    ],
+    "docs/COLLISION_EVENTS.md": [
+      "src/physics/WorldContacts.cpp",
+      "docs/judasjs/examples/contacts.js"
+    ],
+    "docs/DEFORMABLES.md": [
+      "src/Deformable.cpp",
+      "src/WorldDeformables.cpp"
+    ],
+    "docs/DEFORMABLES_V2_AUTHORING.md": [
+      "src/DeformableAsset.cpp",
+      "src/WorldDeformables.cpp",
+      "tests/DeformableV2Contacts.cpp"
+    ],
+    "docs/DEVELOPER_WORKFLOWS.md": [
+      "src/WorldPresentation.cpp",
+      "src/WorldStreaming.cpp",
+      "src/WorldPersistence.cpp",
+      "src/WorldScripts.cpp"
+    ],
+    "docs/DIFFUSE_PROBE.md": [
+      "src/DiffuseBake.cpp",
+      "src/DiffuseProbe.h"
+    ],
+    "docs/DISTANT_GROUPS_23.md": [
+      "tools/benchmarks/prepare_distant_groups.py",
+      "src/render/SubmissionQueue.cpp"
+    ],
+    "docs/DISTRIBUTION.md": [
+      "tools/package_sdk.py",
+      "tools/inspect_sdk.py",
+      "packaging/sdk-inventory.json"
+    ],
+    "docs/DOCUMENTATION_MAINTENANCE.md": [
+      "tools/release_docs.py",
+      "scripts/check_current_docs.py",
+      "scripts/check_judasjs_api.mjs"
+    ],
+    "docs/EDITOR_GUIDE.md": [
+      "src/editor/EditorShellChrome.cpp",
+      "src/editor/EditorCorePanels.cpp",
+      "src/editor/EditorToolPanels.cpp",
+      "src/editor/EditorDraftPrompt.cpp",
+      "src/editor/EditorShortcuts.cpp",
+      "src/editor/HierarchyPanel.cpp",
+      "src/editor/InspectorPanel.cpp"
+    ],
+    "docs/EDITOR_PLUGINS.md": [
+      "src/editor/EditorPluginHost.cpp",
+      "src/editor/EditorPluginSet.cpp",
+      "src/editor/EditorPluginAuthor.cpp",
+      "src/editor/EditorPluginComponents.cpp",
+      "src/editor/EditorPluginProject.cpp",
+      "src/editor/EditorPluginScript.cpp",
+      "src/editor/EditorPluginOutdoor.cpp",
+      "scripts/qualify_sdk.py"
+    ],
+    "docs/EDITOR_RENATUS.md": [
+      "src/editor/EditorCommandPalette.cpp",
+      "src/editor/EditorWorkspace.cpp",
+      "src/editor/EditorDraftPrompt.cpp",
+      "src/editor/EditorShellChrome.cpp"
+    ],
+    "docs/EXPORTS.md": [
+      "src/ProjectExporter.cpp",
+      "src/ExportMain.cpp",
+      "src/editor/EditorExportWorkflow.cpp",
+      "src/editor/ProjectSettingsPanel.cpp",
+      "tests/ExportTests.cpp"
+    ],
+    "docs/FEATURES.md": [
+      "tools/release_docs.py",
+      "engine-version.json"
+    ],
+    "docs/FIRST_PROJECT.md": [
+      "src/editor/EditorRequestWorkflow.cpp",
+      "src/editor/EditorProjectWorkflow.cpp",
+      "src/ProjectStarter.cpp",
+      "src/editor/EditorShellChrome.cpp",
+      "src/editor/ProjectSettingsPanel.cpp",
+      "tests/FirstProjectTests.cpp",
+      "scripts/qualify_sdk.py",
+      "src/editor/ComponentEditors.cpp",
+      "src/ScriptSystem.cpp",
+      "scripts/qualify_sdk.py"
+    ],
+    "docs/FRACTURE.md": [
+      "src/Fracture.cpp",
+      "src/WorldFracture.cpp",
+      "docs/judasjs/examples/fracture.js"
+    ],
+    "docs/GAME_AI.md": [
+      "src/ScriptUtilityAI.cpp",
+      "src/ScriptAISensing.cpp",
+      "src/ScriptAIReservations.cpp",
+      "src/scripting/modules/AI.cpp"
+    ],
+    "docs/GAME_PATCHING.md": [
+      "tools/game_patch.py",
+      "src/ProjectExporter.cpp"
+    ],
+    "docs/GAME_WATER_PREVIEW.md": [
+      "src/fluid/GameWaterRuntime.cpp",
+      "src/fluid/GameWaterRuntimeQueries.cpp",
+      "src/scripting/modules/Water.cpp"
+    ],
+    "docs/GRAVITY_SELECTION.md": [
+      "src/FaithfulGravity.cpp",
+      "src/RadicalGravity.cpp",
+      "src/CelestialGravity.cpp",
+      "src/GravityContextMap.cpp"
+    ],
+    "docs/HAIR_AND_FUR.md": [
+      "src/WorldHair.cpp"
+    ],
+    "docs/INPUT.md": [
+      "src/InputSystem.cpp",
+      "src/InputDeviceHub.cpp",
+      "src/scripting/modules/Input.cpp"
+    ],
+    "docs/JOINTS.md": [
+      "src/JointSolver.cpp",
+      "src/physics/WorldJoints.cpp",
+      "src/physics/HingeStop.h",
+      "tests/JointTests.cpp"
+    ],
+    "docs/JUDASJS.md": [
+      "src/ScriptSystem.cpp",
+      "src/scripting/ScriptLibrary.cpp",
+      "src/scripting/BindingRegistry.cpp",
+      "src/scripting/Modules.json",
+      "scripts/check_judasjs_api.mjs"
+    ],
+    "docs/KINEMATIC_BODIES.md": [
+      "src/physics/WorldBodies.cpp",
+      "docs/judasjs/examples/kinematic.js"
+    ],
+    "docs/LINUX_BASELINE_BUILD.md": [
+      "CMakeLists.txt",
+      "tools/inspect_sdk.py"
+    ],
+    "docs/LOCALIZATION.md": [
+      "src/Localization.cpp",
+      "src/RuntimeUI.cpp",
+      "docs/judasjs/examples/localization.js"
+    ],
+    "docs/LOCAL_MULTIPLAYER.md": [
+      "src/LocalMultiplayer.cpp",
+      "src/InputDeviceHub.cpp",
+      "docs/judasjs/examples/local-multiplayer.js"
+    ],
+    "docs/LUCIFER_V2.md": [
+      "src/LightAttenuation.cpp",
+      "src/RenderLightGrid.cpp",
+      "src/render/ShadowPassCache.cpp"
+    ],
+    "docs/MATERIALS.md": [
+      "src/Material.cpp",
+      "src/RendererMaterials.inl"
+    ],
+    "docs/MECHANICAL_DAMAGE.md": [
+      "src/physics/WorldJoints.cpp",
+      "src/WorldWheels.cpp",
+      "docs/judasjs/examples/mechanical-damage.js"
+    ],
+    "docs/MESH_RELIEF.md": [
+      "src/render/ReliefPatches.inl",
+      "tools/bake_relief.py",
+      "src/vulkan/VkRelief.h"
+    ],
+    "docs/MK2_PHYSICS_ARCHITECTURE.md": [
+      "src/physics/WorldMk2Solver.cpp",
+      "src/physics/WorldMk2Continuous.cpp",
+      "src/physics/WorldMk2ArrivalBatch.inl"
+    ],
+    "docs/MODDING.md": [
+      "src/modding/ModStore.cpp",
+      "src/ProjectExporter.cpp",
+      "src/scripting/modules/Runtime.cpp"
+    ],
+    "docs/MODEL_IMPORT.md": [
+      "src/ModelLoader.cpp",
+      "src/ModelCook.cpp",
+      "src/GltfLoader.cpp",
+      "src/FbxImport.cpp",
+      "src/ObjImport.cpp",
+      "src/RigNormalization.cpp"
+    ],
+    "docs/MULTI_TARGET_IK.md": [
+      "src/FullBodyIK.cpp",
+      "docs/judasjs/examples/multi-target-ik.js"
+    ],
+    "docs/NAMED_AUTHORING.md": [
+      "src/NamedAuthoring.cpp",
+      "src/SceneSerialization.cpp",
+      "src/authoring/AuthoringDocument.cpp",
+      "src/authoring/ContentReferences.cpp"
+    ],
+    "docs/NAVIGATION.md": [
+      "src/NavigationSystem.cpp",
+      "src/NavigationBake.cpp",
+      "src/terrain/TerrainNavigation.cpp"
+    ],
+    "docs/NETWORKING.md": [
+      "src/NetworkSession.cpp",
+      "src/NetworkTransport.cpp",
+      "src/scripting/modules/Network.cpp"
+    ],
+    "docs/OPAQUE_RENDERING_23.md": [
+      "src/RendererMaterials.inl",
+      "src/render/SubmissionQueue.cpp",
+      "src/render/GeometryPages.cpp"
+    ],
+    "docs/PARTICLES_V2.md": [
+      "src/VisualParticles.cpp",
+      "src/render/GpuParticlePass.cpp",
+      "src/render/ParticlePass.cpp"
+    ],
+    "docs/PERSISTENCE.md": [
+      "src/WorldPersistence.cpp",
+      "src/SaveService.cpp",
+      "src/SaveStorage.cpp"
+    ],
+    "docs/PHYSICAL_CONSTRAINT_BATCH.md": [
+      "src/physics/WorldConstraintBatch.cpp",
+      "src/PhysicsConstraintBatch.h"
+    ],
+    "docs/PHYSICS_EVENT_DEBUGGER.md": [
+      "src/PhysicsEventDebugger.cpp",
+      "src/PhysicsDebugClock.h"
+    ],
+    "docs/PHYSICS_QUERIES.md": [
+      "src/physics/WorldQueries.cpp",
+      "src/PhysicsCastGeometry.cpp",
+      "src/scripting/modules/PhysicsQueries.cpp"
+    ],
+    "docs/PHYSICS_RUNNER.md": [
+      "tools/PhysicsRunner.cpp"
+    ],
+    "docs/PHYSICS_SCALING.md": [
+      "src/physics/WorldContacts.cpp",
+      "src/physics/ResidentMesh.h",
+      "src/physics/WorldMk2Continuous.cpp",
+      "src/physics/WorldMk2Solver.cpp",
+      "tests/ParallelNarrowphaseTests.cpp"
+    ],
+    "docs/PHYSICS_V2.md": [
+      "src/PhysicsWorld.cpp",
+      "src/physics/WorldMk2Solver.cpp",
+      "src/physics/WorldContacts.cpp"
+    ],
+    "docs/PLANETARY_TERRAIN.md": [
+      "src/editor/EditorPlanetView.cpp",
+      "src/editor/PlanetConstruction.cpp",
+      "src/PlanetTerrain.cpp",
+      "src/terrain/TerrainPlanetChart.cpp",
+      "src/terrain/TerrainPlanetVolume.cpp"
+    ],
+    "docs/POWERTRAINS.md": [
+      "src/Powertrain.cpp",
+      "src/PowertrainAuthoring.cpp",
+      "src/WorldPowertrains.cpp"
+    ],
+    "docs/PREFABS.md": [
+      "src/Prefab.cpp",
+      "src/RuntimeWorld.cpp",
+      "src/SceneSerialization.cpp"
+    ],
+    "docs/PROFILER.md": [
+      "src/PerformanceProfiler.cpp",
+      "src/scripting/modules/Runtime.cpp"
+    ],
+    "docs/PROJECT_SETTINGS_AND_WATER.md": [
+      "src/editor/ProjectSettingsPanel.cpp",
+      "src/editor/LakeBrush.cpp",
+      "src/BasicWater.cpp",
+      "src/fluid/GameWaterRuntime.cpp"
+    ],
+    "docs/RAGDOLLS.md": [
+      "src/Ragdoll.cpp",
+      "src/WorldRagdoll.cpp",
+      "docs/judasjs/examples/ragdoll.js"
+    ],
+    "docs/README.md": [
+      "src/editor/EditorShell.cpp",
+      "src/ScriptSystem.cpp",
+      "src/ProjectExporter.cpp",
+      "packaging/sdk-inventory.json"
+    ],
+    "docs/RECT_AREA_LIGHT.md": [
+      "src/lighting/RectAreaLight.h",
+      "src/LightTransforms.cpp"
+    ],
+    "docs/RENDERER_V2.md": [
+      "src/Renderer.cpp",
+      "src/render/SubmissionQueue.cpp",
+      "src/render/StreamArena.cpp"
+    ],
+    "docs/ROAD_SPLINES.md": [
+      "src/editor/RoadSpline.cpp",
+      "src/road/RoadGeometry.h",
+      "src/road/RoadJunction.h"
+    ],
+    "docs/RUNTIME_RENDERING.md": [
+      "src/WorldPresentation.cpp",
+      "src/Renderer.cpp",
+      "src/render/GeometryPages.cpp"
+    ],
+    "docs/RUNTIME_UI.md": [
+      "src/RuntimeUI.cpp",
+      "src/RuntimeUIControls.cpp",
+      "docs/judasjs/examples/ui-controls.js"
+    ],
+    "docs/SAVE_EVOLUTION.md": [
+      "src/SaveEvolution.cpp",
+      "src/SaveService.cpp",
+      "docs/judasjs/examples/save-evolution.js"
+    ],
+    "docs/SCALABILITY.md": [
+      "src/WorldStreaming.cpp",
+      "src/WorldPresentation.cpp",
+      "src/scripting/modules/World.cpp"
+    ],
+    "docs/SCENE_TRANSITIONS.md": [
+      "src/WorldStartup.cpp",
+      "src/WorldStreaming.cpp",
+      "docs/judasjs/examples/scene-session.js"
+    ],
+    "docs/SCRIPT_DEBUGGING.md": [
+      "src/editor/EditorPlaySession.cpp",
+      "src/editor/ScriptTools.cpp",
+      "src/editor/LiveScriptFields.cpp",
+      "src/scripting/compiled/DesktopDebugger.cpp",
+      "src/ScriptSystem.cpp"
+    ],
+    "docs/SDK_AUTHORING.md": [
+      "src/terrain/TerrainCook.cpp",
+      "src/NavigationGeometryBake.cpp",
+      "src/NavigationBake.cpp",
+      "src/editor/EditorAIWorkflow.cpp",
+      "scripts/qualify_sdk_workflows.py",
+      "docs/judasjs/examples/navigation.js",
+      "src/editor/TerrainV2Editor.cpp"
+    ],
+    "docs/SIGNALS.md": [
+      "src/ScriptSignals.inc",
+      "docs/judasjs/examples/signals.js"
+    ],
+    "docs/STARTUP_LOADING.md": [
+      "src/StartupMovie.cpp",
+      "src/StartupScreen.cpp",
+      "src/WorldStartup.cpp",
+      "src/Application.cpp"
+    ],
+    "docs/STRUCTURES.md": [
+      "src/StructuralMass.cpp",
+      "src/Fracture.cpp"
+    ],
+    "docs/TERRAIN_V2.md": [
+      "src/terrain/TerrainSource.cpp",
+      "src/terrain/TerrainSurface.cpp",
+      "src/terrain/TerrainBrush.cpp",
+      "src/RuntimeTerrain.cpp"
+    ],
+    "docs/TERRAIN_V2_RESIDENCY.md": [
+      "src/terrain/TerrainRenderPages.cpp",
+      "src/terrain/TerrainSource.cpp",
+      "src/terrain/TerrainNavigation.cpp"
+    ],
+    "docs/TEST_HARNESS.md": [
+      "src/TestHarness.cpp",
+      "tools/validation/suites.json"
+    ],
+    "docs/UI_TRANSFERS_AND_PREVIEWS.md": [
+      "src/RuntimeUIDrag.cpp",
+      "src/RuntimeUI.cpp"
+    ],
+    "docs/V2_CONSUMER_GUIDE.md": [
+      "src/BuildIdentity.cpp",
+      "src/ProjectExporter.cpp",
+      "src/ScriptSystem.cpp",
+      "tools/package_sdk.py"
+    ],
+    "docs/VEHICLES_V2.md": [
+      "src/Wheel.cpp",
+      "src/WorldWheels.cpp",
+      "src/WorldPowertrains.cpp",
+      "docs/judasjs/examples/vehicle-driver.js"
+    ],
+    "docs/VISIBLE_OBJECTS_23.md": [
+      "src/WorldPresentation.cpp",
+      "src/render/SubmissionQueue.cpp"
+    ],
+    "docs/VULKAN_INTEGRATION.md": [
+      "src/vulkan/VkCore.cpp",
+      "src/vulkan/VkGfx.cpp",
+      "src/vulkan/VkShader.cpp"
+    ],
+    "docs/VULKAN_PARITY.md": [
+      "src/render/GraphicsCapabilities.cpp",
+      "src/vulkan/VkDraw.cpp"
+    ],
+    "docs/WATER_V2_PRESENTATION.md": [
+      "src/render/WaterPass.cpp",
+      "src/render/WaterShaders.cpp",
+      "src/WorldWater.cpp"
+    ],
+    "docs/WEATHER.md": [
+      "src/WorldWeather.cpp",
+      "src/Weather.cpp",
+      "docs/judasjs/examples/weather.js"
+    ],
+    "docs/WHOLE_ENGINE_PERFORMANCE.md": [
+      "tools/benchmarks/stress/README.md",
+      "src/PerformanceProfiler.cpp"
+    ],
+    "docs/WINDOWS.md": [
+      "tools/windows_runtime.py",
+      "src/SaveStorageWindows.cpp"
+    ],
+    "docs/WINDOWS_CROSS_BUILD.md": [
+      "tools/build_windows_cross.py",
+      "scripts/check_windows_cross.py"
+    ],
+    "docs/WORLD_MAPS.md": [
+      "tools/WorldMapBake.cpp",
+      "docs/judasjs/examples/world-map.js"
+    ],
+    "docs/WORLD_STREAMING.md": [
+      "src/WorldStreaming.cpp",
+      "src/WorldRegions.cpp",
+      "docs/judasjs/examples/streaming.js"
+    ],
+    "docs/judasjs/2d-genres.md": [
+      "src/scripting/modules/PhysicsQueries.cpp",
+      "docs/judasjs/examples/grid-player-2d.js"
+    ],
+    "docs/judasjs/ai.md": [
+      "src/scripting/modules/AI.cpp",
+      "src/scripting/library/AI.h"
+    ],
+    "docs/judasjs/animation-ragdolls.md": [
+      "src/scripting/modules/Animation.cpp",
+      "docs/judasjs/examples/ragdoll.js",
+      "src/Ragdoll.cpp",
+      "src/WorldAnimation.cpp"
+    ],
+    "docs/judasjs/audio.md": [
+      "src/scripting/modules/Audio.cpp",
+      "docs/judasjs/examples/audio.js"
+    ],
+    "docs/judasjs/character.md": [
+      "src/scripting/modules/Characters.cpp",
+      "docs/judasjs/examples/character.js"
+    ],
+    "docs/judasjs/compiled-projects.md": [
+      "tools/package_sdk.py",
+      "src/ProjectStarter.cpp",
+      "src/ScriptSystem.cpp"
+    ],
+    "docs/judasjs/cookbook.md": [
+      "docs/judasjs/examples/first-project.js",
+      "docs/judasjs/examples/developer-integration.js"
+    ],
+    "docs/judasjs/deformables.md": [
+      "src/scripting/modules/Mechanics.cpp",
+      "docs/judasjs/examples/deformable.js"
+    ],
+    "docs/judasjs/effects-camera.md": [
+      "src/scripting/modules/Particles.cpp",
+      "src/scripting/modules/Rendering.cpp",
+      "docs/judasjs/examples/portal-camera.js"
+    ],
+    "docs/judasjs/engine.md": [
+      "src/scripting/modules/Runtime.cpp",
+      "src/BuildIdentity.cpp"
+    ],
+    "docs/judasjs/entities.md": [
+      "src/scripting/modules/World.cpp",
+      "docs/judasjs/examples/stale-handle.js"
+    ],
+    "docs/judasjs/examples/developer_workflows/README.md": [
+      "docs/judasjs/examples/developer_workflows/developer_workflows.judasproj",
+      "docs/judasjs/examples/developer_workflows/Assets/scripts/registry.js"
+    ],
+    "docs/judasjs/fracture.md": [
+      "src/scripting/modules/Mechanics.cpp",
+      "docs/judasjs/examples/fracture.js"
+    ],
+    "docs/judasjs/getting-started.md": [
+      "src/ProjectStarter.cpp",
+      "docs/judasjs/examples/first-project.js",
+      "src/ScriptSystem.cpp"
+    ],
+    "docs/judasjs/input.md": [
+      "src/scripting/modules/Input.cpp",
+      "docs/judasjs/examples/input-motion.js"
+    ],
+    "docs/judasjs/lifecycle.md": [
+      "src/ScriptSystem.cpp",
+      "src/WorldScripts.cpp"
+    ],
+    "docs/judasjs/lighting.md": [
+      "src/scripting/modules/Rendering.cpp",
+      "docs/judasjs/examples/lights.js"
+    ],
+    "docs/judasjs/local-multiplayer.md": [
+      "src/LocalMultiplayer.cpp",
+      "src/scripting/modules/Input.cpp",
+      "docs/judasjs/examples/local-multiplayer.js"
+    ],
+    "docs/judasjs/localization.md": [
+      "src/Localization.cpp",
+      "docs/judasjs/examples/localization.js"
+    ],
+    "docs/judasjs/materials.md": [
+      "src/scripting/modules/Rendering.cpp",
+      "docs/judasjs/examples/materials.js"
+    ],
+    "docs/judasjs/mods.md": [
+      "src/scripting/modules/Runtime.cpp"
+    ],
+    "docs/judasjs/navigation.md": [
+      "src/scripting/modules/Navigation.cpp",
+      "docs/judasjs/examples/navigation.js",
+      "src/NavigationSystem.cpp",
+      "src/WorldOrigin.cpp"
+    ],
+    "docs/judasjs/network.md": [
+      "src/NetworkSession.cpp",
+      "src/scripting/modules/Network.cpp"
+    ],
+    "docs/judasjs/physics-2d.md": [
+      "src/scripting/modules/PhysicsBodies.cpp",
+      "src/scripting/modules/PhysicsQueries.cpp"
+    ],
+    "docs/judasjs/physics.md": [
+      "src/scripting/modules/PhysicsQueries.cpp",
+      "src/scripting/modules/PhysicsBodies.cpp",
+      "src/scripting/modules/Joints.cpp",
+      "docs/judasjs/examples/queries.js",
+      "src/PhysicsCastGeometry.cpp"
+    ],
+    "docs/judasjs/planetary-terrain.md": [
+      "src/PlanetTerrain.cpp",
+      "src/scripting/modules/Terrain.cpp"
+    ],
+    "docs/judasjs/powertrains.md": [
+      "src/scripting/modules/Mechanics.cpp",
+      "docs/judasjs/examples/powertrain.js"
+    ],
+    "docs/judasjs/practices.md": [
+      "src/ScriptSystem.cpp",
+      "docs/judasjs/examples/stale-handle.js"
+    ],
+    "docs/judasjs/profiling.md": [
+      "src/scripting/modules/Runtime.cpp",
+      "docs/judasjs/examples/profiling.js"
+    ],
+    "docs/judasjs/rendering.md": [
+      "src/scripting/modules/Rendering.cpp",
+      "docs/judasjs/examples/graphics-quality.js"
+    ],
+    "docs/judasjs/saves.md": [
+      "src/WorldPersistence.cpp",
+      "docs/judasjs/examples/saves.js",
+      "docs/judasjs/examples/save-evolution.js",
+      "src/SaveService.cpp"
+    ],
+    "docs/judasjs/scenes-state.md": [
+      "src/WorldPersistence.cpp",
+      "docs/judasjs/examples/scene-session.js"
+    ],
+    "docs/judasjs/scripting-diagnostics.md": [
+      "src/scripting/modules/Runtime.cpp",
+      "src/ScriptSystem.cpp"
+    ],
+    "docs/judasjs/scripting-v2.md": [
+      "src/scripting/Modules.json",
+      "scripts/check_judasjs_api.mjs"
+    ],
+    "docs/judasjs/settings.md": [
+      "docs/judasjs/examples/graphics-quality.js",
+      "src/scripting/modules/Rendering.cpp"
+    ],
+    "docs/judasjs/signals.md": [
+      "docs/judasjs/examples/signals.js",
+      "src/ScriptSystem.cpp"
+    ],
+    "docs/judasjs/sprite-animation.md": [
+      "docs/judasjs/examples/sprite-animation.js",
+      "src/AnimationEventIntervals.h"
+    ],
+    "docs/judasjs/sprites-2d.md": [
+      "docs/judasjs/examples/sprite-starter.js",
+      "src/scripting/modules/Rendering.cpp"
+    ],
+    "docs/judasjs/streaming.md": [
+      "src/WorldStreaming.cpp",
+      "docs/judasjs/examples/streaming.js"
+    ],
+    "docs/judasjs/terrain.md": [
+      "src/scripting/modules/Terrain.cpp",
+      "docs/judasjs/examples/terrain.js",
+      "src/scripting/library/Terrain.h"
+    ],
+    "docs/judasjs/tilemaps-2d.md": [
+      "src/scripting/modules/Rendering.cpp",
+      "src/WorldTilemap.cpp",
+      "src/editor/TilemapEditor.cpp",
+      "tests/TilemapApplicationTests.cpp"
+    ],
+    "docs/judasjs/ui.md": [
+      "src/scripting/modules/UI.cpp",
+      "docs/judasjs/examples/ui-controls.js",
+      "src/scripting/library/UI.h"
+    ],
+    "docs/judasjs/water.md": [
+      "src/scripting/modules/Water.cpp",
+      "src/scripting/modules/Environment.cpp",
+      "src/scripting/library/Water.h"
+    ],
+    "docs/judasjs/weather.md": [
+      "src/scripting/modules/Environment.cpp",
+      "docs/judasjs/examples/weather.js"
+    ],
+    "docs/judasjs/wheels.md": [
+      "src/scripting/modules/Mechanics.cpp",
+      "docs/judasjs/examples/wheel.js"
+    ],
+    "packaging/windows/README.md": [
+      "packaging/windows/Build-Windows.ps1",
+      "tools/windows_runtime.py"
+    ],
+    "projects/2d_traversal_workshop/README.md": [
+      "projects/2d_traversal_workshop/2D_Traversal_Workshop.judasproj",
+      "projects/2d_traversal_workshop/Assets/platform-player.js"
+    ],
+    "projects/ai_workshop/README.md": [
+      "projects/ai_workshop/AI_Workshop.judasproj",
+      "projects/ai_workshop/Assets/game.js"
+    ],
+    "projects/animation_studio/README.md": [
+      "projects/animation_studio/animation_studio.judasproj",
+      "projects/animation_studio/Assets/scripts/lab.js"
+    ],
+    "projects/audio_lab/README.md": [
+      "projects/audio_lab/audio_lab.judasproj",
+      "projects/audio_lab/Assets/scripts/lab.js"
+    ],
+    "projects/basic_water_lab/README.md": [
+      "projects/basic_water_lab/basic_water_lab.judasproj",
+      "projects/basic_water_lab/Assets/scripts/player.js"
+    ],
+    "projects/beacon_grove/README.md": [
+      "projects/beacon_grove/Beacon_Grove.judasproj",
+      "projects/beacon_grove/Assets/game.js"
+    ],
+    "projects/browser_player_lab/README.md": [
+      "projects/browser_player_lab/Browser_Player_Lab.judasproj",
+      "projects/browser_player_lab/Assets/player.js"
+    ],
+    "projects/connected_workshop/README.md": [
+      "projects/connected_workshop/connected_workshop.judasproj",
+      "projects/connected_workshop/Assets/scripts/game.js"
+    ],
+    "projects/construction_crawler/README.md": [
+      "projects/construction_crawler/Crawler_Yard.judasproj",
+      "projects/construction_crawler/Assets/Scripts/levers.js"
+    ],
+    "projects/core_scramble/README.md": [
+      "projects/core_scramble/core_scramble.judasproj",
+      "projects/core_scramble/Assets/scripts/game.js"
+    ],
+    "projects/crawler_haul_course/README.md": [
+      "projects/crawler_haul_course/Crawler_Haul_Course.judasproj",
+      "projects/crawler_haul_course/Assets/Scripts/levers.js"
+    ],
+    "projects/developer_lab/README.md": [
+      "projects/developer_lab/developer_lab.judasproj",
+      "projects/developer_lab/Assets/scripts/lab.js"
+    ],
+    "projects/graffiti_workshop/README.md": [
+      "projects/graffiti_workshop/graffiti_workshop.judasproj",
+      "projects/graffiti_workshop/Assets/scripts/game.js"
+    ],
+    "projects/hair_fur_lab/README.md": [
+      "projects/hair_fur_lab/hair_fur_lab.judasproj",
+      "projects/hair_fur_lab/Assets/scripts/showcase.js"
+    ],
+    "projects/lucifer_workshop/README.md": [
+      "projects/lucifer_workshop/Lucifer_Workshop.judasproj",
+      "projects/lucifer_workshop/Assets/scripts/night.js"
+    ],
+    "projects/menu_workshop/README.md": [
+      "projects/menu_workshop/Satchel_Menu_Workshop.judasproj",
+      "projects/menu_workshop/Assets/menu.js"
+    ],
+    "projects/native_delivery/README.md": [
+      "projects/native_delivery/Delivery.judasproj",
+      "projects/native_delivery/Assets/delivery.js"
+    ],
+    "projects/parcel_tug/README.md": [
+      "projects/parcel_tug/Parcel_Tug.judasproj",
+      "projects/parcel_tug/Assets/Scripts/bay.js"
+    ],
+    "projects/particle_v2_lab/README.md": [
+      "projects/particle_v2_lab/particle_v2_lab.judasproj",
+      "projects/particle_v2_lab/Assets/scripts/lab.js"
+    ],
+    "projects/physics_stress_lab/README.md": [
+      "projects/physics_stress_lab/physics_stress_lab.judasproj",
+      "projects/physics_stress_lab/Assets/scripts/lab.js"
+    ],
+    "projects/portal_trail/README.md": [
+      "projects/portal_trail/author.py"
+    ],
+    "projects/railway_turnout_workshop/README.md": [
+      "projects/railway_turnout_workshop/Railway_Shared_Turnout.judasproj",
+      "projects/railway_turnout_workshop/Railway_Turnout_Workshop.judasproj",
+      "projects/railway_turnout_workshop/Assets/Scripts/trolley.js"
+    ],
+    "projects/railway_turnout_workshop/Shared_Turnout.md": [
+      "projects/railway_turnout_workshop/Railway_Shared_Turnout.judasproj"
+    ],
+    "projects/renderer_v2_lab/README.md": [
+      "projects/renderer_v2_lab/renderer_v2_lab.judasproj",
+      "projects/renderer_v2_lab/Assets/scripts/lab.js"
+    ],
+    "projects/single_track_ride/README.md": [
+      "projects/single_track_ride/Single_Track_Crest.judasproj",
+      "projects/single_track_ride/Single_Track_Ride.judasproj",
+      "projects/single_track_ride/Assets/Scripts/play.js"
+    ],
+    "projects/sprite_animation_workshop/README.md": [
+      "projects/sprite_animation_workshop/Sprite_Animation_Workshop.judasproj",
+      "projects/sprite_animation_workshop/Assets/playground.js"
+    ],
+    "projects/terrain_coast_demo/README.md": [
+      "projects/terrain_coast_demo/terrain_coast_demo.judasproj",
+      "projects/terrain_coast_demo/Assets/scripts/coast.js"
+    ],
+    "projects/terrain_river_demo/README.md": [
+      "projects/terrain_river_demo/terrain_river_demo.judasproj",
+      "projects/terrain_river_demo/Assets/scripts/river.js"
+    ],
+    "projects/terrain_v2_planet_workshop/README.md": [
+      "projects/terrain_v2_planet_workshop/terrain_v2_planet_workshop.judasproj",
+      "projects/terrain_v2_planet_workshop/Assets/scripts/explorer.js"
+    ],
+    "projects/terrain_v2_workshop/README.md": [
+      "projects/terrain_v2_workshop/terrain_v2_workshop.judasproj",
+      "projects/terrain_v2_workshop/Assets/scripts/explorer.js"
+    ],
+    "projects/tilemap_workshop/README.md": [
+      "projects/tilemap_workshop/Tilemap_Workshop.judasproj",
+      "projects/tilemap_workshop/Assets/game.js"
+    ],
+    "projects/ui_showcase/README.md": [
+      "projects/ui_showcase/ui_showcase.judasproj",
+      "projects/ui_showcase/Assets/scripts/showcase.js"
+    ],
+    "projects/vehicle_v2_workshop/README.md": [
+      "projects/vehicle_v2_workshop/Vehicle_V2_Workshop.judasproj",
+      "projects/vehicle_v2_workshop/Assets/Scripts/workshop.js"
+    ],
+    "projects/water_v2_workshop/README.md": [
+      "projects/water_v2_workshop/water_v2_workshop.judasproj",
+      "projects/water_v2_workshop/Assets/scripts/player.js"
+    ],
+    "projects/willow_town/README.md": [
+      "projects/willow_town/Willow_Town.judasproj",
+      "projects/willow_town/Assets/game.js"
+    ],
+    "src/physics/WorldModules.md": [
+      "src/physics/WorldContacts.cpp",
+      "src/physics/WorldMk2Continuous.cpp",
+      "src/physics/WorldMk2Solver.cpp",
+      "src/physics/WorldPersistence.cpp"
+    ],
+    "tests/android/meter/README.md": [
+      "tests/android/meter/host.py",
+      "tests/android/meter/Meter.js"
+    ],
+    "tests/android_native_smoke/README.md": [
+      "tests/android_native_smoke/Main.cpp",
+      "tests/android_native_smoke/Audit.py"
+    ],
+    "tests/gravity_release/README.md": [
+      "tests/gravity_release/qualify.py",
+      "tests/gravity_release/release.js"
+    ],
+    "tests/living_world/README.md": [
+      "tests/living_world/memory.js",
+      "tests/living_world/prepare.py",
+      "tests/living_world/mill/game.js",
+      "tests/living_world/mill_gate/game.js",
+      "tests/living_world/mill_exchange/game.js"
+    ],
+    "tests/living_world/shop_route/README.md": [
+      "tests/living_world/shop_route/game.js",
+      "tests/living_world/shop_route/prepare.py"
+    ],
+    "tests/native_wasm/README.md": [
+      "tests/native_wasm/run.sh",
+      "tests/native_wasm/Run.mjs"
+    ],
+    "tests/orchard/README.md": [
+      "tests/orchard/prepare.py",
+      "tests/orchard/game.js"
+    ],
+    "tests/recovery_lab/CIVILIAN.md": [
+      "tests/recovery_lab/civilian.py",
+      "tests/recovery_lab/civilian.js"
+    ],
+    "tests/recovery_lab/README.md": [
+      "tests/recovery_lab/generate.py",
+      "tests/recovery_lab/lab.js",
+      "tests/recovery_lab/alternate_brace.py"
+    ],
+    "tests/water_review/README.md": [
+      "tests/water_review/WaterReview.judasproj",
+      "tests/water_review/desktop.py"
+    ],
+    "tests/world02/README.md": [
+      "tests/world02/harbour.py",
+      "tests/world02/corner.py",
+      "tests/world02/atlas.py"
+    ],
+    "tools/benchmarks/playable_combined/README.md": [
+      "tools/benchmarks/playable_combined/explorer.js"
+    ],
+    "tools/benchmarks/stress/README.md": [
+      "tools/benchmarks/stress/run.py",
+      "tools/benchmarks/stress/report.py",
+      "tools/benchmarks/stress/axial.py"
+    ],
+    "tools/demos/beacon_grove/README.md": [
+      "tools/demos/beacon_grove/player.js",
+      "tools/demos/beacon_grove/patrol.js"
+    ],
+    "tools/validation/parking/README.md": [
+      "tools/validation/parking/make_cart.py",
+      "tools/validation/parking/verify.py"
+    ],
+    "tools/validation/workshop_drop/README.md": [
+      "tools/validation/workshop_drop/author.py",
+      "tools/validation/workshop_drop/qualify.py"
+    ]
+  },
+  "records": {
+    "AGENTS.md": "Repository, version, release or storage policy. Retain at original path.",
+    "docs/ALPHA_SUPPORT_MATRIX.md": "Qualification and support record. Retain at original path.",
+    "docs/ALPHA_V2_0_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_1_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_2_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_3_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_4_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_5_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_6_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/ALPHA_V2_7_0_NOTES.md": "Release or compatibility record. Retain at original path.",
+    "docs/CURRENT_FINDINGS.md": "Qualification and support record. Retain at original path.",
+    "docs/DEVELOPMENT_READINESS.md": "Qualification and support record. Retain at original path.",
+    "docs/RELEASING.md": "Repository, version, release or storage policy. Retain at original path.",
+    "docs/V2_BREAKING_CHANGES.md": "Release or compatibility record. Retain at original path.",
+    "docs/VERSIONING.md": "Repository, version, release or storage policy. Retain at original path.",
+    "docs/WORKSPACE_STORAGE.md": "Repository, version, release or storage policy. Retain at original path.",
+    "docs/judasjs/API_INVENTORY.md": "Generated from public bindings and declarations. Check with scripts/check_judasjs_api.mjs.",
+    "docs/judasjs/native-export.md": "Archive only. Prototype compiler experiment superseded by docs/judasjs/compiled-projects.md.",
+    "docs/judasjs/native-worker-kernel.md": "Archive only. Prototype compiler experiment superseded by docs/judasjs/compiled-projects.md.",
+    "projects/portal_trail/MAP_SOURCES.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "releases/README.md": "Release or compatibility record. Retain at original path.",
+    "tests/fixtures/CURRENT_FIXTURES.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "tests/fixtures/ik/ASSET_PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "tests/fixtures/m58/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "tests/fixtures/model-runtime/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/STB_DXT_PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/STB_IMAGE_PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/android/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/cgltf/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/glad/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/imgui/README.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/meshoptimizer/LICENSE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/meshoptimizer/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/mikktspace/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/quickhull/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/recastnavigation/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/text/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/verblib/PROVENANCE.md": "Attribution, dependency or fixture provenance. Retain at original path.",
+    "third_party/windows/README.md": "Attribution, dependency or fixture provenance. Retain at original path."
+  },
+  "publicFamiliesByGuide": {
+    "docs/judasjs/ai.md": [
+      "AISenses",
+      "AITargetReservations",
+      "UtilityAgent"
+    ],
+    "docs/judasjs/animation-ragdolls.md": [
+      "Animation",
+      "Entity",
+      "Ragdoll"
+    ],
+    "docs/judasjs/audio.md": [
+      "Entity",
+      "audio"
+    ],
+    "docs/judasjs/character.md": [
+      "Character",
+      "Entity"
+    ],
+    "docs/judasjs/deformables.md": [
+      "Deformable",
+      "Entity"
+    ],
+    "docs/judasjs/effects-camera.md": [
+      "Entity",
+      "world"
+    ],
+    "docs/judasjs/engine.md": [
+      "engine"
+    ],
+    "docs/judasjs/entities.md": [
+      "Entity",
+      "entity",
+      "world"
+    ],
+    "docs/judasjs/fracture.md": [
+      "Entity",
+      "Fracture"
+    ],
+    "docs/judasjs/input.md": [
+      "console",
+      "documents",
+      "gps",
+      "input",
+      "microphone",
+      "notifications",
+      "permissions",
+      "photo",
+      "time"
+    ],
+    "docs/judasjs/lighting.md": [
+      "world"
+    ],
+    "docs/judasjs/local-multiplayer.md": [
+      "LocalPlayer",
+      "PlayerInput",
+      "players"
+    ],
+    "docs/judasjs/localization.md": [
+      "localization"
+    ],
+    "docs/judasjs/materials.md": [
+      "Entity",
+      "Material",
+      "world"
+    ],
+    "docs/judasjs/mods.md": [
+      "mods"
+    ],
+    "docs/judasjs/navigation.md": [
+      "Entity",
+      "NavigationAgent",
+      "navigation"
+    ],
+    "docs/judasjs/network.md": [
+      "NetworkEntity",
+      "network"
+    ],
+    "docs/judasjs/physics-2d.md": [
+      "Entity",
+      "physics"
+    ],
+    "docs/judasjs/physics.md": [
+      "Entity",
+      "EntityGravity",
+      "Joint",
+      "physics"
+    ],
+    "docs/judasjs/planetary-terrain.md": [
+      "Entity",
+      "world"
+    ],
+    "docs/judasjs/powertrains.md": [
+      "Entity",
+      "Powertrain"
+    ],
+    "docs/judasjs/profiling.md": [
+      "profiler"
+    ],
+    "docs/judasjs/saves.md": [
+      "saves"
+    ],
+    "docs/judasjs/scenes-state.md": [
+      "scenes",
+      "session"
+    ],
+    "docs/judasjs/scripting-diagnostics.md": [
+      "scripts"
+    ],
+    "docs/judasjs/settings.md": [
+      "settings"
+    ],
+    "docs/judasjs/signals.md": [
+      "signals"
+    ],
+    "docs/judasjs/sprite-animation.md": [
+      "Entity"
+    ],
+    "docs/judasjs/sprites-2d.md": [
+      "Entity",
+      "world"
+    ],
+    "docs/judasjs/streaming.md": [
+      "scenes"
+    ],
+    "docs/judasjs/terrain.md": [
+      "Entity",
+      "Terrain"
+    ],
+    "docs/judasjs/tilemaps-2d.md": [
+      "Entity"
+    ],
+    "docs/judasjs/ui.md": [
+      "UIDocument",
+      "UIElement",
+      "WorldMap",
+      "ui"
+    ],
+    "docs/judasjs/water.md": [
+      "Entity",
+      "GridWater",
+      "world"
+    ],
+    "docs/judasjs/weather.md": [
+      "Entity",
+      "Weather",
+      "weather"
+    ],
+    "docs/judasjs/wheels.md": [
+      "Entity",
+      "Wheel"
+    ]
+  },
+  "nativeRegistration": {
+    "World": "src/scripting/modules/World.cpp::RegisterWorldBindings",
+    "Terrain": "src/scripting/modules/Terrain.cpp::RegisterTerrainBindings",
+    "Environment": "src/scripting/modules/Environment.cpp::RegisterEnvironmentBindings",
+    "Water": "src/scripting/modules/Water.cpp::RegisterWaterBindings",
+    "Rendering": "src/scripting/modules/Rendering.cpp::RegisterRenderingBindings",
+    "Navigation": "src/scripting/modules/Navigation.cpp::RegisterNavigationBindings",
+    "Input": "src/scripting/modules/Input.cpp::RegisterInputBindings",
+    "Network": "src/scripting/modules/Network.cpp::RegisterNetworkBindings",
+    "Mechanics": "src/scripting/modules/Mechanics.cpp::RegisterMechanicsBindings",
+    "Characters": "src/scripting/modules/Characters.cpp::RegisterCharactersBindings",
+    "PhysicsQueries": "src/scripting/modules/PhysicsQueries.cpp::RegisterPhysicsQueriesBindings",
+    "PhysicsBodies": "src/scripting/modules/PhysicsBodies.cpp::RegisterPhysicsBodiesBindings",
+    "Animation": "src/scripting/modules/Animation.cpp::RegisterAnimationBindings",
+    "Audio": "src/scripting/modules/Audio.cpp::RegisterAudioBindings",
+    "Particles": "src/scripting/modules/Particles.cpp::RegisterParticlesBindings",
+    "UI": "src/scripting/modules/UI.cpp::RegisterUIBindings",
+    "Joints": "src/scripting/modules/Joints.cpp::RegisterJointsBindings",
+    "Runtime": "src/scripting/modules/Runtime.cpp::RegisterRuntimeBindings",
+    "AI": "src/scripting/modules/AI.cpp::RegisterAIBindings"
+  }
+}

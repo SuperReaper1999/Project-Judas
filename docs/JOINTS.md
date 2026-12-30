@@ -1,12 +1,10 @@
-# Rigid-body joints
+# Constrain two bodies
 
-Judas provides physical relationships between bodies. JavaScript decides what those relationships represent.
+Choose the free degrees of freedom first. Put both anchors at the same physical point, align the local frames and test with the motor disabled. Use a hinge for a one-axis stop. A Ball joint with rotational resistance still permits a complete turn.
 
-## Solver and ownership
+In this local review build, hinge stops also respond to remaining travel after contact and at chronological impacts. This candidate has a material performance regression in a dense rig pile. Do not assume this behaviour in published 2.6 or rely on an exact angle clamp. Inspect the signed hinge coordinate during impact separately from total relative rotation.
 
-`PhysicsWorld` owns joint records and generation-aware body references. `JointSolver` builds accumulated scalar impulse rows, alternates ten velocity iterations with the normal contact solver, and warm-starts subsequent steps. It uses body mass and world-space inverse inertia, local anchors and local frames. Constraint error becomes a velocity stabilization bias; joints never teleport poses. No-joint scenes keep the existing contact solve.
-
-New impact islands include connected joint bodies and solve passive constraint rows alongside contact rows. Under the accepted FTFT4 policy, mechanically coupled impacts are inelastic. Event solves omit motor/spring forcing and stabilization bias; the ordinary step applies those once. Persistent contacts, events and explicit queries retain their existing paths.
+Set `rotationalResistance` in N·m·s/rad to oppose motion on free axes. Zero adds no resistance. Ball uses three axes and a hinge uses its free axis. This is viscous drag without a target pose.
 
 ## Types and coordinates
 
@@ -46,7 +44,3 @@ if (joint?.valid) {
 ```
 
 Handles have monotonically assigned runtime identities. `valid` returns false after retirement; other stale operations throw a safe JS reference error. Invalid settings throw without applying changes. State exposes `active`, `enabled`, `coordinate`, `motorImpulse` and numeric type (fixed=0, hinge=1, ball=2, slider=3). Coordinate is sampled when constraint rows are prepared; it is not an extra geometric query after every pose change.
-
-## Explicit passive rotational resistance
-
-`JointConfiguration.rotationalResistance` (and the ordinary joint/ragdoll mapping inspector field) is a nonnegative viscous coefficient in N·m·s/rad. Default **0** preserves existing content. Ball joints resist all three free angular axes; hinges resist their free axis. It is solved implicitly alongside contacts and constraints, has no target pose, and does not force sleep. Fixed/slider joints do not use it. The post-authoring Skate adaptation authors 0.05 on the free head and right-foot joints; the unchanged rig and its continued-motion observations remain in the original review and corrective baseline evidence.

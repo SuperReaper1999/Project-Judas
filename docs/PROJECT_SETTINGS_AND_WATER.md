@@ -1,5 +1,7 @@
-# Project Settings and water
+# Draw a lake, river or coast
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Shape lakes, rivers and coasts with Water Brush | #terrain-v2-lake-basic-water -->
+
+Use Basic for authored bounds and current. Choose Advanced for physical displacement and a finite grid budget. Save the terrain and project settings before testing an edit. Inspect banks and swim across a join in Play. A contiguous brush footprint does not automatically connect two independent grids.
 
 Open **File → Project Settings**. Save project settings separately from the scene. Stop and restart Play after policy changes; controls are locked during Play. Unsaved project changes participate in the normal Save/Discard/Cancel workflow.
 

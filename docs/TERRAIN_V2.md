@@ -1,14 +1,11 @@
-# Terrain authoring, runtime and persistence
+# Create a landscape and edit across a seam
 
-Terrain V2 has one editable source for heightfields, local sparse excavation,
-materials, collision, navigation and saves. Native assets and runtime procedural
-sources share the terrain owner. The retired bounded-volume and terrain-to-static-
-mesh authoring pipelines are not alternate V2 backends.
+Create one tile and add a matching neighbour. Brush across their shared edge. Inspect the visual surface and collision from both sides. Apply an edit, undo it and reopen the saved scene. Editor footprint discovery and script publication have different admission limits.
 
 ## Create and edit a landscape
 
 Open `projects/terrain_v2_workshop/terrain_v2_workshop.judasproj` with the editor.
-For a new project choose **World → Terrain tools → Create Terrain V2 landscape**:
+With a saved project open, choose **Window → World → Terrain tools**, then **New landscape**. Choose a source type from
 Flat, Highlands, Island or Import heightmap. The transaction writes source/native
 asset/preview/recipe, creates the scene owner, selects it and opens brushes.
 Add component → New landscape uses the same workflow.

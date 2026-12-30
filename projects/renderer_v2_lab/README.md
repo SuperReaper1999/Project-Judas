@@ -1,4 +1,6 @@
-# Judas Renderer V2 Workshop
+# Compare render paths with a fixed view
+
+Open `renderer_v2_lab.judasproj` in the editor. Set a repeatable camera and change one setting. Verify visible geometry and the selected backend before reading the frame counters.
 
 An ordinary editable project for comparing real rendering workloads. It reuses
 The Light Factory's authoring foundation and public JudasJS/scene APIs, with a new
@@ -70,36 +72,3 @@ manual edits first. Pillow is an authoring dependency for regenerating the PNGs,
 not a runtime/export dependency. The generator itself is retained as source.
 The copied DejaVu font includes its redistribution licence in `Assets/fonts/`.
 All new material/texture source artwork is original procedural workshop content.
-
-## Functional smoke route
-
-```sh
-JUDAS_WORLD_STATE=none \
-XDG_DATA_HOME=/tmp/judas-renderer-v2-workshop-user \
-JUDAS_TEST_SCRIPT="$PWD/projects/renderer_v2_lab/Tests/smoke.test" \
-build/judas projects/renderer_v2_lab/renderer_v2_lab.judasproj
-```
-
-Use a fresh writable user-data location. This route checks actual scene changes,
-save/load, pause, local views, monitor toggles and reset through the game's normal
-logical inputs. It is a functional control, not real-time performance evidence:
-the fixed-clock harness does not draw every unrequested frame.
-
-## Scope and human review
-
-The scene contains no physics bodies: it isolates rendering without changing any
-engine physics setting. Real games must budget simulation and rendering together.
-GPU path/capabilities are selected by the engine, not altered by this game. A
-newer OpenGL version alone does not establish faster rendering. Android/browser
-and native Windows results belong to their own qualification records.
-
-1. Let the starting watch camera run, then try free flight and hand control back.
-2. Select every case. Check material normals, sprite transparency/order and
-   particle appearance; use the editor profiler instead of assuming a low presentation rate is GPU cost.
-3. Toggle shadows, monitors and split views separately. Verify all views remain
-   correct and ordinary controls work after returning to the first case.
-4. Save, change case and load; pause/resume; reset. Edit/save/reopen the project
-   and play a relocated standalone export.
-
-Human acceptance and reproducible renderer measurements are recorded separately;
-this lab does not assert that every GPU can run every stress case at 60 Hz.

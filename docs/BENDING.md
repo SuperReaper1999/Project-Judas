@@ -1,4 +1,32 @@
-# Material bending and plasticity
+# Author a beam that can yield
+
+Choose an intact cross-section, support it and apply an offset load. Compare unloading below yield with unloading after yielding. Check the residual shape before increasing the load to fracture. Changing a visual mesh alone adds no load path.
+
+## Authoring
+
+Add a **Deformable** component in the normal inspector. Use **Create tetrahedral
+block** for an unpartitioned elastic/plastic solid, or **Create bendable structural
+block** for a cohesive solid with section-based failure. Set resolution and size,
+then density, solid shear/volume compliance, damping and optional plastic settings.
+Named node groups provide world/body/bone attachments and force application.
+
+For a partitioned asset, **Structural section stress (structure/bending opt-in)** is available
+for both soft and rigid cells. Edit family strengths in Pa, select an interface
+to edit its overrides, and preview material groups/interfaces. Zero override
+inherits the family value. Changing a shared cook affects every instance and
+changes strict saved-content compatibility. World/static/bone attachments are
+prescribed supports; dynamic-body attachments exchange finite reaction.
+
+```sh
+./build/judas_deformable_bake flex-structure OUTPUT.judasdeform \
+    nx ny nz width height depth [tension shear compliance]
+```
+
+The existing explicit partition importer also accepts a non-rigid structural
+cook. Geometry, positive tetrahedral orientation, interface correspondence,
+nonoverlap, area and section conditioning are validated. Existing versions 1/2
+remain valid; opted-in section cooks use `JudasDeformable3`. There is no arbitrary
+mesh cutting or tetrahedralization service.
 
 ## One material, geometry and ownership path
 
@@ -74,32 +102,6 @@ or increasing loads can create more failures, but there is no damage-per-frame
 counter, fatigue model or arbitrary crack propagation. Plastic yield and brittle
 interface strength remain separate settings. Element inversion/nonfinite state
 stops with a diagnostic; that diagnostic is not material-strength fracture.
-
-## Authoring
-
-Add a **Deformable** component in the normal inspector. Use **Create tetrahedral
-block** for an unpartitioned elastic/plastic solid, or **Create bendable structural
-block** for a cohesive solid with section-based failure. Set resolution and size,
-then density, solid shear/volume compliance, damping and optional plastic settings.
-Named node groups provide world/body/bone attachments and force application.
-
-For a partitioned asset, **Structural section stress (structure/bending opt-in)** is available
-for both soft and rigid cells. Edit family strengths in Pa, select an interface
-to edit its overrides, and preview material groups/interfaces. Zero override
-inherits the family value. Changing a shared cook affects every instance and
-changes strict saved-content compatibility. World/static/bone attachments are
-prescribed supports; dynamic-body attachments exchange finite reaction.
-
-```sh
-./build/judas_deformable_bake flex-structure OUTPUT.judasdeform \
-    nx ny nz width height depth [tension shear compliance]
-```
-
-The existing explicit partition importer also accepts a non-rigid structural
-cook. Geometry, positive tetrahedral orientation, interface correspondence,
-nonoverlap, area and section conditioning are validated. Existing versions 1/2
-remain valid; opted-in section cooks use `JudasDeformable3`. There is no arbitrary
-mesh cutting or tetrahedralization service.
 
 ## JavaScript, persistence and residency
 

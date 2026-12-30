@@ -1,64 +1,7 @@
-# Game AI: decisions and project-owned actions
+# Give an NPC a choice
 <!-- judas-feature: 2.6.0-alpha.1 | Example | Try persistent memories, conversations, promises and daily routines -->
 
-Judas provides an optional Utility AI decision mechanism. It does not contain
-predefined combat, hunger, personality, cover selection or social simulation.
-Developers define candidate actions/targets and sensed facts; native scoring
-selects a candidate. Ordinary project action callbacks perform the gameplay.
-No machine learning, model download or external service is involved.
-
-A tiny enemy can offer `patrol` and `hide`. A simulated person can offer meals,
-beds, work and conversations. Both use the same decisions, action lifecycle,
-cooldowns and inspection; the smaller project need not adopt the larger policy.
-
-See also the optional [Community Workshop](../tests/living_world/README.md) for project-owned memories and relationships. Its Experimental examples cover
-firsthand witnessing, addressed reports, competing accounts, trust after
-verification, personal commitments, [daily routines](../tests/living_world/README.md#village-shifts-p6), [paired work](../tests/living_world/README.md#garden-partners-p7), [community decisions](../tests/living_world/README.md#village-store-p8), [resource shortages](../tests/living_world/README.md#village-harvest-p9), [barter](../tests/living_world/README.md#market-day-p10), [Harvest Pact](../tests/living_world/README.md#harvest-pact-p11), [Valley Survey](../tests/living_world/README.md#valley-survey-p12) and the 3D [Mill Survey](../tests/living_world/README.md#mill-survey-p13).
-They are source fixtures. Games choose what to observe, save and reward.
-
-Start with the editable [Little Haven project](../projects/ai_workshop/README.md)
-and the [JudasJS API](judasjs/ai.md). Navigation and movement remain existing
-subsystems, not a second AI-owned physics engine.
-
-## System map
-
-```mermaid
-flowchart LR
-    Q["Native queries, sensing and target leases"] --> F["Game script assembles candidates and facts"]
-    E["Game events, needs and schedules"] --> F
-    F --> U["Native UtilityAgent validates, scores and selects"]
-    U --> X["JudasJS invokes game action callbacks"]
-    X --> N["Optional navigation destination and traversal"]
-    N --> M["Game movement intent"]
-    X --> M
-    M --> P["CharacterMotor or physics resolves motion"]
-    P --> A["Animation, IK and presentation"]
-    P -. "new observations" .-> Q
-    X --> S["Game state, explicit AI snapshot and save/region capture"]
-```
-
-This is one way to compose the systems. Each connection above is game-owned
-unless the corresponding component or call explicitly supplies it. For
-example, a script can use a handwritten state machine with navigation or can
-use Utility AI for a stationary trader with no motor.
-
-| System | Engine ownership and game-facing entry point | Game responsibility |
-| --- | --- | --- |
-| Utility decisions | `UtilityAgent` and `UtilityDecision` in [the JudasJS reference](judasjs/ai.md). [UtilityAI.cpp](../src/UtilityAI.cpp) validates and scores data, tracks selection/timers and produces diagnostics. [ScriptUtilityAI.cpp](../src/ScriptUtilityAI.cpp) owns native decision instances for their script slots. | Define what an actor values, offer relevant facts and candidates, choose when to call `tick`, and implement actions. |
-| Action execution and events | The [JudasJS wrapper](../src/scripting/library/AI.h) dispatches synchronous action handlers. [Signals](judasjs/signals.md) delivers bounded phase-specific events. Physical events and animation markers have their own subscriptions or callbacks. | Implement action progress, effects and interruption. Signals can dirty observations or trigger game policy. They do not directly wake or reschedule a UtilityAgent. |
-| Sensing and queries | `AISenses.sample`, `world.queryTags`, `world.overlap`, and [physics queries](judasjs/physics.md) use published state. `world.lightExposure` queries [direct lighting and collision occlusion](LUCIFER_V2.md), independently of shadow-map quality. | Select target and occluder layers, limits, cadence and meaning. Apply hearing, memory, faction, desirability and threat rules. |
-| Target leases | `AITargetReservations` wraps the [world-session lease board](../src/AIReservations.cpp). A scope can acquire, renew, test and release a string key. Capacity and expiry are bounded. | Agree on stable resource keys, revalidate targets, renew only needed claims, and release them when finished. Job fairness and resource ownership remain game policy. |
-| Navigation assets and runtime | [Recast/Detour navigation](NAVIGATION.md) provides authored area/profile filters, baked surfaces, source-owned terrain navigation, incremental TileCache obstacles, and links. `navigation.sample/path/raycast` query live surfaces. `entity.navigation` provides a `NavigationAgent` with a destination, progress, optional avoidance and advisory steering. [NavigationSystem.cpp](../src/NavigationSystem.cpp) owns routes and navigation state. | Select destinations and repath policy, handle failed/partial routes, submit movement, cross authored links and call `completeLink()`. Task selection and movement remain game-owned. |
-| Physical movement and animation | [CharacterMotor](CHARACTER_MOTOR.md) resolves collision and gravity. Scripts may also use native kinematic/rigid/planar motion. [Animation](ANIMATION.md), animation events, IK and physical animation consume the same authoritative world and pose state. | Convert steering or intent into motion, choose gait/clip, and use animation/contact events to time gameplay. Utility AI does not own a skeleton or solver. |
-| Persistence, streaming and fidelity | [SaveService and participants](PERSISTENCE.md) capture published state. [Streaming](WORLD_STREAMING.md) can suspend supported regions, and [native fidelity policy](../src/FidelityPolicy.h) can change the physics representation of eligible managed entities. [RuntimeWorld.cpp](../src/RuntimeWorld.cpp) applies the authored distance policy only when configured. | Keep resumable gameplay data in script `state`, reacquire live handles, and explicitly decide which distant decisions or outcomes to simulate. Physical fidelity policy is separate from scheduling AI callbacks. |
-| Authoring and proof | The editor owns definition creation, authoring and live inspection. The [registered suite](../tools/validation/suites.json) covers `utility-ai`, `utility-ai-script`, `utility-ai-editor`, `utility-ai-application`, `ai-sensing` and `ai-sensing-script`. [Little Haven](../projects/ai_workshop/README.md) exercises real decisions, effects, save and lifecycle. | Use the app to qualify your policy with game outcomes and negative controls, such as a removed target or an unreachable route. |
-
-The engine has no general behaviour-tree, GOAP, HTN, squad, dialogue, job
-allocation or learned-agent runtime. Detour adaptive avoidance is local guidance
-for participating navigation agents. The runtime uses Detour’s avoidance sampler within its own navigation-agent loop.
-The engine's 2D physics/sensing APIs support planar actors, while baked
-navigation is oriented surface navigation and has no volumetric swimming or
-flying planner.
+Start with an idle action and a second action that needs a visible target. Inspect the candidates, scores and chosen action before adding movement. Block sight, remove the target and restore a save. Make the game decide what to remember and when to release a reservation. See the [script interface](judasjs/ai.md).
 
 ## Start with a selected object
 
@@ -254,121 +197,6 @@ and measure sensing/action cost as well as native decision cost.
 No agent means no decision evaluation. The framework does not run an unconditional
 world scan or spawn sensors for projects that do not use it.
 
-## Measured scaling on the Alpha V2.1.0 checkpoint
-
-These are Linux Release measurements on a Ryzen 5 5600 at Experimental
-`e1d153a0`. The synthetic figures summarize three runs with 120 timed fixed
-ticks per run after warm-up. They measure script or evaluator work in isolation.
-They provide context for budgets and cannot predict whole-game FPS. The
-maintained [UtilityAIBenchmark](../tools/benchmarks/UtilityAIBenchmark.cpp)
-reproduces the registered-slot and agent population rows.
-
-```sh
-cmake --build build --target judas_utility_ai_benchmark
-./build/judas_utility_ai_benchmark
-```
-
-| Script-only workload | Median / p95 per fixed tick |
-| --- | ---: |
-| 100 registered idle callbacks, no UtilityAgent | 0.011 / 0.012 ms |
-| 500 registered idle callbacks, no UtilityAgent | 0.061 / 0.065 ms |
-| 100 agents, staggered 0.2 s decision interval | 1.49 / 1.55 ms |
-| 500 agents, same per-agent workload | 7.72 / 7.95 ms |
-| 100 agents, 1 s interval in the snapshot-frequency control | 1.14 / 1.28 ms |
-| 100 agents, 0.2 s interval in the same control | 1.54 / 2.04 ms |
-| Same control, snapshot every tick | 2.66 / 3.24 ms |
-| Same control, snapshot every 60 ticks | 1.56 / 2.08 ms |
-| 100 slots with only 20 live agents | 0.33 / 0.45 ms |
-| 20 live agents with the other 80 script slots disabled | 0.32 / 0.44 ms |
-
-The last two rows isolate a deliberate game scheduling decision and the extra
-cost of visiting idle slots. They do not time a region unload, save, or cold
-activation. Active gameplay must still run its time-sensitive maintenance
-regardless of how often it asks for a new decision.
-
-Native C++ tests with prepared candidate JSON measured 0.107 ms per due tick
-at 4 actions, 2 considerations and 8 candidates. Raising actions to 64 while
-keeping the same candidates increased that to 0.298 ms and raised native
-snapshot cost from 0.013 to 0.168 ms. Raising considerations from 2 to 16 with
-4 actions and 8 candidates increased a due tick to 0.462 ms. At the original
-definition size, growing from 8 to 32, 128 and 256 candidates produced
-0.107, 0.378, 1.484 and 3.067 ms per evaluation. Those values include native
-validation, scoring, diagnostic construction and result JSON. JavaScript
-candidate generation, pathfinding and world calls are outside that benchmark.
-
-An interleaved follow-up on the same host retained the diagnostic output
-while eliminating copies of immutable definitions and decision rows. Native
-median due-tick time fell from 110 to 77 µs with 4 actions, 2 considerations
-and 8 candidates, and from 3.07 to 2.49 ms with 256 candidates. In the
-script-bridge benchmark, median steps fell from 1.49 to 1.40 ms at 100
-active agents and from 7.71 to 7.16 ms at 500 active agents. These runs
-measure fixed script work and exclude rendering and movement.
-
-In a separate baseline lifecycle control, a four-action definition took about
-0.036 ms to construct, 0.055 ms to restore and 0.007 ms to retire. At 64
-actions those costs were about 0.53, 0.71 and 0.10 ms. These samples time one
-fresh C++ agent and an already captured snapshot. VM setup, disk reads,
-region publication and gameplay rehydration have their own costs.
-
-On TWOJ's `Linux-20261122-171528` fixture, the default island views showed
-no steady native UtilityAI calls in 38 sampled ticks. A separate disposable
-Millbrook spawn exercised four resident `aiTick` calls per sampled step.
-In 32 late-window thread-clock samples, all scripts accounted for 1.95 ms
-of CPU inside QuickJS plus 1.66 ms in synchronous native calls. The native
-`aiTick` entry averaged 0.257 ms per fixed tick including binding overhead.
-Of that time, 0.055 ms was native scoring and selection with diagnostic
-construction, about 0.060 ms was parsing the reply into JS, and about
-0.059 ms was building outgoing JSON. A full snapshot averaged 0.048 ms when
-called and about 0.010 ms per tick at the observed cadence. Explicit sensing
-cost about 0.069 ms per tick and navigation update about 0.064 ms. Pre-physics
-character motors cost about 1.33 ms. A separate sampled capture attributed
-0.182 ms per tick to the game candidate function, including any engine
-queries it made. Character callbacks took 3.15 ms inclusive and character
-persistence within them took 0.069 ms. These overlapping measurements
-describe composition of the fixed step. Compare the enclosing scopes only
-once when accounting for frame time.
-
-TWOJ owns its candidate lists, resident needs, job rules, crowd partitioning
-and persistence cadence. The frozen export already snapshots on transitions
-and evaluations and advances saved clocks from ordinary tick results between
-them. It also requests detailed `inspection` after evaluated ticks, which
-averaged 0.053 ms per fixed tick in this sample. An evaluated `tick` already
-returns `candidates`. A game that needs the same evaluated rows can use that
-return value, after checking how completion inside an action affects the
-result, and avoid a second inspection and conversion.
-
-### Next measured engine opportunities
-
-1. **Reduce due-tick encoding.** Native evaluation shares the immutable
-   definition, stages mutable decision inputs, and serializes the new
-   diagnostic rows without deep-copying them for the reply. The script bridge
-   still parses that reply into JS. A typed internal representation is worth
-   evaluating for large active populations. Preserve scores, ordering,
-   inspection and save bytes when comparing implementations.
-2. **Bound candidate processing.** Set `maxCandidates` when constructing
-   the sensor, for example `new AISenses({maxCandidates: 128})`. The
-   broadphase still collects every matching body. The sensor examines
-   only the first `maxCandidates` matches before sorting eligible targets
-   by distance and entity ID. Check `truncated` before assuming that the
-   nearest returned target is the nearest in the whole search area.
-   Profile dense fields before proposing a bounded world-query collector or
-   shared read-only candidate data. Preserve deterministic ordering and the
-   existing truncation contract. Normal cast batches already solve the common
-   repeated-filter and bridge-crossing case.
-3. **Profile avoidance at crowd scale.** Navigation accepts at most 32 nearby
-   inputs per agent but can scan the ordered agent set to find them. A stable
-   spatial index could help a large same-surface crowd. The measured Millbrook
-   navigation share is small. Any worker experiment needs independent query
-   state over an immutable published navigation revision.
-4. **Keep cadence and persistence in game policy.** Use staggered decisions,
-   lazy candidate functions, event-invalidated facts and safe snapshot
-   boundaries before adding another scheduler. An engine request to
-   reevaluate on the next fixed tick could be useful if a game cannot meet a
-   measured latency requirement with current signals and intervals. Do not
-   use `finish` as a generic wakeup. It completes or fails a real action.
-   A native sensor, route or agent handle cannot be saved or transferred to a
-   worker as an opaque continuation.
-
 ## Inspection and persistence
 
 The **Live decisions** tab exposes every named runtime agent, independently of
@@ -476,3 +304,43 @@ attack still needs valid collision/hit timing; a chosen route can still fail.
 Use runtime evidence to distinguish a bad score, missing fact, invalid target,
 blocked action and unsupported world lifecycle. Do not assume a plausible-looking
 NPC demonstrates save/export or multiplayer correctness.
+
+## System map
+
+```mermaid
+flowchart LR
+    Q["Native queries, sensing and target leases"] --> F["Game script assembles candidates and facts"]
+    E["Game events, needs and schedules"] --> F
+    F --> U["Native UtilityAgent validates, scores and selects"]
+    U --> X["JudasJS invokes game action callbacks"]
+    X --> N["Optional navigation destination and traversal"]
+    N --> M["Game movement intent"]
+    X --> M
+    M --> P["CharacterMotor or physics resolves motion"]
+    P --> A["Animation, IK and presentation"]
+    P -. "new observations" .-> Q
+    X --> S["Game state, explicit AI snapshot and save/region capture"]
+```
+
+This is one way to compose the systems. Each connection above is game-owned
+unless the corresponding component or call explicitly supplies it. For
+example, a script can use a handwritten state machine with navigation or can
+use Utility AI for a stationary trader with no motor.
+
+| System | Engine ownership and game-facing entry point | Game responsibility |
+| --- | --- | --- |
+| Utility decisions | `UtilityAgent` and `UtilityDecision` in [the JudasJS reference](judasjs/ai.md). [UtilityAI.cpp](../src/UtilityAI.cpp) validates and scores data, tracks selection/timers and produces diagnostics. [ScriptUtilityAI.cpp](../src/ScriptUtilityAI.cpp) owns native decision instances for their script slots. | Define what an actor values, offer relevant facts and candidates, choose when to call `tick`, and implement actions. |
+| Action execution and events | The [JudasJS wrapper](../src/scripting/library/AI.h) dispatches synchronous action handlers. [Signals](judasjs/signals.md) delivers bounded phase-specific events. Physical events and animation markers have their own subscriptions or callbacks. | Implement action progress, effects and interruption. Signals can dirty observations or trigger game policy. They do not directly wake or reschedule a UtilityAgent. |
+| Sensing and queries | `AISenses.sample`, `world.queryTags`, `world.overlap`, and [physics queries](judasjs/physics.md) use published state. `world.lightExposure` queries [direct lighting and collision occlusion](LUCIFER_V2.md), independently of shadow-map quality. | Select target and occluder layers, limits, cadence and meaning. Apply hearing, memory, faction, desirability and threat rules. |
+| Target leases | `AITargetReservations` wraps the [world-session lease board](../src/AIReservations.cpp). A scope can acquire, renew, test and release a string key. Capacity and expiry are bounded. | Agree on stable resource keys, revalidate targets, renew only needed claims, and release them when finished. Job fairness and resource ownership remain game policy. |
+| Navigation assets and runtime | [Recast/Detour navigation](NAVIGATION.md) provides authored area/profile filters, baked surfaces, source-owned terrain navigation, incremental TileCache obstacles, and links. `navigation.sample/path/raycast` query live surfaces. `entity.navigation` provides a `NavigationAgent` with a destination, progress, optional avoidance and advisory steering. [NavigationSystem.cpp](../src/NavigationSystem.cpp) owns routes and navigation state. | Select destinations and repath policy, handle failed/partial routes, submit movement, cross authored links and call `completeLink()`. Task selection and movement remain game-owned. |
+| Physical movement and animation | [CharacterMotor](CHARACTER_MOTOR.md) resolves collision and gravity. Scripts may also use native kinematic/rigid/planar motion. [Animation](ANIMATION.md), animation events, IK and physical animation consume the same authoritative world and pose state. | Convert steering or intent into motion, choose gait/clip, and use animation/contact events to time gameplay. Utility AI does not own a skeleton or solver. |
+| Persistence, streaming and fidelity | [SaveService and participants](PERSISTENCE.md) capture published state. [Streaming](WORLD_STREAMING.md) can suspend supported regions, and [native fidelity policy](../src/FidelityPolicy.h) can change the physics representation of eligible managed entities. [RuntimeWorld.cpp](../src/RuntimeWorld.cpp) applies the authored distance policy only when configured. | Keep resumable gameplay data in script `state`, reacquire live handles, and explicitly decide which distant decisions or outcomes to simulate. Physical fidelity policy is separate from scheduling AI callbacks. |
+| Authoring and proof | The editor owns definition creation, authoring and live inspection. The [registered suite](../tools/validation/suites.json) covers `utility-ai`, `utility-ai-script`, `utility-ai-editor`, `utility-ai-application`, `ai-sensing` and `ai-sensing-script`. [Little Haven](../projects/ai_workshop/README.md) exercises real decisions, effects, save and lifecycle. | Use the app to qualify your policy with game outcomes and negative controls, such as a removed target or an unreachable route. |
+
+The engine has no general behaviour-tree, GOAP, HTN, squad, dialogue, job
+allocation or learned-agent runtime. Detour adaptive avoidance is local guidance
+for participating navigation agents. The runtime uses Detour’s avoidance sampler within its own navigation-agent loop.
+The engine's 2D physics/sensing APIs support planar actors, while baked
+navigation is oriented surface navigation and has no volumetric swimming or
+flying planner.

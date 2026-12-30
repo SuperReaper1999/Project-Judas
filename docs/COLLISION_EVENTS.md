@@ -1,12 +1,6 @@
-# Collision and sensor events
+# Handle contact once
 
-Judas reports contact; project JavaScript decides what it means. Scene body
-inspectors expose **Sensor (events, no response)** and **Collider enabled**.
-These optional authored fields serialize through scenes and normal prefab
-properties/overrides. Legacy bodies remain enabled, non-sensor solid bodies.
-The optional `Judas.BodySensor.1` fingerprint extension identifies changed
-sensor/enable metadata; existing no-sensor baselines retain their bytes.
-No scene or save format version bump is needed.
+Register the script on the intended participant. Log the other owner at entry, continued contact and separation. Test a sensor next to a solid. Contact reporting alone should not be used to infer a resolving impulse.
 
 ## Authoritative path
 

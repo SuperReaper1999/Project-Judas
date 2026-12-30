@@ -1,4 +1,6 @@
-# Satchel Menu Workshop
+# Move an inventory item
+
+Open `Satchel_Menu_Workshop.judasproj` in the editor. Drag an item into another slot, then drop it outside the inventory. Verify cancellation and focus when returning to play.
 
 An editable inventory/pause menu demonstrating native drag requests and a live
 3D equipment preview. Requires Alpha 1.2.2 or a newer compatible engine build.

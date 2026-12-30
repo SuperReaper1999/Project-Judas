@@ -1,21 +1,6 @@
-# Game Water authoring and runtime workflow
+# Interact with grid water
 
-An authoritative fixed-update script can request idle simulation suspension
-with `entity.gridWater.setSimulationSuspended(true)`. The current water
-state and surface remain resident. An overlapping dynamic, kinematic or
-query-only body, or an explicit impulse or volume change, forces a solver
-step. Clear the request before the player approaches a region. The request
-is runtime policy and scripts should reapply it after loading. A save still
-stores the exact fluid state, and `state.simulationSuspended` reports whether
-the last solver boundary skipped work.
-
-**V2 source preview on Experimental; project opt-in in every build channel.** Grid Water V2 now
-uses normal Fluid Volume scene components, RuntimeWorld, JudasJS, CharacterMotor,
-editor authoring, Renderer V2 and the regular save/export workflow. Main,
-published V1 SDKs and Basic Water remain unchanged. The obsolete Alpha channel restriction is removed in V2.
-
-The editable game is [Water V2 Workshop](../projects/water_v2_workshop/README.md).
-The [Water API](judasjs/water.md) lists exact scene keys, handles and receipts.
+Choose an Advanced body and confirm its initial fill. Sample a point above and below the surface. Apply one impulse and check the surface, local velocity and body motion separately. A suspension request can be overridden by activity.
 
 ## Build and play the editable project
 
@@ -145,13 +130,6 @@ tests, not identical-geometry comparisons with the microscopic research solver.
   return actual accepted cubic metres and preserve the unaccepted amount for game
   rules. A sealed/full positive receiver applies backpressure. Sources do not
   represent portable pipes between independent grids.
-- The headless `game-water-shore` regression exercises the existing wave drive
-  and controlled sea edge against an authored sloping **static box**, with
-  sloped-undriven and flat-undriven controls. It checks physical wet witnesses,
-  body contact/immersion and the water ledgers. Its `--shore-write DIR` and
-  `--shore-read DIR` modes exercise a separate-process continuation through the
-  high-to-low target change. This single coarse fixture does not qualify Terrain
-  V2 coastlines, breaking surf, general run-up or platform/visual acceptance.
 - Features thinner than the fixed sampling resolution may close/disappear.
   Unresolved bubbles/foam use the documented coarse closure. Air waves, capillarity,
   cavitation and scientific force/torque fidelity remain outside the model.
@@ -172,6 +150,13 @@ tests, not identical-geometry comparisons with the microscopic research solver.
   apply; oversized saves reject instead of truncating.
 - Network replication of advanced water is unsupported. The existing entity
   admission check reports it; a background grid is not implicitly synchronized.
-- Linux source-build/relocated-export qualification is separate from release and
-  hardware acceptance. No new Windows, Android or browser qualification is claimed.
-  The runtime uses portable C++/existing rendering, with no new compute dependency.
+
+## Suspend an idle domain
+An authoritative fixed-update script can request idle simulation suspension
+with `entity.gridWater.setSimulationSuspended(true)`. The current water
+state and surface remain resident. An overlapping dynamic, kinematic or
+query-only body, or an explicit impulse or volume change, forces a solver
+step. Clear the request before the player approaches a region. The request
+is runtime policy and scripts should reapply it after loading. A save still
+stores the exact fluid state, and `state.simulationSuspended` reports whether
+the last solver boundary skipped work.

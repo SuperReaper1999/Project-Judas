@@ -1,27 +1,6 @@
-# Weather, atmosphere and presentation
+# Apply weather locally
 
-## Ownership and source map
-
-Weather is optional prescribed environment state, GPU presentation and opt-in
-rigid-body loading. Judas owns those mechanisms. Project JavaScript chooses
-weather changes, game meaning and demonstration sequences.
-
-| Responsibility | Source / owner |
-|---|---|
-| Profiles, spatial frames, interpolation, gust/vortex samples, deterministic events, explicit core continuation | `src/Weather.h`, `src/Weather.cpp` |
-| Published region composition, ordinary force application, shelter queries, delayed thunder and per-world lifetime | `src/WorldWeather.cpp`, `RuntimeWorld` |
-| Fixed ordering | `src/Simulation.cpp` |
-| GPU resources, 3D cloud density, sky/fog, precipitation/funnels and material effects | `src/RendererWeather.inl`, included by `src/Renderer.cpp`; Renderer owns all GL |
-| Main/secondary view preparation | `src/WorldPresentation.cpp` |
-| Authored component properties, prefab equality and serialization | `src/Scene.h`, `src/Scene.cpp`, `src/SceneSerialization.cpp` |
-| Inspector and non-playing preview | `src/editor/ComponentEditors.cpp`, `src/editor/EditorApplication.cpp` |
-| Full-world continuation and retained-region archive | `src/WorldPersistence.cpp`, `src/SaveService.cpp`, `src/WorldStreaming.cpp` |
-| Public script handles, types and inventory | `src/ScriptSystem.cpp`, `docs/judas.d.ts`, `docs/judasjs/` |
-
-Existing `AtmosphereField` remains the M26 hydrostatic gas model. Weather does not
-replace it, alter gravity selection, run an atmospheric fluid solve or create a
-second physics world. No weather component means no weather field/force work;
-renderer resources initialize lazily when an enabled weather view is prepared.
+Choose a global field and one region with a contrasting wind. Check the boundary with a moving object. Verify physical coupling and the rendered sky independently. Enable consumers explicitly where necessary.
 
 ## Authoring
 
@@ -72,6 +51,29 @@ owns the running clock, transitions, wind forces and thunder.
 
 Malformed descriptors, nonfinite values, unknown fields and unsupported versions
 reject rather than publishing a partially decoded component.
+
+## Ownership and source map
+
+Weather is optional prescribed environment state, GPU presentation and opt-in
+rigid-body loading. Judas owns those mechanisms. Project JavaScript chooses
+weather changes, game meaning and demonstration sequences.
+
+| Responsibility | Source / owner |
+|---|---|
+| Profiles, spatial frames, interpolation, gust/vortex samples, deterministic events, explicit core continuation | `src/Weather.h`, `src/Weather.cpp` |
+| Published region composition, ordinary force application, shelter queries, delayed thunder and per-world lifetime | `src/WorldWeather.cpp`, `RuntimeWorld` |
+| Fixed ordering | `src/Simulation.cpp` |
+| GPU resources, 3D cloud density, sky/fog, precipitation/funnels and material effects | `src/RendererWeather.inl`, included by `src/Renderer.cpp`; Renderer owns all GL |
+| Main/secondary view preparation | `src/WorldPresentation.cpp` |
+| Authored component properties, prefab equality and serialization | `src/Scene.h`, `src/Scene.cpp`, `src/SceneSerialization.cpp` |
+| Inspector and non-playing preview | `src/editor/ComponentEditors.cpp`, `src/editor/EditorApplication.cpp` |
+| Full-world continuation and retained-region archive | `src/WorldPersistence.cpp`, `src/SaveService.cpp`, `src/WorldStreaming.cpp` |
+| Public script handles, types and inventory | `src/ScriptSystem.cpp`, `docs/judas.d.ts`, `docs/judasjs/` |
+
+Existing `AtmosphereField` remains the hydrostatic gas model. Weather does not
+replace it, alter gravity selection, run an atmospheric fluid solve or create a
+second physics world. No weather component means no weather field/force work;
+renderer resources initialize lazily when an enabled weather view is prepared.
 
 ## Authoritative update and physical approximations
 
@@ -127,7 +129,7 @@ the body centre and supplies no distributed lift, aerodynamic torque, cloth or
 reaction momentum into the prescribed atmosphere. Accepted area/Cd/acceleration
 bounds are 0–10,000 m², 0–10 and 0–1,000 m/s².
 
-The existing M26 celestial vehicle already receiving whole-body `AtmosphereField`
+The celestial vehicle already receiving whole-body `AtmosphereField`
 drag is explicitly skipped by weather response. Equivalent aerodynamic drag is
 not applied twice. Other existing gravity, contact, wheel and mechanical owners
 remain unchanged.

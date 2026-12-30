@@ -1,9 +1,6 @@
-# Beacon Grove
+# Edit a top-down collection game
 
-A short, complete native 2D game built from Judas's fresh top-down starter.
-Recover three lantern cells, restore the east beacon, and escape its locked gate.
-Avoid the west brambles and the moving grove wisp. Three hits mean defeat; retry
-as often as you like. A supply crate is an ordinary pushable physical object.
+Open `Beacon_Grove.judasproj` in the editor. Play one objective through completion, then inspect the object and its script. Check that pausing suspends progress before changing the rules.
 
 ## Play
 
@@ -72,24 +69,11 @@ path outside the project:
 Move the entire package, then run its `judas` executable. Saves use the configured
 writable user-data location.
 
-## Source regeneration and automated checks
+## Check from a source build
 
-With a source checkout and a configured build, run these commands from the
-repository root. The generator creates a project from starter assets and refuses
-an existing destination. The supplied project is independently editable.
+From the repository root with a configured `build/native` directory, run the focused application checks.
 
 ```sh
-cmake --build build --target judas_beacon_grove judas_beacon_grove_application_tests -j2
-./build/judas_beacon_grove "$PWD" /absolute/path/to/fresh-beacon-grove
-python3 scripts/prealpha_validate.py --build-dir build \
-  --test beacon-grove-application --test beacon-grove-loss
+python3 tools/workspace_storage.py run -- cmake --build build/native --target judas_beacon_grove judas_beacon_grove_application_tests -j2
+python3 tools/workspace_storage.py run -- python3 scripts/prealpha_validate.py --build-dir build/native --test beacon-grove-application --test beacon-grove-loss
 ```
-
-The registered cases exercise the win and loss/restart flows in an ordinary
-Linux application. The runner needs a graphics-capable session. The source
-generator and native test runner are source-checkout workflows. See
-the [2D quick start](https://github.com/SuperReaper1999/Project-Judas/blob/Experimental/docs/2D_QUICKSTART.md)
-for authoring guidance.
-
-This is a small complete game for workflow qualification, not a large adventure:
-one level, no combat system or audio track, static tilemaps and bounded cell count.

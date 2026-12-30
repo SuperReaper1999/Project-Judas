@@ -1,11 +1,6 @@
-# Vehicles / Wheels V2
+# Build a vehicle and test traction
 
-Wheels and powertrains are part of the native runtime. See the
-[qualification matrix](DEVELOPMENT_READINESS.md) and
-[platform support matrix](ALPHA_SUPPORT_MATRIX.md) for the scope of release
-claims. MK2 remains the only rigid-body solver. Vehicles are ordinary editable
-entities, wheels and mechanical graphs; there is no required vehicle-controller
-component or four-wheel layout.
+Begin with a level lane and a supported chassis. Check contact load and wheel orientation before driving. Compare straight travel, turning and braking at the same load. Visual belts alone cannot support a vehicle across a gap.
 
 ## Create and drive
 

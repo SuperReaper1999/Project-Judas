@@ -1,14 +1,8 @@
-# Ownership, readiness, presentation and saves
+# Diagnose an object that disappears, stalls or resets
 
-[First project](FIRST_PROJECT.md) · [API index](JUDASJS.md) ·
-[Editable lessons](judasjs/examples/developer_workflows/README.md)
+Record the project, startup scene and object ID. Reopen the saved version and follow one instance through creation, its first fixed update and the first displayed frame. Compare that evidence with the state after a load. A display name alone cannot distinguish two instances.
 
-These are current developer instructions, not a milestone acceptance record.
-The compact **Developer Workflows** project is included under
-`docs/judasjs/examples/developer_workflows` in both source and SDK distributions.
-Open its `developer_workflows.judasproj` in the editor; press Play. No external
-art tool, npm package or game-specific C++ is required. Work on a copy if you want
-to preserve the supplied sample. Its simple shapes are intentionally easy to inspect.
+Use [Runtime Inspector](EDITOR_GUIDE.md) for the live owner. Use the scene document for authored defaults and a separate save slot when investigating continuation.
 
 ## 1. Who owns this object?
 
@@ -108,30 +102,11 @@ changed, before replacing the running world. Keep the original save and matching
 build. Do not delete it, change hashes to lie about compatibility, or blindly turn
 on migration. Matching identity metadata is not certification of native state.
 
-## A short learning path
+## Check from a source build
 
-1. [First visible project](FIRST_PROJECT.md): edit → Play → change a property.
-2. **Create → First/third-person player**: generated editable JS + CharacterMotor.
-3. [Developer Workflows lesson](judasjs/examples/developer_workflows/README.md):
-   walk, drive, request/release, inspect, push, save, quit and cold-load.
-4. Add one item to your own project, then deliberately break a resource reference,
-   disable its script or request an unknown region. Read the diagnostic and recover.
-5. Design save migrations only once your actual game's update policy is known.
-
-Keep gameplay readiness, inventories and control policy in project code. Use the
-Runtime Inspector and existing script tools to observe engine boundaries instead
-of guessing them.
-
-The registered `developer-workflow` case runs the maintained lesson in an
-ordinary application and checks player movement, interaction, region
-publication and unload, vehicle control and a paused save. From a configured
-source checkout in a graphics-capable session:
+From the repository root with a configured `build/native` directory, run the focused application checks.
 
 ```sh
-cmake --build build --target judas_workflow_application_tests -j2
-python3 scripts/prealpha_validate.py --build-dir build --test developer-workflow
+python3 tools/workspace_storage.py run -- cmake --build build/native --target judas_workflow_application_tests -j2
+python3 tools/workspace_storage.py run -- python3 scripts/prealpha_validate.py --build-dir build/native --test developer-workflow
 ```
-
-See the [validation manifest](../tools/validation/suites.json) for separate
-onboarding cases, including cold restore, and the
-[readiness matrix](DEVELOPMENT_READINESS.md) for qualified platform scope.

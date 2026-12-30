@@ -1,8 +1,9 @@
-# Trusted editor panels (Linux)
+# Install a trusted panel or build an editor extension
 <!-- judas-feature: 2.5.0-alpha.1 | Opt-in | Install trusted Linux editor panels and workers -->
 
-The [2.5 Linux SDK](ALPHA_V2_5_0_NOTES.md) includes the optional plugin kit.
-The 2.4 SDK predates the host. Check the ABI before enabling a bundle.
+Check the SDK header against the host before enabling a bundle. This Experimental editor accepts ABI 1 through 6 with different services. A newer optional callback is usable only when the host supplies the corresponding structure size and function pointer.
+
+For a first extension open a counter panel, change a value, close it and reopen it. Then try a selection operation with Preview. Change the selection before Apply and verify the stale proposal cannot edit the new target. Keep background work separate from panel drawing.
 
 **Enable only native code you trust.** The library runs in the editor process
 with your permissions. Even library constructors run before ABI validation.

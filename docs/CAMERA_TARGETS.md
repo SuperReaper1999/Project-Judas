@@ -1,8 +1,36 @@
-# Cameras and render targets
+# Show one camera on a surface
 
-Cameras render ordinary scenes to owned targets for supported material/UI
-consumers. No general portal, recursive pass or reflected-camera clipping system
-is supplied by this camera component. See [renderer ownership](RENDERER_V2.md).
+Assign a render target to a secondary camera and reference it from the receiving material. Use a distinct view so the output is unambiguous. Avoid feedback from surfaces sampling their own unfinished target.
+
+## Author a camera-fed surface
+
+1. Open an editable 3D project with a working player or main view. To start
+   from scratch, follow [First project](FIRST_PROJECT.md), then open its saved
+   scene in the editor.
+2. Use two scene objects with **Render** components as a subject and a display.
+   Give the subject a distinctive colour.
+   Put the display where the main view can see it.
+3. Select a third object and choose **Add component → Render camera** in Inspector. Set its transform so local
+   **−Z** points at the subject and the display is outside its view. Set the
+   target size, for example 640×360, and leave the camera enabled.
+4. Select the display. In its **Render** component, choose the new camera
+   under **Camera texture**. This clears any disk texture assignment. The feed
+   uses the display's ordinary lit material.
+5. Save and Play. The target starts rendering in Play or the standalone game.
+   Edit mode shows the material fallback. Stop, adjust the camera or its
+   update cadence, then Play again to check the change. The main camera keeps
+   its own view and shadow policy. Camera and material edits support undo/redo.
+
+The registered `render-cameras` case is separate automated evidence. It creates
+its own fixture and checks target rendering and readback, including the white
+fallback for self-feedback. From a configured source checkout, build and run it
+through the [validation manifest](../tools/validation/suites.json) runner in a
+graphics-capable session:
+
+```sh
+python3 tools/workspace_storage.py run -- cmake --build build/native --target judas_render_camera_tests -j2
+python3 tools/workspace_storage.py run -- python3 scripts/prealpha_validate.py --build-dir build/native --test render-cameras
+```
 
 ## Ownership and path
 
@@ -50,36 +78,6 @@ the white fallback. References identify stable authored definitions, so consumer
 may retain a reference after camera destruction without invalidating delta preflight.
 Other targets may display their last completed image. Passes run in authored order;
 there is no recursive traversal, dependency scheduling or portal rendering.
-
-## Author a camera-fed surface
-
-1. Open an editable 3D project with a working player or main view. To start
-   from scratch, follow [First project](FIRST_PROJECT.md), then open its saved
-   scene in the editor.
-2. Create a subject and a separate display using **World → Create → Static
-   box**, or use existing scene objects. Give the subject a distinctive colour.
-   Put the display where the main view can see it.
-3. Choose **World → Create → Render camera**. Set its transform so local
-   **−Z** points at the subject and the display is outside its view. Set the
-   target size, for example 640×360, and leave the camera enabled.
-4. Select the display. In its **Render** component, choose the new camera
-   under **Camera texture**. This clears any disk texture assignment. The feed
-   uses the display's ordinary lit material.
-5. Save and Play. The target starts rendering in Play or the standalone game.
-   Edit mode shows the material fallback. Stop, adjust the camera or its
-   update cadence, then Play again to check the change. The main camera keeps
-   its own view and shadow policy. Camera and material edits support undo/redo.
-
-The registered `render-cameras` case is separate automated evidence. It creates
-its own fixture and checks target rendering and readback, including the white
-fallback for self-feedback. From a configured source checkout, build and run it
-through the [validation manifest](../tools/validation/suites.json) runner in a
-graphics-capable session:
-
-```sh
-cmake --build build --target judas_render_camera_tests -j2
-python3 scripts/prealpha_validate.py --build-dir build --test render-cameras
-```
 
 ## Serialization and compatibility
 

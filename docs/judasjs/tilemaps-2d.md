@@ -1,4 +1,6 @@
-# Tilemap authoring
+# Paint and change tile cells
+
+Validate atlas coordinates on a small map. Check the sprite and solid layers separately. Walk across a changed cell after publication to confirm collision matches the intended tile.
 
 Tilemaps compile to ordinary engine objects and support authored and runtime
 cell edits. See [sprites](sprites-2d.md), [sprite sheets](sprite-animation.md)

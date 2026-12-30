@@ -1,5 +1,7 @@
-# Choose gravity for a world, room or actor
+# Choose gravity for a scene or actor
 <!-- judas-feature: 2.6.0-alpha.1 | Included | Choose gravity and inspect entity overrides -->
+
+For a conventional level, test a falling body with the scene default first. For a planet, compare the local down direction at opposite sites. Use mutual attraction only when other masses should affect the trajectory. Check region priority at overlaps and the fallback just outside.
 
 ## First gravity walkthrough
 

@@ -1,7 +1,6 @@
-# Item transfers and live 3D previews
+# Drag an item and preview it in a UI
 
-Added for Alpha 1.2.2. Use the matching engine/SDK; earlier SDKs lack these APIs. The editable
-example is [Satchel Menu Workshop](../projects/menu_workshop/README.md).
+Give the source and receiver distinct identities. Validate the destination before mutating inventory. Drop outside the destination once and confirm the item remains in its original slot. A preview camera only displays the item.
 
 ## Author a transfer
 
@@ -89,14 +88,3 @@ In the source checkout/archive, the original art generator and native project bu
 `tools/demos/menu_workshop/` and `tools/demos/MenuWorkshop.cpp`. Pillow is an
 art-authoring dependency only; the game loads ordinary PNG/OBJ assets. There are
 no downloaded third-party assets. Project source remains readable and editable.
-
-## Verification boundaries
-
-Native transfer tests cover pointer/keyboard, clipping, categories, lifecycle,
-player isolation, cross-document transfer and multiple scales/resolutions. The
-menu integration test runs independent writer, reader and actual application
-Save/Load processes; it checks item accounting, restored physical endpoints,
-preview pixels/orientation, disabled-camera behavior and resource destruction.
-The final evidence/report records actual results and renderer details. Windows,
-Android and browser qualification of these additions is pending; existing platform
-support is not a claim that these new paths have been tested there.

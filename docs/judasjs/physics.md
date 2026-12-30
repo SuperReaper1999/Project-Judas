@@ -1,7 +1,7 @@
-# Physics queries, dynamic motion, joints and touch events
+# Cast, filter and apply a response
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Read named contact surfaces including terrain paint | #gravity-physical-materials-and-runtime-joint-configuration -->
 
-[Index](../JUDASJS.md) · [Entities](entities.md) · [Character](character.md) · [Ragdolls](animation-ragdolls.md)
+Use a ray for a line and a supported shape cast for clearance. Set the filter before the query, check for a miss and confirm the owner of a hit. Query results describe the sampled world. Applying an impulse or creating a joint is a separate action.
 
 ## physics
 

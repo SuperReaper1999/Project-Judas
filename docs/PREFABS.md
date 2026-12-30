@@ -1,4 +1,6 @@
-# Prefabs and overrides
+# Place a prefab and vary an instance
+
+Save a small hierarchy as a prefab. Place two instances, change one supported property on the second and reopen the scene. Compare the template, first instance and override before editing the shared definition. A runtime spawn belongs to its world and needs explicit persistence if it must survive a load.
 
 A `.judasprefab` is a normal `JudasScene 3` document with exactly one root,
 parent-local child transforms and ordinary components. Scene settings in the

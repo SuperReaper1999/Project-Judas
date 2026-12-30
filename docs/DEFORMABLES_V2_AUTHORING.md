@@ -1,15 +1,6 @@
-# Authoring Deformables V2
+# Build and attach a physical panel
 
-The native runtime supports physical sections, finite material connections and
-independently simulated panels. Read the [model import guide](MODEL_IMPORT.md)
-for material fidelity, and the [qualification matrix](DEVELOPMENT_READINESS.md)
-and [support matrix](ALPHA_SUPPORT_MATRIX.md) for tested workloads and platforms.
-
-Historical acceptance of Deformables V2 Stages 1–4 was recorded at
-[`69677c8c`](https://github.com/SuperReaper1999/Project-Judas/commit/69677c8c).
-The separate performance acceptance was recorded at
-[`f0990a9e`](https://github.com/SuperReaper1999/Project-Judas/commit/f0990a9e).
-Neither receipt qualifies every vehicle, workload or deformation model.
+Begin with the simplest supported panel. Pin one edge and exercise a moving collider against the free area. Inspect attachments and contacts independently. A disconnected visual cover cannot carry a load back to the chassis.
 
 ## Choose the physical representation
 

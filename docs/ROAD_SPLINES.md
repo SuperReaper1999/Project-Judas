@@ -1,6 +1,8 @@
-# Road and rail splines
+# Draw roads, join approaches and lay rails
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Grade adjacent tiles, lift a road or move a linked junction | #fit-a-route-to-a-landscape -->
 <!-- judas-feature: 2.4.0-alpha.1 | Opt-in | Draw roads, junctions and railways -->
+
+Choose a straight segment to verify width and height before adding a bend. Use a junction for intersecting approaches. Check generated surfaces, terrain clearance and wheel support after applying. Two visible endpoints in the same location do not establish a connected route.
 
 In a saved scene, select the landscape and click **Draw road**. Pick **Road**,
 **T-junction**, **Crossroads** or **Roundabout** beside the Scene. **View from
@@ -394,11 +396,6 @@ This uses the stock two-lane asphalt and marking finishes. It works on existing
 generated junction meshes without a rebake. Changing those finishes, hiding a
 part or overriding a texture keeps the authored mesh and its own materials.
 Thin custom markings can still alias at distance.
-
-Coverage is limited to the scripted Vehicles Workshop car on this level,
-7 m-wide T. Traffic, other vehicle types and human steering remain outside
-the fixture. Software graphics runs cover the automated paths. Hardware
-desktop and human acceptance are separate checks.
 
 To exercise a level T graded onto one painted terrain tile, build matching
 `judas_editor`, `judas_export` and `judas_terrain_author` tools with Vulkan

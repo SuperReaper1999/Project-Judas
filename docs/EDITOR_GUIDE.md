@@ -1,20 +1,183 @@
-# Using the V2 editor
+# Select, edit and play a scene
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Tune wet materials, automatic cover and drying | #wet-surfaces -->
 <!-- judas-feature: 2.5.0-alpha.1 | Included | Orbit a selection and edit landscape brushes | #move-around-and-author-objects -->
 <!-- judas-feature: 2.2.0-alpha.1 | Opt-in | Tune a running script with Live Inspector | #tune-a-running-script -->
 
-The native Linux editor, engine and matching SDK share the qualified development
-workflow in [the readiness matrix](DEVELOPMENT_READINESS.md). Use documentation
-from your selected SDK. Automated desktop checks do not imply human or every-platform
-acceptance. Start with [your first project](FIRST_PROJECT.md).
-See the [Renatus changelog and interaction guide](EDITOR_RENATUS.md) for Experimental changes.
+Open the [starter project](FIRST_PROJECT.md). In **Hierarchy**, expand a parent and choose a child. Check the object name above **Transform** before editing. A rig bone or component on that object need not have a separate scene child. Change a value, undo it and redo it before saving.
 
-## Making a 2D game
+Use **Window** to recover a missing panel. For landscape work choose [Terrain](TERRAIN_V2.md), [Roads](ROAD_SPLINES.md) or [Water](PROJECT_SETTINGS_AND_WATER.md). Apply or discard the current draft before switching tasks. **F5** runs your scene. Stop returns to authored state.
 
-Start with [the short 2D walkthrough](2D_QUICKSTART.md): choose a template, Play,
-edit collision, attach scripts, paint a level and export. Free top-down movement,
-side-view jumping and cardinal grid movement are separate templates. Choose the
-one that matches your game; they do not require a hidden engine controller.
+## Find a command
+
+Press **Ctrl+Shift+P** or choose **Edit → Find command…**. Type words in any
+order, use Up/Down to pick a row and press Enter, or click a result. Escape
+cancels. Finish any text edit and release camera capture before using the
+shortcut. The palette is unavailable at a debugger stop.
+
+| Search | Result |
+| --- | --- |
+| `tps` | Create a third-person player in front of the Scene camera. The command needs a project with the player input bindings. |
+| `heightmap` | Open landscape creation. Creating the source still takes a separate confirmation. |
+| `terrain tools` | Show the existing sculpt and paint panel. |
+| `kerb` or `railway` | Open Road spline. Applying and grading are separate operations. |
+| `shoreline` | Open Water Brush. No water is applied by opening the tool. |
+| `import tools` | Open material, audio and import controls in the Asset Browser. |
+| `inspect selected asset` | Open Details for the current browser selection. |
+
+**Create** actions place objects at the scene root. Use the hierarchy row menu
+to create a child. Undo reverses the scene transaction. Generated project
+assets, such as a player script, can remain on disk. **Open** actions reveal
+tools without applying their edits. Unavailable rows explain prerequisites.
+Plugin panels appear only after you explicitly enable a trusted plugin.
+Native plugins execute with your account permissions. Check the path in the
+plugin menu before enabling one. Changing projects retires running plugin
+jobs and clears the old asset selection while enabled panels stay available.
+Searching cannot install or enable one.
+
+## Move around and author objects
+
+| Task | Control |
+| --- | --- |
+| Pan | Middle-button drag inside the scene view. |
+| Zoom | Mouse wheel inside the scene view; wheel up moves closer, down moves away. F sets the focus depth. |
+| Sculpt | With Raise selected, Shift + left-drag flattens. Escape cancels the stroke. |
+| Orbit | Select an object in 3D and right-drag around its pivot. F centres the selection first. |
+| Look / fly | In ordinary 3D scenes right-drag with no selection, or hold Shift for free look anywhere. WASD and Q/E switch to flight until release. Shift flies faster. |
+| [Planet](PLANETARY_TERRAIN.md#local-roads-and-independent-ponds) | **View planet** or wheel back. Right-drag turns the globe. Double-click ground or click a landmark to visit. **F** frames the selected planet or site. In Scene use **Terrain** for brushes and **Build...** for roads, water and foundations. |
+| Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
+| Select | Left-click geometry or a hierarchy row; Ctrl adds, Shift selects a hierarchy range. |
+| Transform | W / E / R: move / rotate / scale; X changes world/local axes; Ctrl temporarily snaps. |
+| Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z. Shared transform/text/field helpers group a gesture into one edit; some specialized controls still commit each change. |
+| Duplicate / delete | Ctrl+D / Delete, or hierarchy actions. |
+| Save | Ctrl+S or **File → Save scene**. Unsaved scenes use a path prompt. |
+
+Start camera gestures in the scene view. Release, Escape or window focus loss
+ends capture. Camera navigation never edits scene objects. For multiple selections, orbit uses the shared gizmo centre at the start of the drag.
+Wheel zoom keeps the focus point and lens unchanged and ignores panel scrolling
+and active editing/camera gestures. Viewport selection tests visible box/sphere
+geometry and mesh triangles in resolved hierarchy transforms, so large floor or
+parent bounds cannot steal small-child clicks. Empty objects retain a small pivot
+proxy that takes priority only when no visible surface is hit. The hierarchy can
+select obscured objects. Edit-mode meshes are picked in the same rest pose as the
+authoring view; transparent texture holes are not tested. Mesh geometry is cached
+on the first click and refreshed when its source file changes.
+
+Use **Create** on the toolbar for ordinary geometry,
+lights and other starter components.
+You can also right-click empty space in the hierarchy and choose the object type
+directly, creating a root object at the scene-view focus. Creation selects the
+new object and supports Undo/Redo. Stop Play before creating objects.
+
+The **Hierarchy** lists scene objects. Select one and choose **Add child**
+below the list, or right-click its row for **Create child**. A child such as
+a spotlight starts in the parent's local frame. Use the arrow beside the
+parent to show or hide its children. Right opens a focused branch and then
+selects its first child. Left closes it or goes to its parent. Searching
+by object name keeps the matching object's children available. Folding a
+search result leaves the regular tree alone.
+
+Select a child to edit its own components. Click the parent name under the
+child's name in the Inspector to return to it. The starter player's visible
+capsule and movement script live on that player. Its script positions the
+game view. A **Render camera** child is an additional view. Model bones,
+script fields and components don't become extra scene objects.
+
+Drag an object or selection onto another object to change parent. Drop on
+the scene title above the tree to return to the root. Both use the same
+world-preserving operation as **Set parent**. Undo reverses the change.
+
+Use **Set parent** from a row's context menu to search for a target.
+Judas rejects cycles. **Actions** below the tree includes duplication,
+grouping and deletion. **Add component** in the Inspector adds behaviour to
+the selected object. Hover over a chosen asset for its full path and ID.
+
+### Add gameplay to an object
+
+Select one object. Its actual editable name is the bold primary line, with a
+type icon and a smaller type subtitle. Compact **X/Y/Z** Position, Rotation and
+Scale rows remain pinned above the component scroll area. Drag a numeric value
+or Ctrl+click it to type. Attached components appear in separate bordered cards;
+**Add component…** stays anchored at the bottom of the inspector. **Add gameplay
+script** holds the script creation/attachment actions; it starts open for an
+object without scripts. Scripts start expanded; other component sections are
+collapsed until expanded, and newly added components open automatically.
+**Object settings** holds parent, tags, render layer and visibility. Clipboard,
+prefab and runtime diagnostics stay in
+separate collapsed sections. Right-click a component heading to remove it.
+The heading's **…** button opens that same component-action menu. Enable controls
+are shown only where the underlying component supports them; there is no generic
+object-enable toggle. Authored fields and Add component remain read-only in Play.
+The Add component selector supports a name search and alphabetical results.
+
+1. Expand **Add gameplay script** if needed. Click **Create script & attach**, type a file name and choose **Create & edit**.
+   This writes `Assets/Scripts/<name>.js`, registers its normal metadata, attaches
+   it and opens the built-in source editor. Existing files are never overwritten.
+2. Write gameplay in the source window and press **Save source**. Close that
+   window when you want the player to capture the mouse.
+3. Save the scene to retain the attachment, then press **Play**. During Play,
+   use **Reload scripts** deliberately after saving source edits.
+4. For a registered script already in the project, use **Attach existing script**.
+   Each attached script has **Edit script** and its exposed inspector properties.
+
+Undoing an attachment leaves its source asset on disk. Undo is not file deletion.
+The empty behaviour-slot workflow remains under **Scripts → Add another script → Add empty slot** for
+specialized authoring, but is not needed for ordinary scripting.
+
+### Make a controllable player
+
+Use hierarchy right-click or **Create → First-person player (JS + motor)** or
+**Third-person player (JS + motor)**. These author the same player with a different
+starting-view property: CharacterMotor, a capsule visual and editable project JS
+in `Assets/Scripts/Player*.js`. There is no native FPS controller.
+
+Save the scene and press Play: **WASD** moves, mouse looks, **Space** jumps,
+**V** switches first/third person and **Escape** releases/captures the mouse.
+Escape in this minimal template releases control; add the optional pause example
+below for a real paused world and Settings menu.
+The third-person camera sphere-casts against physical geometry to avoid walls.
+Movement/camera policy and speed/jump properties belong to the project script.
+The initial third-person visual is a capsule, not an animated character model.
+
+The template requires the named logical inputs in Project Settings → Input and
+explicitly rejects legacy gameplay. It disables only the exact unedited rotating
+box starter script that otherwise owns the camera. Other camera scripts are
+preserved; choose one main-camera owner yourself. Gravity and ground collision
+remain scene-authored; the template does not invent a ground or gravity field.
+
+### Capsules and cylinders
+
+**Create → Capsule / Cylinder** adds a reusable visual mesh and a native collider.
+Both start static, one metre wide and two metres tall. Choose **Body → Motion → Dynamic**
+to drop one. In **Body**, set the radius and straight half-height in metres along
+local Y. A cylinder has flat ends. A capsule adds a hemisphere at each end.
+The Inspector shows total height. Editing these fields changes collision only.
+
+The OBJ in `Assets/Generated/Primitives` can be reused across bodies of different
+sizes. Existing cooked bodies keep their assigned collision. For a faceted shape,
+cook the mesh in Assets, choose a convex hull in **Collider** and assign **Cooked geometry**.
+CharacterMotor keeps its own movement capsule.
+
+New/Open/project changes and closing the editor prompt before discarding a dirty
+scene. Choose **Save and continue**, **Discard** or **Cancel**. A failed save
+keeps the action pending. This protects scene edits; project settings and external
+script files use their own explicit save workflows. Export reads saved files.
+
+**Before closing** lists pending edits, even if you closed their panels.
+Choose **Review** beside a draft to reopen its controls. For a road or water
+body, apply it and then save the scene. If you removed the original road,
+**Keep points as new draft** lets you reuse its shape without recreating it
+until you choose Create. **Cancel** or Escape keeps your work. **Discard drafts
+and close** abandons the listed drafts. If your scene or project also has
+changes, **Discard drafts and continue** opens the normal save prompt.
+Cancelling that prompt keeps the drafts too. A terrain update already writing
+to disk must finish before you can quit.
+
+The **Unsaved asset draft** prompt protects UI and shared material edits
+when you try to change scenes or projects, Play, run or export.
+Choose **Review draft** to open its editor, **Cancel** to stay put, or
+**Discard draft** to throw away just that draft, even for a missing asset.
+Save the asset in its own editor and retry the original action. Resolve
+multiple drafts one at a time.
 
 ## Workspace
 
@@ -275,178 +438,6 @@ Layouts and colours are personal preferences, outside projects/exports. See
 [appearance and saved layouts](#personal-appearance-and-saved-layouts) for storage,
 migration, recovery and named snapshots.
 
-## Find a command
-
-Press **Ctrl+Shift+P** or choose **Edit → Find command…**. Type words in any
-order, use Up/Down to pick a row and press Enter, or click a result. Escape
-cancels. Finish any text edit and release camera capture before using the
-shortcut. The palette is unavailable at a debugger stop.
-
-| Search | Result |
-| --- | --- |
-| `tps` | Create a third-person player in front of the Scene camera. The command needs a project with the player input bindings. |
-| `heightmap` | Open landscape creation. Creating the source still takes a separate confirmation. |
-| `terrain tools` | Show the existing sculpt and paint panel. |
-| `kerb` or `railway` | Open Road spline. Applying and grading are separate operations. |
-| `shoreline` | Open Water Brush. No water is applied by opening the tool. |
-| `import tools` | Open material, audio and import controls in the Asset Browser. |
-| `inspect selected asset` | Open Details for the current browser selection. |
-
-**Create** actions place objects at the scene root. Use the hierarchy row menu
-to create a child. Undo reverses the scene transaction. Generated project
-assets, such as a player script, can remain on disk. **Open** actions reveal
-tools without applying their edits. Unavailable rows explain prerequisites.
-Plugin panels appear only after you explicitly enable a trusted plugin.
-Native plugins execute with your account permissions. Check the path in the
-plugin menu before enabling one. Changing projects retires running plugin
-jobs and clears the old asset selection while enabled panels stay available.
-Searching cannot install or enable one.
-
-## Move around and author objects
-
-| Task | Control |
-| --- | --- |
-| Pan | Middle-button drag inside the scene view. |
-| Zoom | Mouse wheel inside the scene view; wheel up moves closer, down moves away. F sets the focus depth. |
-| Sculpt | With Raise selected, Shift + left-drag flattens. Escape cancels the stroke. |
-| Orbit | Select an object in 3D and right-drag around its pivot. F centres the selection first. |
-| Look / fly | In ordinary 3D scenes right-drag with no selection, or hold Shift for free look anywhere. WASD and Q/E switch to flight until release. Shift flies faster. |
-| [Planet](PLANETARY_TERRAIN.md#local-roads-and-independent-ponds) | **View planet** or wheel back. Right-drag turns the globe. Double-click ground or click a landmark to visit. **F** frames the selected planet or site. In Scene use **Terrain** for brushes and **Build...** for roads, water and foundations. |
-| Frame selection | F, hierarchy **Actions → Focus selection**, or right-click **Focus**. |
-| Select | Left-click geometry or a hierarchy row; Ctrl adds, Shift selects a hierarchy range. |
-| Transform | W / E / R: move / rotate / scale; X changes world/local axes; Ctrl temporarily snaps. |
-| Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z. Shared transform/text/field helpers group a gesture into one edit; some specialized controls still commit each change. |
-| Duplicate / delete | Ctrl+D / Delete, or hierarchy actions. |
-| Save | Ctrl+S or **File → Save scene**. Unsaved scenes use a path prompt. |
-
-Start camera gestures in the scene view. Release, Escape or window focus loss
-ends capture. Camera navigation never edits scene objects. For multiple selections, orbit uses the shared gizmo centre at the start of the drag.
-Wheel zoom keeps the focus point and lens unchanged and ignores panel scrolling
-and active editing/camera gestures. Viewport selection tests visible box/sphere
-geometry and mesh triangles in resolved hierarchy transforms, so large floor or
-parent bounds cannot steal small-child clicks. Empty objects retain a small pivot
-proxy that takes priority only when no visible surface is hit. The hierarchy can
-select obscured objects. Edit-mode meshes are picked in the same rest pose as the
-authoring view; transparent texture holes are not tested. Mesh geometry is cached
-on the first click and refreshed when its source file changes.
-
-Use **Create** on the toolbar for ordinary geometry,
-lights and other starter components.
-You can also right-click empty space in the hierarchy and choose the object type
-directly, creating a root object at the scene-view focus. Creation selects the
-new object and supports Undo/Redo. Stop Play before creating objects.
-
-The **Hierarchy** lists scene objects. Select one and choose **Add child**
-below the list, or right-click its row for **Create child**. A child such as
-a spotlight starts in the parent's local frame. Use the arrow beside the
-parent to show or hide its children. Right opens a focused branch and then
-selects its first child. Left closes it or goes to its parent. Searching
-by object name keeps the matching object's children available. Folding a
-search result leaves the regular tree alone.
-
-Select a child to edit its own components. Click the parent name under the
-child's name in the Inspector to return to it. The starter player's visible
-capsule and movement script live on that player. Its script positions the
-game view. A **Render camera** child is an additional view. Model bones,
-script fields and components don't become extra scene objects.
-
-Drag an object or selection onto another object to change parent. Drop on
-the scene title above the tree to return to the root. Both use the same
-world-preserving operation as **Set parent**. Undo reverses the change.
-
-Use **Set parent** from a row's context menu to search for a target.
-Judas rejects cycles. **Actions** below the tree includes duplication,
-grouping and deletion. **Add component** in the Inspector adds behaviour to
-the selected object. Hover over a chosen asset for its full path and ID.
-
-### Add gameplay to an object
-
-Select one object. Its actual editable name is the bold primary line, with a
-type icon and a smaller type subtitle. Compact **X/Y/Z** Position, Rotation and
-Scale rows remain pinned above the component scroll area. Drag a numeric value
-or Ctrl+click it to type. Attached components appear in separate bordered cards;
-**Add component…** stays anchored at the bottom of the inspector. **Add gameplay
-script** holds the script creation/attachment actions; it starts open for an
-object without scripts. Scripts start expanded; other component sections are
-collapsed until expanded, and newly added components open automatically.
-**Object settings** holds parent, tags, render layer and visibility. Clipboard,
-prefab and runtime diagnostics stay in
-separate collapsed sections. Right-click a component heading to remove it.
-The heading's **…** button opens that same component-action menu. Enable controls
-are shown only where the underlying component supports them; there is no generic
-object-enable toggle. Authored fields and Add component remain read-only in Play.
-The Add component selector supports a name search and alphabetical results.
-
-1. Expand **Add gameplay script** if needed. Click **Create script & attach**, type a file name and choose **Create & edit**.
-   This writes `Assets/Scripts/<name>.js`, registers its normal metadata, attaches
-   it and opens the built-in source editor. Existing files are never overwritten.
-2. Write gameplay in the source window and press **Save source**. Close that
-   window when you want the player to capture the mouse.
-3. Save the scene to retain the attachment, then press **Play**. During Play,
-   use **Reload scripts** deliberately after saving source edits.
-4. For a registered script already in the project, use **Attach existing script**.
-   Each attached script has **Edit script** and its exposed inspector properties.
-
-Undoing an attachment leaves its source asset on disk. Undo is not file deletion.
-The empty behaviour-slot workflow remains under **Scripts → Add another script → Add empty slot** for
-specialized authoring, but is not needed for ordinary scripting.
-
-### Make a controllable player
-
-Use hierarchy right-click or **Create → First-person player (JS + motor)** or
-**Third-person player (JS + motor)**. These author the same player with a different
-starting-view property: CharacterMotor, a capsule visual and editable project JS
-in `Assets/Scripts/Player*.js`. There is no native FPS controller.
-
-Save the scene and press Play: **WASD** moves, mouse looks, **Space** jumps,
-**V** switches first/third person and **Escape** releases/captures the mouse.
-Escape in this minimal template releases control; add the optional pause example
-below for a real paused world and Settings menu.
-The third-person camera sphere-casts against physical geometry to avoid walls.
-Movement/camera policy and speed/jump properties belong to the project script.
-The initial third-person visual is a capsule, not an animated character model.
-
-The template requires the named logical inputs in Project Settings → Input and
-explicitly rejects legacy gameplay. It disables only the exact unedited rotating
-box starter script that otherwise owns the camera. Other camera scripts are
-preserved; choose one main-camera owner yourself. Gravity and ground collision
-remain scene-authored; the template does not invent a ground or gravity field.
-
-### Capsules and cylinders
-
-**Create → Capsule / Cylinder** adds a reusable visual mesh and a native collider.
-Both start static, one metre wide and two metres tall. Choose **Body → Motion → Dynamic**
-to drop one. In **Body**, set the radius and straight half-height in metres along
-local Y. A cylinder has flat ends. A capsule adds a hemisphere at each end.
-The Inspector shows total height. Editing these fields changes collision only.
-
-The OBJ in `Assets/Generated/Primitives` can be reused across bodies of different
-sizes. Existing cooked bodies keep their assigned collision. For a faceted shape,
-cook the mesh in Assets, choose a convex hull in **Collider** and assign **Cooked geometry**.
-CharacterMotor keeps its own movement capsule.
-
-New/Open/project changes and closing the editor prompt before discarding a dirty
-scene. Choose **Save and continue**, **Discard** or **Cancel**. A failed save
-keeps the action pending. This protects scene edits; project settings and external
-script files use their own explicit save workflows. Export reads saved files.
-
-**Before closing** lists pending edits, even if you closed their panels.
-Choose **Review** beside a draft to reopen its controls. For a road or water
-body, apply it and then save the scene. If you removed the original road,
-**Keep points as new draft** lets you reuse its shape without recreating it
-until you choose Create. **Cancel** or Escape keeps your work. **Discard drafts
-and close** abandons the listed drafts. If your scene or project also has
-changes, **Discard drafts and continue** opens the normal save prompt.
-Cancelling that prompt keeps the drafts too. A terrain update already writing
-to disk must finish before you can quit.
-
-The **Unsaved asset draft** prompt protects UI and shared material edits
-when you try to change scenes or projects, Play, run or export.
-Choose **Review draft** to open its editor, **Cancel** to stay put, or
-**Discard draft** to throw away just that draft, even for a missing asset.
-Save the asset in its own editor and retry the original action. Resolve
-multiple drafts one at a time.
-
 ## Assets and scripts
 
 Double-click a script in **Assets** to open it directly in the built-in source
@@ -535,8 +526,6 @@ See [retargeting's transfer convention, bounds and limitations](ANIMATION_RETARG
 For ordinary clip preview, scrubbing and event-track authoring, use
 **Window → Animation → Animation timeline**; see the [animation workflow](ANIMATION_WORKFLOW.md).
 Retargeting and the runtime animation timeline are separate tools.
-
-## Terrain authoring and live edits
 
 ## Lighting, visibility and materials
 
@@ -630,7 +619,7 @@ Choose **Play → Show FPS and frame time** to see the
 Select the startup scene and input bindings in **File → Project settings**.
 Open **File → Build & Export…**. **Run project** launches the separate runtime.
 To create a movable package, choose a destination outside your project and click
-**Export desktop game**. [Export reference](EXPORTS.md) · [Windows](WINDOWS.md)
+**Export desktop game**. [Desktop export](EXPORTS.md) · [Unsupported Windows source builds](WINDOWS.md)
 
 The same window links to export settings for scene and asset inclusion. It shows
 **Build for browser…** only with the [experimental browser opt-in](BROWSER_SUPPORT.md).
@@ -689,10 +678,6 @@ normally. Files live in SDL's per-user `Judas/Editor` directory as `workspace.js
 and `windows.ini`, not in game projects. Existing workspace JSON is retained as
 `.bak` during replacement; failures preserve the current file and report an error.
 Invalid preferences fall back to defaults rather than preventing startup.
-
-Linux image review covers Dark at scales 0.85/1.0/1.5 and Light at 1.0/1.25.
-These agent-reviewed captures do not constitute operator acceptance. These checks do not substitute for combined usability
-acceptance or qualify every monitor/DPI configuration.
 
 The main **Create** menu and hierarchy creation menus have a search field.
 Search names or descriptions, for example `player`, `light` or `swimming`; hover

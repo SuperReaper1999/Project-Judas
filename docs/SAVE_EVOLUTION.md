@@ -1,4 +1,6 @@
-# Save compatibility, migration and recovery
+# Change content without misreading a save
+
+Identify the game, content and slot schemas first. Exercise one matching slot and one deliberately incompatible slot. Test upgrades on disposable copies. Loading must fail safely if an expected identity or migration is absent. A newer writer cannot guarantee an older reader will understand the result.
 
 ## Identities and ownership
 
@@ -159,5 +161,3 @@ a complete native restoration. Open/load the new slot in the actual game to test
 its resources, streaming and physics. Offline project conversion intentionally
 rejects mod-enabled projects; use their resolved in-game service. The tool is SDK
 functionality and need not be shipped inside every game.
-
-## Integration boundaries

@@ -1,4 +1,31 @@
-# Mechanical connection damage
+# Make a mechanical connection fail under load
+
+Choose the joint or mount that carries the load. Establish ordinary operation first, then overload it and inspect whether the mechanism still transmits force. A cosmetic damage state cannot break a physical connection.
+
+## Authoring and integration
+
+The existing Deformable inspector exposes named attachments, target-local offsets,
+force/moment strengths and actual demand. Powertrain link authoring has an optional
+material-owner/terminal/root picker. Default strengths are zero (unlimited) and
+absent prerequisites retain powertrain mechanics. Change material compliance/yield,
+patch strength or the physical root to change outcomes in ordinary content.
+
+Optional canonical `deformable.attachmentLimits` stores group/capacity rows; default
+attachment rows and fingerprints are unchanged. Optional connection JSON likewise
+omits defaults. Existing scene validation, entity references, prefab remapping,
+dependency retention and export carry the graph. Qualified region references use
+`powertrain-link:<link-name>:connection` and validate the foreign material/groups.
+
+Finite-strength saves use deformables participant 4 and retained region state 2.
+Original attachment binary rows remain unchanged; participant 1–3 and old retained
+records decode their original layouts with unlimited historical strengths.
+Material positions/velocities, plastic rest, released patches and structure broken bonds
+remain authoritative. Transient reactions and availability are reconstructed.
+This does not invent absent historical state or create a new identity system.
+
+JudasJS extends existing [Deformable](judasjs/deformables.md) options/observations
+and [Powertrain](judasjs/powertrains.md) snapshots/configuration; no new public
+namespace, gameplay damage function or unsafe node memory is exposed.
 
 ## Reused foundations and ownership
 
@@ -82,31 +109,6 @@ The next ordinary mechanical interval observes committed damage. A narrow final
 publication refresh reports committed continuity at the completed boundary without
 repeating impulses, body integration or shaft-angle advancement.
 
-## Authoring and integration
-
-The existing Deformable inspector exposes named attachments, target-local offsets,
-force/moment strengths and actual demand. Powertrain link authoring has an optional
-material-owner/terminal/root picker. Default strengths are zero (unlimited) and
-absent prerequisites retain powertrain mechanics. Change material compliance/yield,
-patch strength or the physical root to change outcomes in ordinary content.
-
-Optional canonical `deformable.attachmentLimits` stores group/capacity rows; default
-attachment rows and fingerprints are unchanged. Optional connection JSON likewise
-omits defaults. Existing scene validation, entity references, prefab remapping,
-dependency retention and export carry the graph. Qualified region references use
-`powertrain-link:<link-name>:connection` and validate the foreign material/groups.
-
-Finite-strength saves use deformables participant 4 and retained region state 2.
-Original attachment binary rows remain unchanged; participant 1–3 and old retained
-records decode their original layouts with unlimited historical strengths.
-Material positions/velocities, plastic rest, released patches and structure broken bonds
-remain authoritative. Transient reactions and availability are reconstructed.
-This does not invent absent historical state or create a new identity system.
-
-JudasJS extends existing [Deformable](judasjs/deformables.md) options/observations
-and [Powertrain](judasjs/powertrains.md) snapshots/configuration; no new public
-namespace, gameplay damage function or unsafe node memory is exposed.
-
 ## Limits
 
 - Small game-oriented tetrahedral/cloth patches, not industrial crash FEM,
@@ -124,8 +126,3 @@ namespace, gameplay damage function or unsafe node memory is exposed.
   not add exact soft CCD, shape-query shape casts, motor blocking or deformable collision-event events.
 - Extreme folding/inversion and disconnected/unavailable dependencies retain
   explicit diagnostics and existing bounded envelopes. No hidden stabilization.
-- Native Windows mechanical-damage checks and operator acceptance remain outstanding unless
-  separately recorded in the evidence. Existing deferred fluid/research and
-  unrelated physics tails are unchanged.
-
-## Current practical crash representation

@@ -1,32 +1,27 @@
-# Maintain current V2 documentation
+# Maintain the developer handbook
 
-The [documentation index](README.md) routes users to current engine/editor/SDK
-contracts. Source, public interfaces, selected build paths and demonstrated
-application behaviour are authoritative. A historical report is not a specification.
+Start from the behaviour someone can reproduce. Trace a control or public
+binding to its owner, inputs, lifetime, failure path and fallback. Check the
+corresponding fixture and run the smallest relevant user workflow. State
+the target platform and distinguish source-only tools from installed files.
 
-## Change one authoritative guide
+## Ownership
 
-1. Trace registration, runtime owner, configuration, errors, units, lifecycle,
-   persistence and editor/SDK integration. Distinguish selected production code,
-   optional extensions, unavailable platforms and unselected experiments.
-2. Update the practical feature guide and corresponding JudasJS reference. Add
-   current examples with actual component/asset prerequisites. Preserve complete
-   useful explanations; replace an obsolete explanation rather than appending a
-   correction to an old one.
-3. Consolidate duplicate guides. Before deleting, inspect their contents and
-   implementation references, move still-current contracts to the owner guide,
-   and repair incoming links and SDK inventory. Git retains old versions: do not
-   create an archive of progress reports, old patch notes or diagnostic captures.
-4. Keep required licences and asset provenance. Retain concise qualification
-   evidence only while it supports current scope, a compatibility contract or an
-   unresolved decision. Raw outputs belong to one bounded campaign/CI retention.
-5. Update the [support boundary](ALPHA_SUPPORT_MATRIX.md), [readiness record](DEVELOPMENT_READINESS.md)
-   and current findings only when the evidence changes. Unit/API/type checks,
-   real applications, performance, platform qualification and human acceptance
-   are separate claims. Never invent missing device coverage.
-6. For public API changes, update declarations, module catalogue, reference,
-   executable examples and meaningful native regressions together. Documentation
-   work must not modify engine behaviour to make an obsolete guide true.
+Keep the task in its owning guide. Link related examples and the generated
+reference instead of copying declarations. Preserve public anchors, feature
+metadata and managed release sections. Update the documentation registry
+when adding a guide. Keep test history, qualification, release notes, policy,
+licences and asset provenance in their own records.
+
+## Frozen predecessor
+
+The source repository contains one immutable snapshot of the preceding
+reference under `history/2026-12-30/`. Its manifest identifies the exact
+Git revision, ZIP digest and each original path, byte length and SHA-256.
+It includes tracked Markdown, the full docs tree, the guide registry and SDK
+inventory. For an audit compare each member with the Git blob at that
+revision. Do not extract it into the handbook, register it as a guide or
+include it in a package. Subsequent edits use normal version control.
 
 ## Checks from the source checkout
 
@@ -86,22 +81,6 @@ preserve unrelated local work and follow root AGENTS.md for commits/pushes.
 Main promotion, releases and selected consumer SDK changes require their explicit
 operator authority. Ordinary docs cleanup does not grant it.
 
-## Current documentation verification scope
-
-The V2 reconciliation reviewed every owned text-document path and report/capture
-inventory, grouped technical guides by current source owner/public interface,
-retained useful contracts, removed obsolete reports and repaired navigation/tooling.
-Core architecture, animation, physical state, terrain, rendering, build/platform
-and support guides were rewritten where successive milestone explanations conflicted.
-The shared declarations/examples are independently checked against the binding
-catalogue; qualification claims reuse the established exact V2 baseline.
-
-The registered `scripting-presentation` regression now owns the JudasJS
-interpolation contract previously checked through retired demos. Its fixture
-uses a motor, body-free follower and script camera. The registered
-`scripting-developer-lab` case exercises breakpoint inspection, source repair,
-and deliberate reload in a disposable copy of the maintained developer lab.
-
 ## Implementation verification map
 
 Use these source owners when changing the corresponding guide family. Public
@@ -112,7 +91,7 @@ manifest and exact baseline receipts, not this table alone.
 | Guide family | Current source / integration boundary |
 | --- | --- |
 | Application, editor, SDK | EngineHost, Application, InteractivePlay, SceneSession; `src/editor/EditorPanels.*`, workspace/presenter, CMake and `packaging/sdk-inventory.json` |
-| Scripts, lifecycle, debugging | ScriptSystem, `src/scripting/Modules.json`, module handlers/library fragments and debugger; one VM |
+| Scripts, lifecycle, debugging | ScriptSystem, `src/scripting/Modules.json`, module handlers/library fragments and debugger, compiled project modules |
 | Assets, import, named content, exports | AssetDatabase/ResourceManager, ModelImport, NamedAuthoring/AuthoringDocument, `tools/SceneAuthor.cpp`, build/export services |
 | Animation, retargeting, IK, physical poses | SkeletalAnimation, WorldAnimation, AnimationRetarget, FullBodyIK/PhysicalAnimation, WorldPersistence, animation binding module |
 | Rigid/planar mechanics, queries, events | PhysicsWorld, production `src/physics/WorldMk2*`, geometry/filter/query and event owners; Simulation authoritative schedule |
@@ -128,3 +107,14 @@ The API checker reports the declaration and example counts for the current
 checkout. The cookbook's native VM/world cases establish behavior separately.
 Use the corresponding receipt or CI run when citing lifecycle and persistence
 qualification.
+
+## Audit a source claim
+
+Use `tools/verification/guide-coverage.json` in the checkout. Find the
+guide by its repository path and follow its owner files. For a script
+member use `docs/judasjs/api-inventory.json` to find its declaration
+and owning reference. Follow the operation into the module registered
+in `src/scripting/Modules.json`. Check the wrapper as well as the native
+handler, including omitted arguments and unavailable components.
+The ledger identifies where to check a claim. It does not establish a
+runtime pass. Keep the entry current when moving a guide or an owner.

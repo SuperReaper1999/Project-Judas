@@ -1,6 +1,6 @@
-# Vehicles V2 Workshop
+# Drive a chassis and tow rig
 
-Editable project-owned driving, native MK2 chassis, finite-width wheels and powertrains.
+Open `Vehicle_V2_Workshop.judasproj` in the editor. Begin with the car. Brake to a stop, release the control, then request reverse. Compare the same turn with the tow rig and watch the trailer joint.
 
 W/S drive/brake (release and press again to reverse); A/D steer; Space brake; 1/2/3/4 select car/truck/bus/tow rig; K/L save/load; R reload; Esc pause/resume.
 

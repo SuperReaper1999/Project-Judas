@@ -1,8 +1,6 @@
-# The Repair Bench — M94 developer-workflow lab
+# Edit and replay a calibration
 
-Open `developer_lab.judasproj` in Judas Editor. It is an ordinary project using
-public JudasJS APIs. The editor tools also work on other projects; there is no
-lab-specific runtime/debugger branch.
+Open `developer_lab.judasproj` in the editor. Run the scene once before changing the calibration. Check the same action in the editor and a fresh export to separate saved settings from temporary overrides.
 
 ## Real edit → debug → fix → reload
 

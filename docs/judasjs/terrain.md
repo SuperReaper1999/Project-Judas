@@ -1,4 +1,6 @@
-# Terrain V2 runtime editing
+# Edit a surface or publish a road
+
+Choose a live terrain owner and test a small brush within bounds. Check acceptance and wait for publication before querying the new surface. A rejected edit must leave the old terrain available. Road geometry and grading are distinct requests.
 
 `entity.terrain.createLandscape(sourceJson)` initializes an opt-in sampled
 landscape on a root, unit-scale static owner. `sourceJson` is a serialized

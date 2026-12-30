@@ -1,6 +1,7 @@
-# Motion Studio
+# Preview a clip and an event
 
-An ordinary editable Judas project demonstrating the M95 animation workflow.
+Open `animation_studio.judasproj` in the editor. Start Play and watch the performer and the amber crate together. Move an event in the timeline to see what controls timing.
+
 Original CC0 multipart character source art and performances are included. The
 character is intentionally simple enough to inspect in a DCC or the timeline.
 
@@ -42,20 +43,3 @@ physical target and resource lifecycle. No animation state machine lives in C++.
 See [workflow, API and limitations](../../docs/ANIMATION_WORKFLOW.md),
 [animation reference](../../docs/judasjs/animation-ragdolls.md) and the
 [copyable motor example](../../docs/judasjs/examples/animation-motion.js).
-
-## Human checklist
-
-1. Walk/run; observe different strides and blended transitions.
-2. Walk into the wall, corner and steps; movement resolves against geometry.
-3. Jump and land; animation never teleports the character or resets momentum.
-4. Approach the amber crate and press E; it moves at contact time, once per action.
-5. Press Q; the beacon changes when the interaction marker crosses.
-6. Open the timeline, preview/scrub and edit a marker; preview emits no actions.
-7. Save/reimport and test the changed timing in Play.
-8. Pause/resume, save/load and reload; no duplicated action or stale handle.
-9. F2: repeat movement/action under rotated gravity; F1 returns to the flat lab.
-10. Run a relocated standalone and compare behaviour.
-
-Morph targets and bone-key editing are not implemented by M95. Camera/controller
-polish and commercial-quality locomotion art are outside this compact example.
-Windows/Android M95 acceptance is outstanding. Human acceptance remains pending.

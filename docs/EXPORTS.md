@@ -1,6 +1,8 @@
-# Standalone project exports
+# Export and relocate a desktop game
 
-For Linux game updates, **Prepare game patch** is optional and off by default. See [Game patching](GAME_PATCHING.md).
+Run the saved startup scene first. Choose an empty destination outside the project, then test the package from a second folder after closing the editor. Check your camera, one input, one loaded asset and a save round trip. Keep the editable project separate from that package.
+
+For the exact first build, follow [the starter](FIRST_PROJECT.md). To deliver only a content change, first read the [patch compatibility rules](GAME_PATCHING.md).
 
 Linux desktop export [compiles the project's JudasJS](judasjs/compiled-projects.md)
 into the game executable. Authoring requires Node.js, the pinned parser and
@@ -26,7 +28,7 @@ The editor's display toggle is never baked into an export.
 Use the editor, exporter and compiler from the same Release build.
 The exporter builds the player, checks its identity and rejects a supplied
 runtime. Resolve script diagnostics before retrying. See
-[First project](FIRST_PROJECT.md#4-save-and-export) for the end-to-end workflow.
+[First project](FIRST_PROJECT.md#export-a-desktop-game) for the end-to-end workflow.
 
 Command line from an existing Release CMake build:
 
@@ -106,10 +108,7 @@ Judas's small implementation dependencies are statically linked; their notices,
 Judas MIT license and the HUD font license ship alongside the runtime. Additional
 asset redistribution permissions remain the project's responsibility.
 
-No cross-platform installers, archives, shipping editor, streaming/cooking or
-incremental patches. The accepted prefab runtime-spawn component subset is unchanged.
-Human visual/listening acceptance is pending; automated image/voice state checks
-are not human perception.
+The desktop exporter builds a complete directory. Use [game patching](GAME_PATCHING.md) for updates. Installer creation and distribution are separate tasks.
 
 ## Optional local mods
 

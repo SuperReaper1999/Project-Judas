@@ -1,11 +1,6 @@
-# Online multiplayer — `network`, `NetworkEntity`
+# Run an authoritative session
 
-Optional server-authoritative sessions for small games using the same authored
-scene/content. Scripts decide gameplay; the engine validates scalar controls,
-replicates explicitly registered state and interpolates client presentation.
-[Scope/security](../NETWORKING.md) · [Local players](local-multiplayer.md) ·
-[CharacterMotor](character.md) · [Physics](physics.md) ·
-[Presentation/cameras](effects-camera.md) · [Saves](saves.md).
+Test on loopback with matching game builds. Send input to the host and publish only the objects registered for replication. Check disconnect, refusal and rejoin before trying a private network. See [transport constraints](../NETWORKING.md).
 
 ## Session and connection
 

@@ -1,8 +1,6 @@
-# Scripting V2: binding architecture
+# Extend a native binding
 
-This is the current native implementation guide. Games still import one `judas`
-module and the existing editor still authors the same script slots. V2 changes
-implementation ownership, not the scripting language, editor format or physics.
+Follow the registration from the catalogue to the C++ handler and the public facade. Check the exposed name and the error path from a project script. Run the API inventory check after updating declarations.
 
 ## Where to work
 
@@ -16,7 +14,8 @@ not separately loaded runtimes or project assets.
 |---|---|
 | World | entities, prefabs, transforms, scenes, saves, streaming and origins |
 | Terrain | planetary and volumetric terrain |
-| Environment | weather, water and experimental fluid queries |
+| Environment | weather, basic water and environmental queries |
+| Water | grid state, impulses and volume accounting |
 | Rendering | cameras, lights, materials, sprites and tilemaps |
 | PhysicsBodies / PhysicsQueries | body operations / collision queries |
 | Characters / Animation | CharacterMotor / clips, IK and ragdolls |
@@ -27,9 +26,7 @@ not separately loaded runtimes or project assets.
 | AI | utility decisions, sensing, reservations and slot-owned native state |
 | Runtime | delegation of runtime-owned profiling, signals and script state |
 
-Existing specialised `ScriptBindingsUI`, `ScriptBindingsJoint` and AI helpers
-remain implementation helpers behind their module adapters. There is no reason
-to rewrite their working internals merely to rename files.
+For a new operation, check both the handler and wrapper. A name in the registration table alone does not establish a usable public method.
 
 ## Shared runtime and ownership
 
@@ -72,21 +69,3 @@ shared value readers only for genuinely common representations.
 Do not bypass existing world mutation, phase, ownership or readiness rules.
 Validate a complete settings patch before publishing it. A JS exception must
 remain an exception, not be converted into a successful default value.
-
-## Compatibility and deliberate differences
-
-The public import path, exports, methods, callback order, editor property schema,
-slot IDs, state format and debugger interface are retained. No conversion tool
-is needed or provided. Entity prototype property **enumeration order** now groups
-members by subsystem; member names, bodies, arities and property descriptors are
-preserved. Code must not assign gameplay meaning to native member ordering.
-
-
-The focused behavior correction is documented separately with its negative
-control: Audio settings reject unknown enumerable option names before changing
-native state. Use the documented `AudioSettings` keys; misspelled/foreign fields
-are errors rather than silently ignored properties. Native C++ handler failures are converted to contextual JavaScript errors at the
-registry boundary; existing JavaScript error types pass through. No general API redesign is
-part of this pass.
-
-## Qualification

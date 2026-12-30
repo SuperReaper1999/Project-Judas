@@ -1,9 +1,6 @@
-# Deformable simulation and ownership
+# Choose how a body deforms
 
-For physical panels and structural carriers, start with
-[deformable authoring](DEFORMABLES_V2_AUTHORING.md). This guide explains the
-current cloth/solid numerical model, ownership, contacts, connected hulls and
-material scheduling; [qualification](DEVELOPMENT_READINESS.md) has its own scope.
+Decide whether the effect needs physical nodes, attachments and contact response. For physical panels use the [authoring steps](DEFORMABLES_V2_AUTHORING.md). Test unloaded shape, supported motion and subsequent save and restore as distinct cases.
 
 ## Ownership and numerical model
 
@@ -91,8 +88,7 @@ and incompatible root body/motor/skeleton producers are rejected; attachments ca
 refer to other bodies/skeletons. Static/bone targets prescribe motion, while dynamic
 body targets use a velocity-level bilateral solve and finite reaction impulse.
 
-Fixed-origin double absolute world coordinates remain M23's policy; local floats
-are used by gravity/physics/render boundaries. No live rebasing was added.
+Use the current local frame for simulation. After an origin shift recompute external cached positions from stable coordinates.
 Stored barycentric/tet weights permit denser rendering. UV/material seams remain
 separate render vertices; OBJ source position identity joins physical seams without
 position-welding separate layers. Imported indexed meshes without a source identity

@@ -1,9 +1,6 @@
-# Terrain V2 — Planetary Workshop
+# Excavate on a curved surface
 
-An editable Experimental project using the normal native-terrain component,
-planetary rendering/collision, radial gravity, CharacterMotor and JudasJS.
-The hill starts intact. Excavation changes real collision; the underlying
-planet is removed over the geographic patch rather than secretly blocking it.
+Open `terrain_v2_planet_workshop.judasproj` in the editor. Visit the intact hillside first. Cut an opening, cross its boundary and return. The patch replaces the corresponding ground collision over its coverage.
 
 Open `terrain_v2_planet_workshop.judasproj` in the matching Experimental editor,
 then Play. Or pass the project file to the matching `judas` executable.
@@ -45,6 +42,4 @@ is source-checkout tooling.
 This is a bounded local excavation region on a planet. All 64 native collision
 chunks remain resident while active; their visual meshes use native detail.
 The rest of the planet retains its existing LOD and collision-interest system.
-This is not arbitrary planet-wide volumetric storage, cross-face excavation or
-demand-paged native sample arrays. Alpha publication and human acceptance are
-separate from automated engineering checks.
+This example uses a local cut. See [planet authoring](../../docs/PLANETARY_TERRAIN.md) for geographic editing across faces and projected sites.

@@ -1,6 +1,6 @@
-# Audio playback and acoustics
+# Play, position and stop a sound
 
-Current audio API (extended in streaming-audio). Judas owns playback, spatial processing and resource lifetime; projects own clips, groups and reverb settings; JavaScript decides when and why they play. See [lifecycle](lifecycle.md), [entities](entities.md) and [world streaming](streaming.md).
+Assign a clip in the scene. Use the entity voice for playback you intend to control later. Trigger a one-shot on an event edge. Repeating the call in update starts more playback. Check voice counts and group gain before troubleshooting attenuation.
 
 ## Entity audio controls
 
@@ -48,7 +48,7 @@ Pause freezes that group's source cursors, distinct from muting (playback contin
 
 ## Motion and coordinates
 
-Spatial updates use the presented entity/camera pose once per frame, independently of the number of physics steps. Position, listener orientation and velocities use the same simulation world frame. Full listener orientation defines stereo axes; gravity is not audio up. M23 still uses a fixed double origin with local floats, without live rebasing.
+Spatial updates use the presented poses. Keep emitter and listener in the same simulation frame. Listener orientation defines stereo axes independently of gravity. A doorway can change the apparent direction while distance and Doppler use physical motion.
 
 The acoustic medium is stationary uniform air in that frame, sound speed 343.3 m/s. For the direction from source to listener, Judas uses `(c − listenerRadialVelocity)/(c − sourceRadialVelocity)`, with authored Doppler scale, subsonic terms bounded to ±.75c and ratio .5–2. Backend Doppler is disabled, so it is not doubled. Composed pitch is bounded to .125–8. This is a finite game approximation, not shock-wave acoustics.
 

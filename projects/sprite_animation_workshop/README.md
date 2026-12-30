@@ -1,4 +1,6 @@
-# Sprite Animation Workshop — Stage 3
+# Check frame playback while moving
+
+Open `Sprite_Animation_Workshop.judasproj` in the editor. Watch a complete loop, then reverse direction mid-animation. Compare the frame origin with the physical position.
 
 Open `Sprite_Animation_Workshop.judasproj`. WASD/arrows move, Space jumps,
 E plays an interaction whose strike marker applies a real impulse to a nearby
@@ -12,4 +14,3 @@ Save the asset explicitly; reopen Play to inspect changes. The sheet is project
 content and its PNG is an explicit export dependency. No skeleton is fabricated.
 
 Source art and reproducible generation: `tools/demos/generate_sprite_animation_lab.py`.
-This is Stage 3 content, not a release or a human-acceptance claim.

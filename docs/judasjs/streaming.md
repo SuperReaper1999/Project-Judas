@@ -1,11 +1,6 @@
-# Additive regions — `scenes`
+# Request and release a streamed region
 
-[Ownership/readiness walkthrough and editable example](../DEVELOPER_WORKFLOWS.md)
-
-region describes one played world, physics world and script VM. A region is an
-ownership group. `scenes.current`, `scenes.load()` and `scenes.reload()` retain
-scene/session whole-world semantics. Additive operations do not change the root identity,
-session store, selected locale or persistent root entities.
+Distinguish request, residency and readiness. Wait for publication before using region content. Leave and revisit the region to check which state the project saves and which resources remain pinned.
 
 ## Requests and readiness
 

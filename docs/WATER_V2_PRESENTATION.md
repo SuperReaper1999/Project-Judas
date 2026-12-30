@@ -1,4 +1,6 @@
-# Grid Water V2 presentation
+# Inspect a waterline above and below the surface
+
+At a fixed camera, compare still water with a short displacement. Traverse a connected seam, then a real dry edge. Inspect wet cells and immersion separately from colour and foam. A translucent shoreline alone cannot tell you whether fluid crossed a boundary.
 
 ## Physics and presentation
 
@@ -174,50 +176,3 @@ scissor, depth, winding and blend state.
   physical cell budget is not a rendering performance guarantee.
 - Linux native and forced portable checks are separate from Windows, Android and
   browser hardware qualification. No new device coverage is implied.
-
-## Inspect and measure
-
-Open `projects/water_v2_workshop/water_v2_workshop.judasproj`. Test calm water,
-grazing views, the steps, floating/sinking props, B splashes, F circulation and
-F6/F7 saves. Swim and look both along the pool and upward through the surface.
-Move repeatedly across the waterline; inspect tilted, radial and original basin
-scenes with 1/2/3/4. Check that the physical level changes when adding/draining,
-while decorative waves never change the quantity ledger.
-
-```sh
-cmake --build build --target judas_water_visual_tests -j2
-build/judas_water_visual_tests /tmp/water-visual-quick
-build/judas_water_visual_tests /tmp/water-visual-measured --measure
-JUDAS_GL_PROFILE=portable build/judas_water_visual_tests /tmp/water-visual-portable
-JUDAS_GRAPHICS=vulkan build/judas_water_visual_tests /tmp/water-joins-vk --connected-only
-```
-
-The connected controls compare the same submerged target across a single
-pool and linked tanks on both axes. They also exercise a real divider, dry and
-hidden neighbours, a drain, mixed tints, the Workshop corner and the exposed
-branch bank. The shallow-bed control compares the same water against a
-sky-only reflection reference. Submerged sand must transmit its colour without
-also appearing as a reflection. An above-water post must still reflect.
-For a moving swimmer, run `tests/test_water_exchange.py` with
-`JUDAS_TANK_NETWORK=chain` or `branch` using the desktop build directory and
-a fresh output path under the workspace guard.
-
-For a sloping beach, play [Terrain Coast](../projects/terrain_coast_demo/README.md).
-Use **1** and **2** to change the sea level and **W** to toggle the physical
-wave maker. Look for a continuous water surface over the visible sand.
-The exposed bank and red marker can reflect. Toggling the wave maker leaves
-the shader's small decorative ripples active.
-
-The ordinary gate advances the same 180 physical steps per fixture, captures
-all declared views, and samples rendering during the disturbance interval.
-`--measure` renders all 180 frames and retains CPU timings and asynchronous GPU
-timestamps. `--gpu-only` runs the numerical/GPU/pixel controls for shader iteration.
-Measured CPU render submission/presentation includes display waits; use the
-`Grid water presentation` and `Grid water underwater` GPU intervals together for
-actual GPU water cost (the latter exists only for a camera touching the medium). The
-`Grid water visual field` and `Grid water fine surface` CPU scopes separate
-snapshot preparation from occasional topology construction. Requested water GPU
-texture bytes are reported independently of physical grid memory.
-
-Human acceptance must judge the actual moving game from all these views, rather
-than treating any screenshot or numerical gate as automatic visual approval.

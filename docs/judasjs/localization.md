@@ -1,8 +1,6 @@
-# `localization` — project messages and horizontal Unicode text
+# Translate text and handle missing keys
 
-Current localization API (introduced in text/localization), using ICU4C 76.1 MessageFormat and number data. Import
-`localization` from the virtual `judas` module. JudasJS has no `Intl` requirement.
-Judas owns primitives; projects supply fonts/catalogs; scripts choose language policy.
+Register the catalogue and select a locale before opening the UI. Try a missing key and a language with longer strings. Fallback text and glyph coverage are separate concerns.
 
 ## Namespace
 

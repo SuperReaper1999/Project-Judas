@@ -1,12 +1,6 @@
-# Load-driven structures
+# Make a load-bearing structure
 
-Current implementation on Experimental; **human validated by the operator on 2026-10-13**. This is an
-optional extension of fracture, not a second structural physics solver.
-
-[bending](BENDING.md) extends this same section model to optional soft
-cohesive cells. The rigid-cell contracts and original evidence below remain
-unchanged; soft cells retain their actual deforming nodes rather than becoming
-rigid proxy bodies.
+Connect cells through the sections intended to transmit load. Anchor one part and load another. Inspect the internal forces before testing failure. Use [bending](BENDING.md) when the section must yield while connected.
 
 ## Ownership and authoring
 

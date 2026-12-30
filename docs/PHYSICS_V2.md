@@ -1,10 +1,6 @@
-# Physics in V2
+# Set up a physical scene
 
-V2 uses one production MK2 rigid-body world. Character motors, wheels,
-powertrains, deformable materials, fracture, terrain and optional water participate
-through explicit ownership boundaries; none is a second authoritative rigid solver.
-The separate physics-core and contact-material experiments are not selected by the
-ordinary build. See [the production solver contract](MK2_PHYSICS_ARCHITECTURE.md).
+Start with static ground, a dynamic body and a known gravity direction. Verify shape, mass and resting contact before adding joints. Use a kinematic target for driven motion and a sensor for reporting. Inspect events at the fixed update boundary.
 
 ## Choose a representation
 
@@ -71,12 +67,4 @@ Streaming support remains participant-specific, not arbitrary assembly suspensio
 
 Dense contact, severe impacts, folding panels and large pile-ups remain expensive.
 Bounded CCD can hold/truncate travel, elastic runs can dissipate energy, and extreme
-spin has a limited envelope. These limits are not removed by the native Linux
-[development-ready verdict](DEVELOPMENT_READINESS.md). Whole-frame measurement and
-hitch/time-loss interpretation belong in [performance engineering](WHOLE_ENGINE_PERFORMANCE.md).
-
-The native validation manifest covers rigid contacts/CCD/rotation, original mesh
-arrival and continuation, vehicles, material coupling, saved endpoints and
-lifecycle. Reuse the current source-aware runner rather than an obsolete demo
-project or private crash-yard launcher. Private vehicle assets are not distributed
-with the engine or SDK. A synthetic native pass is not human physical acceptance.
+spin has a limited envelope. Measure both time per step and [whole-frame latency](WHOLE_ENGINE_PERFORMANCE.md) before choosing a population.

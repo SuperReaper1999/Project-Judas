@@ -1,4 +1,6 @@
-# Finite downhill release
+# Watch a finite downhill release
+
+Compare the normal run with zero gravity and check inlet and outlet receipts. A dry marker control separates contact drift from fluid quantity after load.
 
 This watch-only test derives a 1:10 slope from the native Terrain V2 source
 in the [river workshop](../../projects/terrain_river_demo/README.md).

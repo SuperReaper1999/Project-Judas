@@ -1,6 +1,6 @@
-# Judas audio listening lab
+# Listen to a doorway and a moving source
 
-Ordinary project for M60 streaming, Doppler, resident geometry obstruction, environmental reverb and routing. Open `audio_lab.judasproj` in the editor and Play; export through the normal project action. Safe initial gains are deliberately modest. Original sounds are CC0, synthesized by `tools/CreateAudioAssets.py`; music is an actual 180-second FLAC file.
+Open `audio_lab.judasproj` in the editor. Use stereo output. Hold the listener still and switch the doorway before moving into direct sight. Listen separately for changes in level, direction and room sound.
 
 ## Doorway listening check
 

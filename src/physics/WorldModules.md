@@ -1,8 +1,6 @@
-# Physics world implementation
+# Locate the owner of a physics change
 
-`PhysicsWorld.h` remains the public API. `PhysicsWorld.cpp` coordinates one fixed
-step; the files here implement distinct parts of that same world. They do not
-create additional physics worlds or change which subsystem owns motion.
+Start from the public PhysicsWorld operation and follow it to the module below. Keep per-world mutable state with its owner. For contact changes compare event ordering and resumed state as well as final transforms.
 
 ## Ownership
 

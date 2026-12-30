@@ -1,7 +1,7 @@
-# Audio, particles, camera and liquid field
+# Give an event a visible result
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Trigger supported footsteps and landing dust | #motor-footsteps-and-landing-dust -->
 
-[Index](../JUDASJS.md) · [Entities](entities.md) · [Character](character.md)
+Use an event for a burst and a presentation callback for a following view. Confirm the effect with one camera first. Extra views can draw the same simulation again, so avoid advancing gameplay from a camera callback.
 
 ## Audio
 

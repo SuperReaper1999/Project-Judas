@@ -1,4 +1,6 @@
-# Playable combined acceptance copy
+# Explore a copy of the combined workload
+
+Use the playable copy to inspect the terrain on foot. Keep its camera and interaction changes out of the frozen timing fixture.
 
 The frozen combined performance fixture uses an elevated overview to expose the
 whole crowd. It is not an appropriate first-person terrain-editing setup.

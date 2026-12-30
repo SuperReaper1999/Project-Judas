@@ -1,5 +1,5 @@
-# Lucifer / Night Watch
+# Follow a moving shadow in Night Watch
 
-Original editable lighting acceptance courtyard. WASD/mouse, Space jump, F flashlight, LMB shoot bulbs, E patrol motion, Q emergency lights, N day/night, K/L save/load, R restart, Esc pointer.
+Open `Lucifer_Workshop.judasproj` in the editor. Press Play. Use **WASD** and the mouse to move and **Space** to jump. Press **F** for the flashlight, **E** for patrol motion, **Q** for emergency lighting and **N** for day or night. **K/L** save and load, **R** restarts and **Esc** releases the pointer.
 
-The patrol cruiser and pedestrians are project-scripted kinematic assemblies; this fixture tests moving light/caster interaction. Native Vehicles V2 integration is qualified separately. All geometry is original Judas content; DejaVu licence is in Assets/Fonts.
+Hold the camera still and toggle the patrol. Compare its moving shadow with the fixed courtyard lights. The patrol and pedestrians follow script-driven kinematic motion. Use the vehicle workshop for tyre behaviour. The font licence is in `Assets/Fonts`.

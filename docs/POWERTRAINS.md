@@ -1,4 +1,28 @@
-# Powertrains and mechanical connections
+# Connect an engine to driven wheels
+
+Choose the driven wheels and check their rolling direction. Verify neutral, a forward gear, braking and reverse on a level surface. Compare engine speed, shaft output and actual tyre contact. Wheel slip can change travel without changing the gear.
+
+## Authoring, prefabs and lifetime
+
+Add **Powertrain** in the editor Inspector and author the bounded graph using
+the normal component controls. Names are stable local identities within one
+graph; link indices reference that graph's shafts. External terminals and
+bearings use the existing entity reference system.
+
+The canonical version-1 `powertrain.graph` record is ordinary scene component
+data, not a second resource pipeline. It requires 1–32 shafts, at most 32 sources,
+32 brakes and 64 total constraints. Finite coefficients, increasing torque-curve
+RPM, nonzero bounded ratios, unique local names and single external terminal
+ownership are validated. Duplicate competing assemblies and incorrect physical
+endpoint kinds are rejected.
+
+Normal scene/prefab serialization, conditional fingerprints, reference remapping,
+save participants and streaming retention carry the component. Runtime commands,
+rotor momentum and angles survive supported saves; contact/query scratch and
+native handles are rebuilt. Streaming pins physical endpoint dependencies and
+must preserve an entire connected assembly. Owner destruction, disable, scene
+replacement and Stop retire ordinary runtime state safely. Required missing or
+transient endpoints cannot be silently discarded by a strict save transaction.
 
 ## Architecture and ownership
 
@@ -106,28 +130,6 @@ other motion axes. Powertrain supplies torque about an axis; it does not silentl
 invent the physical bearing or translational constraint. The lab's flywheel is
 an actual dynamic body attached to its static stand by a normal hinge.
 
-## Authoring, prefabs and lifetime
-
-Add **Powertrain** in the editor Inspector and author the bounded graph using
-the normal component controls. Names are stable local identities within one
-graph; link indices reference that graph's shafts. External terminals and
-bearings use the existing entity reference system.
-
-The canonical version-1 `powertrain.graph` record is ordinary scene component
-data, not a second resource pipeline. It requires 1–32 shafts, at most 32 sources,
-32 brakes and 64 total constraints. Finite coefficients, increasing torque-curve
-RPM, nonzero bounded ratios, unique local names and single external terminal
-ownership are validated. Duplicate competing assemblies and incorrect physical
-endpoint kinds are rejected.
-
-Normal scene/prefab serialization, conditional fingerprints, reference remapping,
-save participants and streaming retention carry the component. Runtime commands,
-rotor momentum and angles survive supported saves; contact/query scratch and
-native handles are rebuilt. Streaming pins physical endpoint dependencies and
-must preserve an entire connected assembly. Owner destruction, disable, scene
-replacement and Stop retire ordinary runtime state safely. Required missing or
-transient endpoints cannot be silently discarded by a strict save transaction.
-
 ## JavaScript
 
 `entity.powertrain` returns the generation-aware component handle or `null` when
@@ -180,10 +182,3 @@ through [their direct API](judasjs/wheels.md).
 The [Project Chrono shaft/gear/clutch tutorial](https://api.projectchrono.org/8.0.0/tutorial_demo_powertrain.html)
 is a modelling reference. Judas implements its own bounded shaft solver and adds
 no Chrono dependency or copied runtime implementation.
-
-Protected history, independent fluid research, existing games and unrelated
-deferred findings remain unchanged. Human acceptance comes from the operator's
-subsequent desktop test, not automated delivery. Release promotion is explicitly
-authorized. After powertrain acceptance, main became the human-tested release branch
-and the duplicate Stable branch was retired. Development remains on
-Experimental; see the [branch workflow](../AGENTS.md).

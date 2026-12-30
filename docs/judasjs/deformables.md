@@ -1,11 +1,6 @@
-# Deformable
+# Inspect and load a deformable body
 
-Current deformation API (introduced in deformable). Judas owns deformation and contact; project JavaScript chooses
-forces, attachments and game meaning. Obtain `entity.deformable`; it returns null
-until the normal immutable resource is ready, or if the component is absent.
-Failed/stale baked resources throw a diagnostic `TypeError`; they are not a successful empty simulation.
-Cache a ready handle, check `valid` after destruction/reload, and reacquire after
-scene replacement. Invalid handles throw `ReferenceError` except `valid`.
+Choose the authored component first. Legacy deformation and physical deformables expose different state. Test a small load and read back the result before driving the body continuously. A material change cannot create missing physical topology.
 
 ## State and picking
 
@@ -15,7 +10,7 @@ strain, named `groups` and per-attachment observations. These are snapshots, not
 
 `raycast(origin, direction, maximum)` queries this instance's **current deformed
 boundary**, returning `{point, normal, distance, location}` or null. Coordinates
-are metres in the normal fixed-origin simulation frame. Direction is normalized.
+are metres in the current simulation frame. Direction is normalized.
 `location` is a checked generation/triangle/barycentric snapshot, not a node pointer.
 This query is separate from shape-query rigid-body casts. Shape casts, CharacterMotor
 blocking and collision-event deformable events are not implied.

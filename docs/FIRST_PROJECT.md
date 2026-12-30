@@ -1,176 +1,91 @@
-# Your first visible Judas project
+# Create, play and export a rotating box
 
-This page follows the current Experimental editor, including the Editor V2 preview.
-V2 has scoped Linux automated qualification; human acceptance/publication is
-pending. Older installed SDKs retain their matching guide. The current editor
-uses workspace/Window navigation, with quick view options in the toolbar.
+Start with the Linux SDK. You will get a project you can reopen, a script
+you can change and a game you can move to another directory. Use the tools
+from one SDK together. Windows source experiments are outside the supported
+distribution.
 
-[Ownership, readiness, presentation and saves](DEVELOPER_WORKFLOWS.md)
+## Prepare the machine
 
-[API index](JUDASJS.md) · [Full authoring guide](judasjs/getting-started.md) ·
-[Debugger and reload](SCRIPT_DEBUGGING.md) · [Distribution](DISTRIBUTION.md)
+Extract the whole SDK into its own directory. You need a graphics session,
+Node.js for the authoring tools and a compatible C++ compiler and system
+development libraries for native Play and Export. Check the installed
+[Linux requirements](DISTRIBUTION.md#native-sdk) and [Node lookup rules](judasjs/compiled-projects.md#launching-an-installed-linux-sdk).
+The SDK supplies the parser. You do not need the engine repository or a
+project-local npm install. Only open projects you trust.
 
-Start with one visibly rotating box and an explicit camera. This small project
-needs no downloaded art, CharacterMotor, input bindings, gamepad, npm or C++ game
-code. Add your own gameplay after this loop works. The engine does not silently
-provide a character controller or camera policy for new projects.
-
-## 1. Open the editor and make a project
-
-From the root of an **unpacked SDK**, start:
+From the extracted directory run these commands. Python 3 runs the verification tool. The verification step
+checks the installed files against the package manifest.
 
 ```sh
+python3 tools/package_sdk.py verify .
+node --version
+c++ --version
 ./judas_editor
 ```
 
-On Windows use `.\judas_editor.exe`. From a **configured source checkout**,
-use `./build/Experimental/judas_editor` instead. Below, terminal examples use
-SDK-root paths; source-build users substitute `./build/Experimental/` before each
-tool name. Keep the whole SDK together; it contains the fonts, types and guides.
-The engine source archive and SDK omit repository game projects, so create your
-own project as below rather than trying to launch `projects/tiny_game`.
+## Create the project
 
-Choose **File → New project…**, use **Browse…** to choose a new directory and
-enter a name such as **My First Game**. The default **Visible script starter**
-creates a rotating box, tracked `Assets/game.js` and a script-owned camera.
-Press Play immediately; edit the speed property or script, then check/reload.
-This uses the same public example described below; no hidden native controller
-or C++ compilation is involved. Existing scripts are never overwritten.
+1. Choose **File → New project…**. In **Directory** enter the path of a
+   new writable folder outside the SDK. Give it the name **SDK First Game**.
+2. Pick **3D script starter** under **Template**, then **Create**. The
+   empty template has no script camera or spinning box.
+3. Look for **My rotating box - edit Assets/game.js** in Hierarchy.
+   The project folder now contains `SDK_First_Game.judasproj`, the startup
+   scene `Scenes/main.judas` and the tracked script `Assets/game.js`.
 
-Choose **Empty scene** if you want to assemble everything below yourself. That
-scene has ordinary authored objects; add a player preset or your own CharacterMotor/script when you need movement.
+## Play and make one change
 
-Use **Create** on the toolbar and choose **Static box** (or right-click empty
-hierarchy space for the same root-creation menu). The new object is selected.
-Edit the bold name field at the top of Inspector to **My rotating box**, then set
-its compact Transform Position X/Y/Z values to `(0, 2, 0)`.
-Give it an **Appearance** (`Render`) component with box shape. Remove its
-**Physics body** (`Body`) component if the creation command added one, using
-that card's **… → Remove component**
-menu. **Add component…** is pinned at the bottom of Inspector if a component is
-missing. This example animates a visual object; assigning
-a physical body's transform would teleport it rather than simulate motion.
-Keep the floor and light.
+Press **F5** or **Play**. Allow the first native compilation to finish.
+The **Game** view shows a blue-green box spinning about its Y axis.
+Press **F5** again to stop. The Scene camera is independent of the game
+camera.
 
-Selecting in Scene reveals the same object in Hierarchy. Right-click an existing
-Hierarchy row and choose **Create child** to parent a new object; empty space and
-**Create** create roots. A skinned character can be a single scene object:
-use **Inspect model** in its Inspector to see the imported skeleton in Assets.
-Those model joints are not separate scene children.
+Select the box. In **Inspector → Scripts** open **Script settings** if
+collapsed. Set **Rotation Speed** (`rotationSpeed` in code) to **0**,
+save the scene with **Ctrl+S** and play again. The box should stay still. Stop, set it to **1**, save and
+reopen the project file. Check the rotation once more. Changes made in
+ordinary Play are temporary.
 
-## 2. Attach the complete starter script
+[Read the starter](judasjs/examples/first-project.js) to see how it works.
+The constructor stores per-instance state. The `update(dt)` callback
+accumulates frame time and writes a quaternion to the transform. It does
+not run on the `fixedUpdate` physics clock. The presentation
+callback places the view at (0, 2, 6), facing the box at (0, 2, 0).
+Destroy releases the view. Adding a dynamic Body would give physics control
+over motion and change the premise of this example.
 
-For your own gameplay, the inspector now has **Create script & attach** and
-**Attach existing script**. You do not need to create an empty behaviour slot or
-manually track a file when using the create action. See the
-[editor scripting workflow](EDITOR_GUIDE.md#add-gameplay-to-an-object).
-For a playable character, use **Create → First-person player (JS + motor)** or
-**Third-person player (JS + motor)** instead of the legacy Player start marker;
-both include movement, jump and a switchable project-scripted camera.
+## Export a desktop game
 
-The Asset Browser starts in an icon grid; its Grid/List buttons and folder
-breadcrumbs change browsing without changing asset IDs. Double-click a script
-to edit it. **Window → Tools → Judas Tools** also opens a small floating launcher
-for scripts, source checks and build actions. It uses the same source editor and
-runtime. The workspace selector's **Playtest** reveals Game; **Play** starts the
-scene, and **Stop** restores authored state.
+Stop Play. With the project saved, choose **File → Build & Export…**. Confirm **Startup scene** is
+`Scenes/main.judas`. Set **Package directory** to a fresh sibling of your
+project and choose **Export desktop game**. Save pending edits first.
 
-**Visible script starter users:** this step is already done for `Assets/game.js`;
-continue to step 3. The manual instructions below are for the Empty scene option.
-
-Copy [first-project.js](judasjs/examples/first-project.js) to your project's
-`Assets/first-project.js`. SDK users can find the same file under
-`docs/judasjs/examples/`. It uses only the current public `judas` module:
-
-- A numeric inspector property controls spin speed.
-- `update(dt)` changes the render-only entity's rotation.
-- `presentationUpdate()` supplies the main camera at `(0, 2, 6)`, looking along
-  its local `-Z` axis. This example chooses a Y spin; that is content, not a
-  universal engine up direction.
-- `destroy()` releases the camera. Its JSON state belongs to this instance.
-
-Open **Window → Content → Asset Browser**, **Rescan**, then **Track** the script.
-Select your box, choose **Add component… → Scripts**, and select the tracked asset in an
-enabled behaviour slot. Save the scene. Asset IDs and `.judasmeta` files are
-part of the project: retain them with the source.
-
-Press **Play scene / F5**. You should see the box turning in front of the camera.
-The startup log says `My first Judas project is running.` Stop returns to the
-authored scene. The code needs no input capture; this first exercise does not
-provide walking or mouse look.
-
-Projects own their gameplay and HUD; no native demonstration controller is installed. The visible starter owns its camera through its
-script. Use [runtime UI](judasjs/ui.md) for your game interface. In Editor V2,
-Game shows the played frame; Scene uses the editor camera to observe the same
-world during Play. Authored values remain read-only until Stop.
-
-## 3. Edit, debug and deliberately reload
-
-Choose the **Scripting** workspace (or **Window → Scripting → JudasJS developer
-tools**) and select your script. Enable **Attach debugger (Play)** before Play,
-then put a breakpoint on `this.state.frames++;`. Play,
-inspect `this.state`, step once and continue. A line must contain an executable
-statement to stop there.
-
-Change the inspector's `rotationSpeed`, or use **Edit source → Save source**
-(or your external editor) to change the script's default from `1.0`
-to `2.0`. Explicit inspector values override defaults. Save the source; changes
-on disk do not execute automatically. **Check sources** compiles/links, and
-**Reload scripts** deliberately replaces the script session at a safe boundary.
-**Keep JSON state** retains the elapsed counter; it does not retain closures,
-objects or arbitrary VM state.
-
-Reload changes the running content identity. Use Stop/Play before cold saves or
-online sessions after reloading; it is not a migration of an existing saved game.
-Modern cold loads call `restore()` instead of `start()`; see the
-[load-aware lifecycle](judasjs/saves.md#load-aware-lifecycle) before adding saves
-to a project that spawns content in `start()`.
-
-Try a syntax error and check/reload again. The diagnostic should identify the
-script; rejected compile/link preflight keeps the running session. Correct the
-source before reloading. Runtime exceptions remain separately reported failures;
-successful compilation does not prove game logic.
-
-You can also check all registered project modules from a terminal:
+For the same operation from a terminal, run the following in the SDK
+directory with a fresh destination. Set these paths to the folders you chose.
 
 ```sh
-./judas_script_check '/absolute/My First Game/My_First_Game.judasproj'
+project="$HOME/Games/First/SDK_First_Game.judasproj"
+output="$HOME/Games/First-build"
+./judas_script_check "$project"
+./judas_export "$project" "$output"
+cd "$output"
+./judas game.judasproj
 ```
 
-## 4. Save and export
+Close the editor, move the entire output folder and launch the game again
+from the new directory. The packaged player needs its data and compatible
+runtime libraries. Players do not need Node.js, the compiler or the SDK.
+Keep the original project for editing.
 
-Project settings have their own dirty indicator and Undo/Redo. Closing or replacing
-a project offers Save/Discard/Cancel. Save source, scene and project settings, then choose
-`Scenes/main.judas` as the startup scene. Open **File → Build & Export…**.
-**Run project** checks ordinary startup. **Export desktop game**
-uses saved disk content. With unsaved scene/project changes, explicitly choose
-**Save all and continue**, **Use saved version**, or **Cancel**. Choose a fresh directory
-outside the project. The equivalent command is:
-
-```sh
-./judas_export '/absolute/My First Game/My_First_Game.judasproj' \
-  '/absolute/My First Game Package'
-```
-
-The exporter [compiles the project's scripts](judasjs/compiled-projects.md)
-into its Linux player. Keep the exporter and compiler tools together. A
-development export can record dirty source. Release SDKs and signing presets
-require clean inputs. Move the entire exported directory and run its `judas`.
-
-## Common first-project problems
+## If you get stuck
 
 | Symptom | Check |
 |---|---|
-| Blank scene or editor view during Play | Script tracked, enabled and attached? Correct box position? Read script diagnostics; the historical start marker is not a script camera. |
-| Script is absent in the picker | File is inside `Assets/`; Rescan and Track it. Track relative helper imports too. |
-| Speed edit has no effect | Save source, reload deliberately; clear/change an explicit inspector override. |
-| Exits or faults on import | The VM has no Node/browser globals. Top-level native world operations belong in lifecycle callbacks. |
-| Walking keys do nothing | This starter supplies no movement. Author logical controls and a CharacterMotor separately. |
-| Export shows old content | Save the scene/project/source first. Export reads saved assets. |
-| Export rejects the runtime | Pass the project and destination only. Use the tools from the same SDK. |
-| IDE shows no suggestions | Copy current `docs/judas.d.ts` to `Types/` and follow [IDE setup](judasjs/practices.md). This is optional tooling. |
+| Starter script missing | Restore the full SDK including `docs/judasjs/examples/first-project.js`. The template refuses to overwrite an existing `Assets/game.js`. |
+| Play fails before the game opens | Read the first compiler diagnostic. If a desktop launcher cannot find Node, launch from a terminal using `JUDAS_NODE="$(command -v node)" ./judas_editor` with an absolute Node path. |
+| The box is absent | Check the selected startup scene, active script and camera callback. A scene viewport camera does not become a game camera. |
+| The package shows an older edit | Save the scene in Edit mode, verify the startup scene and export to a fresh destination. |
 
-Next, follow [Making a game by hand](judasjs/getting-started.md) for input,
-CharacterMotor, physics, UI, saves and inspectable complete game projects.
-
-## Verification scope
+Continue with [input](INPUT.md), [adding a character](CHARACTER_MOTOR.md)
+or [a 2D project](2D_QUICKSTART.md).

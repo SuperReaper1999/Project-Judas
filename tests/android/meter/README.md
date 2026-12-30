@@ -1,4 +1,6 @@
-# Android level meter
+# Test a foreground level meter
+
+Use the host fixture before testing on a consenting device. A host callback can verify value handling but cannot establish microphone permission or real input.
 
 Run from the repository root with JDK 17+, Node and the verification dependencies
 (`npm ci --prefix tools/verification`).

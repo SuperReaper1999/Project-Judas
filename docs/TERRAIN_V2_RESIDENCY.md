@@ -1,4 +1,6 @@
-# Terrain V2 residency
+# Budget terrain pages
+
+Follow the same path twice. Compare visible page misses with warm hits, then edit one patch and revisit it. Check source, render pages, collision and navigation independently. An evicted representation can be regenerated from the retained source.
 
 ## Independent responsibilities
 

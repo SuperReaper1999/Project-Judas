@@ -1,4 +1,6 @@
-# Native planar physics
+# Constrain motion to a plane
+
+Align body, camera and collision depth. Try a floor and a side obstacle before enabling one-way rules. Separate sprites can still hit each other if their physical depths overlap.
 
 A native 2D body uses MK2's existing world, time step, handles, broadphase,
 contact solver, CCD and joint ownership. It has two translational degrees of

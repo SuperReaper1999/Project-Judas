@@ -1,6 +1,6 @@
-# Character movement
+# Move a player over real collision
 
-Judas owns collision-aware motion primitives. JavaScript owns character behaviour.
+Start with a capsule and a level floor. Set gravity and test walking into a wall before adding slopes and steps. Inspect accepted displacement, support and velocity. A controller request describes desired motion, so feed animation from measured motion when feet must stay planted.
 
 ## Ownership and motion
 
@@ -8,14 +8,11 @@ Judas owns collision-aware motion primitives. JavaScript owns character behaviou
 rigid body, camera, input consumer or animation state machine. Its capsule queries
 use the authoritative PhysicsWorld tree, collider geometry and resolved motion
 segments. Each instance has independent state. A world with no motors does no
-motor work. **Historical character-motor scope:** character blocking/events were not implemented.
-authoring adds queryable motor observation capsules and collision/sensor callbacks through
-the normal physics event path, without making motors dynamic rigid bodies.
-See [current motor contracts](judasjs/character.md); motor-to-motor blocking
-remains a separate limitation.
+motor work. An observation capsule allows collision and sensor callbacks.
+The motor does not become a dynamic rigid body. Motor-to-motor blocking
+is a separate limitation. Check [the script contract](judasjs/character.md).
 
-`SweepCapsuleMotion` generalizes the proven historical player query to explicit
-per-instance radius and cylinder half-height. The legacy query is its wrapper.
+`SweepCapsuleMotion` takes the per-instance radius and straight half-height.
 Both legacy locomotion and modern motors use `ResolveCharacterSlide`; the motor
 also reuses `TryStepMove`/`TryStepDown`. Old scenes retain their compatibility
 controller and its original dynamic velocity-seeding behaviour. Modern motors

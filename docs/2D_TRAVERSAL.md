@@ -1,7 +1,6 @@
-# One-way platforms and grid movement
+# Build a one-way platform or a walking grid
 
-Experimental follow-up to ac14d677430bf7fd78d12fc3aa61789afd0208f4. No main
-promotion, release publication or human/platform acceptance is implied.
+Draw a horizontal edge from left to right. Approach from below, land from above and walk off the end. Reverse the vertices to check the blocking side. For grid movement, author the cell size and check a blocked destination before animating the move.
 
 ## Behaviour
 
@@ -34,19 +33,6 @@ promotion, release publication or human/platform acceptance is implied.
 Detailed authoring, API fields and scope:
 [Native 2D physics](judasjs/physics-2d.md#one-way-platforms) and
 [grid preset](judasjs/physics-2d.md#grid-rpg-preset).
-
-## Human checklist
-
-Open the editable **2D Traversal Workshop** project (projects/2d_traversal_workshop).
-
-1. Scene 1: walk under a gold platform, jump through it, land and stand on top.
-   Walk off and jump again. Inspect its blocking arrow in Body collision preview.
-2. Press 2: tap cardinal directions, release before a cell finishes, hold to repeat,
-   and try diagonal input. Green solid blocks must block full-cell steps.
-3. Save/load during a step; repeat after reopening the standalone.
-4. In the editor, create a one-way platform and a grid RPG player. Keep one camera
-   owner; disable the prior player script or the new controller's followCamera.
-5. Try New Project → New 2D game - grid RPG; save/reopen and Play/Stop.
 
 ## Explicit boundaries
 

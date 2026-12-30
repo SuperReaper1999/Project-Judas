@@ -1,9 +1,6 @@
-# Desktop stress routes
+# Measure a repeatable workload
 
-Run these from a Linux X11 desktop with one foreground application. They use
-the existing whole-engine benchmark and game scripts. The route clock is
-deterministic. The reported elapsed times come from the machine. Keep builds,
-other games and profiling jobs off the GPU while measuring.
+Pick one case and confirm the scene and renderer before running a sweep. Record equal tick counts for fixed work and a common duration for real time. Report cap hits and discarded time alongside frame tails. Keep the original free-neck workload distinct from the limited-hinge experiment.
 
 ## Start with a small sample
 

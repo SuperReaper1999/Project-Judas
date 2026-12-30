@@ -1,19 +1,17 @@
-# Editor Renatus · 2.6 changelog
+# Find an editor command and resolve a blocked action
 <!-- judas-feature: 2.6.0-alpha.1 | Included | Find commands, edit in context and review pending drafts -->
 
 <!-- judas-update-summary:start -->
-Renatus adds command search, saved workspaces and selection-driven editing for terrain, roads, water, materials and HUDs. Back up your project and saves first.
+Find a tool by name, check which object owns the edit and resolve drafts before saving, playing or closing the editor.
 <!-- judas-update-summary:end -->
 
-The installed SDK version determines which
-tools you have. Keep backups of projects, source assets and saves. These editor
-changes require no scene or save format migration. Native plugins still run with
-your account privileges. Only enable plugins you trust.
+Select the object you want to change. Read its name at the top of Inspector.
+Use **Find tools…** to look up the action by purpose. If you cannot edit,
+check whether you are in Play and whether a draft belongs to another object.
 
-**Known limits.** Detached windows depend on desktop support. Native Wayland
-uses one window. Undo applies to the active document. Saving a scene cannot
-publish a pending terrain cook or an independent asset draft. Review the
-active tool, history label and pending edits before Play.
+**Known limits.** A workspace saves panel placement. It does not save the
+scene, an unfinished road or a modified material. Detached windows also
+depend on the desktop backend.
 
 <details>
 <summary>Finding tools and recovering a layout</summary>
@@ -67,34 +65,9 @@ neighbour from the selected edge. The [road](ROAD_SPLINES.md) and
 [water](PROJECT_SETTINGS_AND_WATER.md) controls let you name both tiles.
 Creating a neighbour does not opt it into a cut or fill.
 
-### Design checks
+## Resolve a blocked close
 
-- Keep the work area still and the contextual Inspector attached.
-  [Figma’s UI3 feedback](https://www.figma.com/blog/our-approach-to-designing-ui3/)
-  describes the cost of panel changes during real work. Check that choosing a
-  brush leaves Scene usable and a road draft keeps its target.
-- Group a task’s common controls together and disclose advanced settings
-  in place, following [Unity’s content organisation guidance](https://www.foundations.unity.com/patterns/content-organization).
-  Check that applying or abandoning a simple pond needs no advanced section.
-- Use the original Android-era Material Design
-  [keylines](https://m1.material.io/layout/metrics-keylines.html) and
-  [input lines](https://m1.material.io/components/text-fields.html) alongside
-  [Unity's numeric fields](https://www.foundations.unity.com/components/numeric-field).
-  The transform sits on the Inspector surface with shared X/Y/Z headings.
-  Short fields follow a shared label and value column. Use
-  [Material 3 list guidance](https://m3.material.io/components/lists/guidelines)
-  to keep icons, state and trailing actions predictable. Hover or focus a value
-  to see the underline change. Check that long labels wrap above the field in
-  a narrow panel and secondary options remain available when folded.
-- Keep common commands discoverable through one search. When closing would
-  abandon work, the [dialog](https://m1.material.io/components/dialogs.html)
-  should name the pending work and offer a safe way back. Test Cancel after a
-  close request with both a draft and unsaved scene changes.
-
-## Acceptance boundary
-
-Initial review at `2c91a197` was reopened after a blocked close and difficulty
-using the world tools. Conner accepted the revised Field Day workflows at
-`12496cbc`. This covers the desktop tasks he tried. Untried controls and
-other builds require their own checks. See the
-[editor guide](EDITOR_GUIDE.md) and [test harness](TEST_HARNESS.md).
+Cancel the close to return to the scene. If the dialog lists a draft, choose
+the option to resume it, then apply it to the intended target or explicitly
+discard it. Save changes to the scene after applying. Check any independent
+asset editor for its own pending work. [Full editor controls](EDITOR_GUIDE.md).

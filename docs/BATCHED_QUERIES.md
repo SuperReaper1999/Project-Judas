@@ -1,10 +1,6 @@
-# Batched physics queries and paired input
+# Sample a stick and query a fan of rays
 
-Accepted at `8ddec3b97d66815de4174d6e103be77e74b7eb0f`, originally based on
-`c042797c755df68b45e36aa917c4ca72818b9bcd` (scalability). Operator acceptance
-uses synthetic controller/VM checks; no physical controller was available.
-named-authoring's deferred human authoring review remains deferred. This work adds two engine
-primitives; flick recognition, ledge selection and climbing remain project JS.
+Apply the dead zone to both stick axes together. Construct the rays in a stable order and match each returned entry to its request, including misses. Several sampled rays can miss small features between them. Use a shape cast when you need clearance.
 
 ## Public surface
 

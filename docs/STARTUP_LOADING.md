@@ -1,4 +1,6 @@
-# Game startup presentation
+# Control the transition into the game
+
+Test a fresh launch of the exported player. Distinguish the engine splash, application loading UI and first playable scene. A visible loading screen does not imply that a particular region is ready. Wait for its own readiness result before enabling dependent input.
 
 Normal standalone launches show the Judas vortex animation while the initial
 world is prepared. The scene is not presented with placeholder geometry and

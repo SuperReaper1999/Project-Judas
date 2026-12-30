@@ -1,9 +1,6 @@
-# Planet terrain and local physics origins
+# Keep a position across an origin shift
 
-This optional component describes an absolute binary64 cube-sphere. Ordinary
-`Entity.transform`, physics queries, CharacterMotor and camera positions still
-use **local simulation metres**. A JS `number` preserves binary64; converting a
-planet-scale number through an ordinary float transform does not.
+Choose a planetary owner and store a geographic location for the destination. Resolve the local pose when needed. Shift a test origin and check that the destination remains on the same surface. World Y is unsuitable as a universal up vector.
 
 ## Coordinates
 

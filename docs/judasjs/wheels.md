@@ -1,15 +1,7 @@
-# Wheel — suspension, rolling and tyre contact
+# Read a wheel in contact
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Drive roll and skid feedback from loaded wheels | #surface-feedback -->
 
-[Index](../JUDASJS.md) · [Physics](physics.md) · [Entities/prefabs](entities.md) · [Vehicles V2 authoring and limitations](../VEHICLES_V2.md)
-
-An authored Wheel component references an ordinary dynamic rigid-body chassis.
-Each wheel has its own suspension, rotational inertia, torque/brake commands and
-contact state. It does not require a vehicle controller, wheel count, gearbox or
-engine. Project JavaScript supplies the control policy.
-
-An optional [Powertrain](powertrains.md) can supply mechanical shaft impulses and
-receive real axle load. Direct wheel commands remain supported independently.
+Verify suspension direction, supporting surface and contact load before tuning drive. Compare ground speed with wheel speed. An animated hub alone is insufficient evidence that the tyre is carrying load.
 
 ## `entity.wheel`
 

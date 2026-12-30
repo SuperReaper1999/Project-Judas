@@ -1,7 +1,6 @@
-# Make your first 2D game
+# Start a 2D level
 
-Choose a movement template and build an ordinary editable V2 project.
-Game rules remain project-owned scripts; the template is not a hidden game engine.
+Begin with a movement template. Run it once before changing camera scale. Then replace one sprite and test the same route again. If the image moves but collision stays behind, inspect the owner and body independently.
 
 ## 1. Choose how your player moves
 

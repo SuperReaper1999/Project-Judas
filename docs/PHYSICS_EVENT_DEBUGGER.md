@@ -1,4 +1,6 @@
-# Physics-event debugger
+# Stop at a physics event
+
+Start with a repeatable impact. Inspect the last published state, then step to the event and identify the bodies, time and response. Keep normal-speed measurements separate because debugger pauses change wall time.
 
 ## Launch and controls
 
@@ -151,60 +153,3 @@ and pause/resume deliberately add diagnostic overhead. The normal whole-engine
 capture driver rejects `JUDAS_PHYSICS_DEBUG=1`. Compare normal gameplay with the
 debugger disabled using [whole-engine performance qualification](WHOLE_ENGINE_PERFORMANCE.md),
 including presented-frame latency, hitch sequences and simulation backlog.
-
-## Application test harness
-
-The existing [application harness](TEST_HARNESS.md) can drive the same controller
-without an interactive inspector. It uses these additional directives:
-
-| Directive | Meaning |
-| --- | --- |
-| `PHYSICS_DEBUG REPORT.json` | Attach the debugger and export its diagnostic report. |
-| `DEBUG_ACTION ACTION` | Queue a command consumed at the next debugger stop, in declaration order. |
-| `DEBUG_EXPECT PHASE MINIMUM` | At harness completion, require at least this many observations of the named native phase. |
-
-Actions are `fixed`, `event`, `phase`, `arm`, `live`, `pause`, `checkpoint`,
-`restore` and `detach`. Phase names are case-sensitive names from the table
-above. These command queues are not frame-indexed key bindings. A queued save or
-restore is valid only at a completed boundary; the harness waits for the normal
-save service to become idle before consuming the next root command. Use a
-workload that actually generates an accepted impact for `BeforeImpact`
-expectations; merely finding a candidate does not satisfy one.
-
-For example, this script advances two fixed intervals and then remains paused:
-
-```text
-FRAMES 30
-PHYSICS_DEBUG /tmp/physics-debug-harness.json
-DEBUG_ACTION fixed
-DEBUG_ACTION fixed
-DEBUG_EXPECT FixedEnd 2
-```
-
-Run it through the ordinary application:
-
-```sh
-JUDAS_TEST_SCRIPT=/absolute/path/step-two.txt \
-/home/conner/Documents/GitHub/Project-Judas/build/judas /absolute/path/Game.judasproj
-```
-
-The harness rejects unconsumed queued commands and unmet phase expectations.
-If commands run out inside a live interval, it finishes that interval safely;
-at a root boundary it holds. Assertions and checks in the workload must still
-verify the intended physical outcome. Phase counts alone do not prove fidelity,
-cold restoration, visual quality or platform qualification.
-
-## Native ownership
-
-`PhysicsWorld::SetDebugObserver` installs a read-only synchronous observer only
-at a completed boundary. Re-entry into `Step` is rejected. Native callbacks must
-not mutate the world, save, replace it, pump resources or install another
-observer. Public whole-world phase entry points cannot forge native accepted
-collision events.
-
-`PhysicsEventDebugger` owns diagnostic state and borrows its `RuntimeWorld`.
-Keep the world alive until `Unbind()` has completed, or explicitly detach it via
-`InteractivePlay::End` / `SetPhysicsDebugger` before destroying the world.
-The runtime lifecycle rebinds through normal scene/save replacement. A custom
-native handler must explicitly resume an in-flight stop; it cannot return Hold
-or Pause and discard the live call stack.

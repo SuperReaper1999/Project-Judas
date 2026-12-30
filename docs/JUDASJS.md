@@ -1,35 +1,8 @@
-# JudasJS V2 API reference
+# Write gameplay with JudasJS
 
-[Native Scripting V2 architecture and extension guide](judasjs/scripting-v2.md).
+Begin with the [working script](judasjs/examples/first-project.js) and [attachment instructions](FIRST_PROJECT.md). Import public names from `judas`. The [inventory](judasjs/API_INVENTORY.md) maps each public symbol to its declaration and reference. The [cookbook](judasjs/cookbook.md) gives larger examples.
 
-[Native desktop, Editor Play and Export](judasjs/compiled-projects.md)
-
-[Practical ownership, readiness, presentation and save lessons](DEVELOPER_WORKFLOWS.md)
-
-This reference describes the current repository implementation, including the public
-module and subsystem-owned bindings. It is not an
-eternal compatibility promise or an Alpha release announcement.
-
-**Start here:** [Your first visible project](FIRST_PROJECT.md) →
-[Making a game by hand](judasjs/getting-started.md) →
-[Copyable cookbook](judasjs/cookbook.md).
-
-Write gameplay in JavaScript. On Linux, [native script authoring](judasjs/compiled-projects.md#launching-an-installed-linux-sdk)
-requires Node.js for Editor Play, Run Project and Export. The SDK supplies
-the TypeScript parser. The exported game runs the compiled scripts without
-Node.js, npm or a TypeScript installation.
-
-For optional editor completion, copy [judas.d.ts](judas.d.ts) into your
-project and follow [IDE setup](judasjs/practices.md).
-
-The Linux SDK includes native 2D authoring and runtime primitives:
-[sprites and orthographic cameras](judasjs/sprites-2d.md),
-[planar physics and editable player presets](judasjs/physics-2d.md),
-[sprite sheets and frame events](judasjs/sprite-animation.md), and
-[layered tilemaps with collision](judasjs/tilemaps-2d.md). Start with the
-[2D quick start](2D_QUICKSTART.md) and its editable Beacon Grove example.
-The [genre guide](judasjs/2d-genres.md) explains reusable techniques and limits,
-not built-in game rules.
+**Authoring on Linux** requires Node.js and the matching native toolchain. Editor Play and Export compile the project. The packaged desktop player runs without Node.js. Read the [compilation contract](judasjs/compiled-projects.md) before porting code that uses external packages, dynamic code generation or platform APIs.
 
 ## Find an API
 
@@ -66,8 +39,6 @@ modern saves and online replication support different subsets; a method's existe
 is not proof that every component combination is supported. Consult each subsystem
 page and the [current qualification and issue guide](DEVELOPMENT_READINESS.md).
 
-## Authority, verification and history
-
 The [scripting catalogue](../src/scripting/Modules.json) owns native registration
 and the embedded public wrapper fragments. Subsystem handlers live under
 [src/scripting/modules](../src/scripting/modules), with existing UI, joint and AI
@@ -89,19 +60,5 @@ node scripts/check_judasjs_api.mjs
 
 The checker validates the public surface, callable argument counts, selected
 structured shapes and all cookbook types. `--runtime path/to/surface.json` also
-compares a fresh actual-VM enumeration. This is not full behavioural certification;
+compares a fresh runtime enumeration. This is not full behavioural certification;
 [the cookbook](judasjs/cookbook.md) identifies runtime fixtures and limitations.
-
-## Human developer review
-
-1. Find `physics.raycast`, `Joint`, `Animation`, `Ragdoll` and `Character` in the API inventory.
-2. Open `judas.d.ts` in an editor and check useful JS completion.
-3. Copy and run a cookbook script with its stated asset/component setup.
-4. Compare its signatures and results with familiar runtime behaviour.
-5. Confirm fixed/frame/presentation phases, safe lifetimes and scene/session
-   persistence are understandable.
-6. Confirm arbitrary gravity and the engine/gameplay boundary remain clear.
-
-Project-wide water policy and basic/experimental water ownership: [Project Settings and water](PROJECT_SETTINGS_AND_WATER.md).
-
-Engine/version provenance is available through the read-only [`engine.buildInfo`](judasjs/engine.md) API. It does not grant save or network compatibility.

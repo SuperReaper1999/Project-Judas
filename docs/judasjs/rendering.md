@@ -1,4 +1,6 @@
-# Rendering, light selection and shadows
+# Control what the renderer sees
+
+Check the active camera and visibility before altering quality. Compare stationary and moving views. Reuse of a shadow map can remove draws while leaving the cost of shading receivers.
 
 Judas owns drawing, culling and resource lifetime. Scripts author meaning and
 change ordinary transforms/materials/lights, not native graphics calls.

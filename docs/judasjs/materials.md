@@ -1,14 +1,6 @@
-# Materials and scene appearance
+# Change a surface during play
 
-[Index](../JUDASJS.md) · [Rendering contracts](../MATERIALS.md) · [runtime-rendering ownership and review](../RUNTIME_RENDERING.md) · [Render visibility](entities.md#render-visibility)
-
-The [material example](examples/materials.js) uses the ordinary public handles;
-[runtime-rendering validation status](../RUNTIME_RENDERING.md) records current execution.
-
-Judas provides material, light and environment primitives. Project JS chooses
-transitions, sun paths and the meaning of a visual change. All values below are
-detached readbacks or validated writes; no GPU handles or shared-source edits are
-exposed.
+Choose whether the override belongs to one entity or the world. Test with two objects sharing a material. Reset the override and check both views before saving. Runtime appearance changes do not rewrite source textures.
 
 ## Entity.material(target = 0) / Material
 

@@ -1,4 +1,6 @@
-# Named content and authoring tools
+# Edit saved scenes with named fields
+
+Begin with an editor-saved scene and a clean destination. Inspect the named document, edit a single field on a known ID and load the result through the normal reader. Check references before attaching it to your project. A syntactically valid document can still name an absent asset or incompatible component.
 
 ## One editable document
 

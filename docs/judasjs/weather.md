@@ -1,11 +1,6 @@
-# Weather — profiles, sampled wind and transitions
+# Sample the environment at an actor
 
-[Index](../JUDASJS.md) · [Physics](physics.md) · [Effects/view](effects-camera.md) · [Planetary terrain](planetary-terrain.md) · [Saves](saves.md)
-
-Weather is optional prescribed atmosphere presentation plus a bounded wind field.
-It does not solve atmospheric fluid equations, select gravity, create liquid,
-or give rain/snow particles individual rigid bodies. Project scripts decide what
-weather means for gameplay.
+Define the region and compare an inside point with an outside point. Test wind exposure independently of rain appearance. Only consumers that read the field or explicitly opt in will react.
 
 ## `Entity.weather` and `Weather`
 

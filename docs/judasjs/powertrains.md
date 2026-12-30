@@ -1,14 +1,6 @@
-# Powertrain — shafts, torque sources and mechanical connections
+# Drive a powertrain and read wheel load
 
-[Index](../JUDASJS.md) · [Wheels](wheels.md) · [Physics/joints](physics.md) · [Entities/prefabs](entities.md) · [Saves](saves.md) · [powertrain model/authoring](../POWERTRAINS.md)
-
-An optional authored Powertrain component contains a bounded rotational network.
-Internal shafts have real rotational inertia. Terminals can refer to ordinary
-Wheel components or physical rigid-body rotors, with explicit bearing reactions.
-Gears, clutches, differentials and brakes transmit load through that network.
-No vehicle layout, automatic shifting, throttle input binding or machinery
-behaviour is required by the engine. Wheels still accept direct commands without
-any Powertrain component.
+Check driven wheel references before applying throttle. Read shaft speed, wheel motion and actual travel separately. A spinning wheel without load cannot establish traction.
 
 ## `entity.powertrain`
 

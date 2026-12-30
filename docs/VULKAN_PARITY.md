@@ -1,4 +1,6 @@
-# Vulkan and OpenGL parity in V2 Alpha
+# Compare a scene on both graphics backends
+
+Use the same saved camera, settings and drawable extent. Capture a settled frame and a frame after motion. Check capability fallbacks before comparing image differences. Use native hardware for performance comparisons.
 
 OpenGL is the default. Use `JUDAS_GRAPHICS=vulkan` on a Vulkan-enabled Linux
 build to select Vulkan. See the [setup and SDK requirements](VULKAN_INTEGRATION.md).
@@ -18,9 +20,7 @@ retirement and swapchain presentation. Vulkan uses an offscreen default target
 and blits it to the swapchain with the required orientation. Physics, save formats,
 navigation, JudasJS gameplay and game-side contracts stay shared.
 
-Parity below applies to the demonstrated feature and test conditions. Native
-tests used Xvfb and Mesa llvmpipe. Hardware image comparisons used the GTX 970
-with NVIDIA 580.178.04. Neither substitutes for human editor acceptance.
+Check the requested feature on the selected physical device. Software rendering can exercise the API and produces different timings.
 
 ## Capability matrix
 
@@ -73,31 +73,4 @@ need independently controlled captures.
 
 ## Editor detachment evidence
 
-On Experimental [`eecef3a3`](https://github.com/SuperReaper1999/Project-Judas/commit/eecef3a31ccd323d749bf176937e0e90bb05e72b),
-the operator confirmed that both the Scene and Game panels could be detached and
-docked again on the Kubuntu Plasma desktop with SDL X11 through XWayland, using
-the GTX 970 and NVIDIA 580.178.04. This acceptance covers those two interactions
-on that setup. Native Wayland uses single-window docking.
-
-The [Ubuntu 24.04 Vulkan/SDK run](https://github.com/SuperReaper1999/Project-Judas/actions/runs/44632228483)
-on that commit exercised both APIs' detached-window tests and the full registered
-suite. That run used the software graphics CI environment.
-
-## Reproduce
-
-Use a Vulkan-enabled Release build with the Khronos layer and
-`JUDAS_ENABLE_VALIDATION=ON`. Run the registered cases through the same runner
-used by [Linux CI](../.github/workflows/linux-vulkan.yml).
-
-```sh
-cmake --build build --target judas_portal_camera_tests judas_lighting_lists_tests judas_runtime_ui_tests -j2
-VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
-  xvfb-run -a python3 scripts/prealpha_validate.py --graphics-backend vulkan \
-  --graphics-profile modern --test portal-camera --test lighting-lists --test runtime-ui
-```
-
-Use the same tests with `--graphics-backend opengl` for the control. Select
-additional cases through the [validation manifest](../tools/validation/suites.json).
-The [comparison utility](../tools/vulkan/compare_backends.py) captures OpenGL,
-repeat OpenGL and Vulkan from one runtime. Use a fresh output directory and
-the same driver, tier, project, resize schedule and frame list across runs.
+Detach Scene and Game independently, resize, redock and close each view. Check input focus and rendering after each operation. Native Wayland uses single-window docking. See [surface lifetime](VULKAN_INTEGRATION.md).

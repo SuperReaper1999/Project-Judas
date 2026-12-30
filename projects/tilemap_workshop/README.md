@@ -1,6 +1,6 @@
-# Tilemap Workshop
+# Test solid cells in two maps
 
-Editable native 2D tile authoring, compiled to ordinary sprites and MK2 colliders.
+Open `Tilemap_Workshop.judasproj` in the editor. Inspect a tile on the boundary between open and solid ground, then run the scene. Compare its image with how a crate moves against it.
 
 WASD/arrows, Space to jump; 1 Trail, 2 Village, R restart; F6/F7 modern save/load. Collect stars and push crates.
 

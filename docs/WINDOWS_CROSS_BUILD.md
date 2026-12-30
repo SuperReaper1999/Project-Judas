@@ -1,11 +1,6 @@
-# Build Windows games on Linux
+# Experiment with a Windows cross-build
 
-**Windows is unsupported.** These retained instructions describe independent
-Windows x64 game builds using MinGW-w64 GCC on Linux. They carry no support
-promise. The [Windows policy](WINDOWS.md#platform-support-and-executable-trust)
-applies to cross-built games as well as native MSVC builds.
-
-This command-line export workflow does not produce a complete Windows SDK.
+Windows is unsupported. Use a separate destination for build products. A successful cross-link on Linux cannot validate Windows loader dependencies, rendering or editor behaviour. See [platform policy](WINDOWS.md#platform-support-and-executable-trust).
 
 ## Requirements
 
@@ -68,31 +63,3 @@ inputs requires rebuilding both; do not edit identity JSON to bypass this check.
 Windows-invalid filenames, case aliases, symlinks and runtime payload collisions
 are rejected before publication. An interrupted export leaves the destination
 unpublished. Checksums detect substitution/corruption, not malicious signing.
-
-## Package and provenance
-
-Distribute the **whole output directory**, not just `judas.exe`. It contains the
-game project/assets, engine fonts/notices, selected compiler-runtime DLLs,
-`BUILD_PROVENANCE.json` and the exhaustive `WINDOWS_PACKAGE.json` checksums.
-SDL2 and ICU (including Unicode data) are static. GCC runtime DLLs remain app-local;
-players do not need Visual Studio or a compiler. Windows system APIs and working
-OpenGL 3.3/audio drivers remain OS/device requirements. No software graphics
-replacement is shipped. User saves use the ordinary LocalAppData game identity,
-independently of the installation directory.
-
-Target provenance is read from a bounded **PE RCDATA resource**, not inferred from
-a renamed executable or a sidecar JSON. Native `--build-info-json` can be compared
-with that resource on Windows. Existing source-archive provenance also works;
-use the established [distribution instructions](DISTRIBUTION.md) to preserve the
-archive identity rather than stripping it.
-
-## Qualification and boundaries
-
-Historical qualification covered MinGW-w64 GCC, x64, Release, Linux host, Windows 10 VM.
-Windows 11, physical hardware, gamepads and other compiler versions were outside that trial.
-Clang's Windows GNU target was investigated with an actual executable probe, but
-**the full Clang engine build is not qualified**. A target flag alone does not
-supply Windows headers, C++ libraries, runtime DLLs or ICU native tools. MSVC ABI
-and MinGW C++ ABI are different: do not mix their prebuilt libraries.
-Signing, installers, ARM/32-bit Windows, native Windows editor cross-SDK delivery
-and automatic editor integration are outside this first support boundary.

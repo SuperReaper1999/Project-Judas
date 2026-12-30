@@ -1,9 +1,6 @@
-# Runtime UI authoring and controls
+# Create an interactive screen
 
-Projects own `.judasui` content; JavaScript owns menu/HUD meaning; the engine owns
-layout, rendering, text editing, focus and routed input. These are native controls,
-not a browser DOM or game-specific menu framework. Use the matching SDK's
-[exact UI API](judasjs/ui.md) and [Unicode/localization](LOCALIZATION.md) contracts.
+Build a document with one labelled button. Assign it to the scene, route its action and check keyboard focus after closing and reopening. Test a second aspect ratio before adding a longer list. Runtime UI has its own lifetime and does not use editor widgets.
 
 ## Ready before standalone gameplay
 

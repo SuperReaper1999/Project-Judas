@@ -1,17 +1,6 @@
-# Scene transitions
+# Replace a scene or add a region
 
-Judas owns world lifetime. Project JavaScript chooses when to change scenes.
-
-```js
-import { scenes, session } from 'judas';
-scenes.current;                    // "Scenes/a.judas"
-scenes.registered;                 // sorted project-relative scene paths
-session.set('hasKey', true);
-scenes.load('Scenes/b.judas');     // queued, never destroys this callback
-scenes.reload();                   // fresh authored current scene
-session.get('hasKey');             // true after transition/reload
-session.delete('hasKey');
-```
+Register both destinations and decide which state outlives the current world. Try A to B and back. Wait for the new owner before resolving handles. Use additive residency when the active world must remain alive.
 
 ## Registry and authoring
 
@@ -21,8 +10,7 @@ the project root; requests must exactly match a registered project-relative path
 Absolute paths, traversal and unknown names are rejected. The API is main/runtime-thread only. The registry is captured
 at session start. Restart Play to discover newly added scene files. Project settings
 shows the runtime scene list and existing startup-scene selection.
-export already exports this same scene set and all registered assets. No new project,
-scene or save schema is needed; packaging paths do not affect fingerprints.
+Check the [export inclusion policy](SCALABILITY.md#export-policy-and-inclusion-report) and open each destination from a relocated package. A scene available in the project may be absent from a restricted export.
 
 ## Lifetime and failure
 

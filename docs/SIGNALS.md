@@ -1,4 +1,6 @@
-# Signals and lifecycle-safe events
+# Connect two scripts with a signal
+
+Give the event a stable name and a small payload. Register one receiver and publish from the producer. Trigger it twice, unload the receiver and repeat. Pending notifications cannot stand in for persistent game state.
 
 ## Ownership and scheduler design
 

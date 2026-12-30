@@ -1,7 +1,6 @@
-# UI — runtime controls
+# Open a document and handle an action
 
-Judas owns the UI system; projects own content; JavaScript owns meaning.
-Runtime edits copy authored data and never change the source asset.
+Give the control a stable identifier. Bind it once and test pointer and keyboard focus. Distinguish a paused menu frame from a simulation tick when changing gameplay.
 
 ## ui
 

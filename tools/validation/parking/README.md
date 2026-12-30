@@ -1,4 +1,6 @@
-# Parcel cart parking check
+# Inspect a low-speed parking stop
+
+Use the generated cart and record approach, first contact and final rest. Check whether any support or impact events occur after the apparent stop.
 
 This opt-in Linux fixture exercises the existing MK2 compound chassis at a
 low-speed parking stop. Generate it outside the repository from a fresh build

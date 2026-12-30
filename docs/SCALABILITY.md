@@ -1,4 +1,6 @@
-# Scalability and resource preparation
+# Scale a scene without changing its behaviour
+
+Count active simulated objects, visible instances and resident resources separately. Compare a stationary view with a route crossing ownership boundaries. Use tags for bounded queries. Avoid repeatedly constructing whole-scene lists in gameplay callbacks.
 
 ## Runtime work
 
@@ -121,11 +123,3 @@ of copying it again. One action/one undo, drag cancellation, 200 complete revisi
 prefab/reference/ID validation and external conflict handling remain. Identical
 accepted AuthoringDocument text is a no-op; different text is still normalized and
 validated. Whole-scene history still consumes memory proportional to retained content.
-
-## Validation and measurement
-
-Use the native scalability/resource-handoff contracts in the current validation
-manifest and [matched whole-application tools](WHOLE_ENGINE_PERFORMANCE.md).
-Run heavy captures serially with matching executables, fresh owned output paths
-and explicit workload identities. A fresh process is not a cold OS disk cache.
-Private source assets are not replaced with synthetic substitutes to claim a pass.

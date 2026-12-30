@@ -1,4 +1,6 @@
-# Prone recovery lab
+# Inspect recovery after a fall
+
+Begin with a clear landing and repeat under an obstruction. Watch support during the rise and check actual displacement after the handover. A refused transition should retain physical control. The alternate brace is a test policy.
 
 From the repo root with NumPy, a desktop session and a Release build containing
 judas and judas_model_import_cli, supply the binary directory and a new output directory.

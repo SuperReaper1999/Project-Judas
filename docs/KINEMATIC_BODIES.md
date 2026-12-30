@@ -1,8 +1,6 @@
-# Kinematic rigid bodies
+# Move a driven platform
 
-A kinematic body follows an explicit prescribed trajectory through the ordinary
-MK2 world. Scripts author motion intent; collision response can impart work to
-dynamic neighbours without giving those neighbours authority over that path.
+Use a kinematic target for a moving support. Step onto it and compare a normal move with a deliberate teleport. A driven support can move another body without receiving dynamic motion in return.
 
 ## Ownership and fixed-step scheduling
 

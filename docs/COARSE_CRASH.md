@@ -1,8 +1,40 @@
-# Finite physical crash sections
+# Build a vehicle from connected sections
 
-Finite crash sections reuse native structural parts and physical material
-connections. This is current authored simulation, not the removed implicit-node
-prototype or a hidden undamaged chassis with cosmetic displacement.
+Give each section a physical shape and connect the intended load paths. Compare a gentle stop with a harder contact. Inspect joint continuity and permanent deformation separately from detached covers. This representation has discrete sections.
+
+## Authoring
+
+Use the ordinary deformable component and `.judasdeform` resource. Choose a rigid
+partition, select an interface in the inspector and enable **Finite elastic/plastic
+connection**. Author translation/rotation stiffness, damping, yield force/torque,
+hardening and plastic travel capacities. Existing field/asset editors and prefab
+references remain authoritative. Re-baking changes save content compatibility.
+
+The existing explicit partition importer accepts:
+
+```
+material "interface-key" kTranslation kRotation dTranslation dRotation yieldForce yieldTorque hardeningForce hardeningTorque translationCapacity angleCapacity
+neighbour-filter 1
+```
+
+Units: N/m, N m/rad, N s/m, N m s/rad, N, N m, N/m, N m/rad, m, rad.
+The material record follows its already-authored bond. Nonfinite/negative values,
+invalid capacities, duplicate records and material use on a soft partition are rejected.
+
+`judas_deformable_bake material-sections output x y z width height depth strengthFactor [plasticTravel]`
+creates a small generic regular partition with finite connections and named part
+groups. `partition output source` imports hand-authored geometry/materials.
+The cantilever's `.source` is an editable non-game-specific example.
+The car authors0.20 m of accumulated plastic travel per connection (about17%
+of a1.2 m section length), identically in every speed case. Strength variants
+change yield/hardening, not mass, geometry, solver quality or the travel capacity.
+
+**Neighbour filtering is explicit.** Face-connected cells already suppress contact
+at their intact interface. With the opt-in filter, intact local edge/vertex neighbours
+and fixed support pairs are suppressed too: overlapping welded shapes must not fight
+one another's constraints. Distant self-collision remains active. Separate components
+and released supports regain collision. The failed full-car runs and isolated controls
+that established this requirement are retained in the evidence.
 
 ## Representation and ownership
 
@@ -48,40 +80,6 @@ its finite effort. Contact, gravity and wheel reactions remain normal Judas phys
 The lab runs authoritative 60 Hz updates, two native intervals and 12 rounds.
 These are authored generic settings, not scene-name quality branches. No global
 nonlinear node/beam root solve runs in this implementation.
-
-## Authoring
-
-Use the ordinary deformable component and `.judasdeform` resource. Choose a rigid
-partition, select an interface in the inspector and enable **Finite elastic/plastic
-connection**. Author translation/rotation stiffness, damping, yield force/torque,
-hardening and plastic travel capacities. Existing field/asset editors and prefab
-references remain authoritative. Re-baking changes save content compatibility.
-
-The existing explicit partition importer accepts:
-
-```
-material "interface-key" kTranslation kRotation dTranslation dRotation yieldForce yieldTorque hardeningForce hardeningTorque translationCapacity angleCapacity
-neighbour-filter 1
-```
-
-Units: N/m, N m/rad, N s/m, N m s/rad, N, N m, N/m, N m/rad, m, rad.
-The material record follows its already-authored bond. Nonfinite/negative values,
-invalid capacities, duplicate records and material use on a soft partition are rejected.
-
-`judas_deformable_bake material-sections output x y z width height depth strengthFactor [plasticTravel]`
-creates a small generic regular partition with finite connections and named part
-groups. `partition output source` imports hand-authored geometry/materials.
-The cantilever's `.source` is an editable non-game-specific example.
-The car authors0.20 m of accumulated plastic travel per connection (about17%
-of a1.2 m section length), identically in every speed case. Strength variants
-change yield/hardening, not mass, geometry, solver quality or the travel capacity.
-
-**Neighbour filtering is explicit.** Face-connected cells already suppress contact
-at their intact interface. With the opt-in filter, intact local edge/vertex neighbours
-and fixed support pairs are suppressed too: overlapping welded shapes must not fight
-one another's constraints. Distant self-collision remains active. Separate components
-and released supports regain collision. The failed full-car runs and isolated controls
-that established this requirement are retained in the evidence.
 
 ## Mechanical mounts and public JS
 
@@ -133,10 +131,3 @@ cutting, sheet folding, fatigue, thermal damage or fluid-bearing fractured geome
 Authored section count, mass distribution and contact neighbourhood matter.
 The original accepted nodal/lumped part inertia approximation remains in use.
 Visual wheel meshes remain separate from wheel's suspension/contact representation.
-No Windows or human acceptance is implied by Linux checks.
-
-Measurements, exact checks, failures and fingerprints are in the final evidence
-report. The performance target is one car physics p95 <=3 ms, four complete cars
-<=10 ms and engine frame work p95 <=16.67 ms on the Linux host. Report maxima and
-instrumentation/scheduling exceptions separately; these targets do not certify every
-scene, CPU, display or Windows VM.

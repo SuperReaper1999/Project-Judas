@@ -1,7 +1,6 @@
-# Native Windows build dependencies
+# Inspect the independent Windows toolchain
 
-Windows is unsupported. These instructions are retained for independent use.
-Official Windows qualification and SDK distribution have ended.
+Use these files only for an unsupported source build. Linux is the supported SDK distribution. Check the dependency versions selected by the PowerShell script before configuring.
 
 Entry point: [Windows build and SDK guide](../../docs/WINDOWS.md).
 Run `Build-Windows.ps1` from Developer PowerShell for Visual Studio 2022/2026,

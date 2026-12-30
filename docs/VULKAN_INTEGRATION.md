@@ -1,29 +1,6 @@
-# Linux Vulkan backend
+# Build and diagnose the Vulkan backend
 
-The integration uses the current engine renderer and shaders. When Vulkan is
-selected, the Vulkan bridge fills the graphics dispatch table and owns device
-resources, command recording and presentation. This keeps material overrides,
-structural skinning, shadow policy and camera preparation with the current
-renderer. The historical explicit mesh and shadow pass is preserved behind
-`JUDAS_VULKAN_NATIVE_MESH=1` for migration work. It predates structural
-skinning and current shadow and material submission optimizations. Use the
-bridge for integration testing.
-
-The Vulkan bridge uses transient uploads by default. Busy ranges are replaced and
-retired after their Vulkan submission completes, which avoids waiting on
-persistent OpenGL stream pages during draw submission. Static draw buffers
-prefer mapped device-local memory when available. Static and GPU-owned
-storage now use separate 8 MiB pools to avoid reserving a 32 MiB mapped
-block for small feedback buffers. Host staging keeps its 32 MiB pages.
-Pooled static requests stay within half the eligible heap. Requests over
-8 MiB use dedicated blocks. If a new static page cannot fit, a request
-of at least 1 MiB gets one exact-sized dedicated allocation attempt.
-A dedicated request may cross the halfway mark only if
-total mapped device-local buffer allocations then fit within half the heap
-plus the smaller of 32 MiB and one eighth of the heap. Requests that exceed
-the budget or fail allocation fall back to host memory.
-`JUDAS_VULKAN_TRACE=1` reports peak mapped static-buffer usage
-at shutdown.
+Use a Vulkan-enabled Linux build, a working loader and the required shader compiler resources. Request Vulkan and inspect the selected device in the log. Check resize and presentation independently of shader compilation. A successful OpenGL launch does not exercise this path.
 
 ## Build and run
 
@@ -103,18 +80,7 @@ swapchain and display target on the same graphics device and queue. Busy
 secondary surfaces skip presentation. Resize retries after the previous
 presentation fences signal. Close waits for that window's fences before
 releasing the Vulkan surface and its SDL window. The runtime and the
-single-window fallback retain their existing device requirements. The
-[parity record](VULKAN_PARITY.md#editor-detachment-evidence) gives the exact
-automated and human test scope.
-
-On the GTX 970 under isolated Openbox/Xvfb, the editor viewport fixture
-alternated one docked and one floating Game panel with pixel readback and
-validation disabled during timing. The six 120-frame samples per mode gave
-median run p50/p95/p99 of 18.17/18.37/18.56 ms docked and
-20.86/21.11/21.53 ms floating. The floating variant issued one extra
-submission and present per frame. This includes Xvfb presentation and costs
-from the shared editor fixture. It does not measure KWin or physical scanout.
-
+single-window fallback retain their existing device requirements. Check [detachment](VULKAN_PARITY.md#editor-detachment-evidence) on the target desktop. The following comparison requires a matching device name and a fresh output directory.
 ```sh
 python3 tools/vulkan/compare_backends.py --no-xvfb --device 'GTX 970' \
   --output build/vulkan-parity --frames 40 --shot 15 --shot 30 \
@@ -170,14 +136,6 @@ Distribution qualification uses the Ubuntu 24.04 build and verifies every
 public tool against the glibc 2.39 ceiling. SDKs built on other hosts may
 require newer system libraries. Windows, Android and Web Vulkan are outside
 this integration.
-
-## Parity and qualification
-
-See the [backend parity assessment](VULKAN_PARITY.md) for tested contracts,
-known differences, and reproduction commands. Linux CI exercises Vulkan with
-Mesa llvmpipe on Ubuntu 24.04 and qualifies relocated OpenGL and Vulkan exports.
-Software-driver evidence covers functional behaviour. GPU performance and
-human editor acceptance require separate evidence.
 
 ## Mesh pipeline preparation on Linux
 

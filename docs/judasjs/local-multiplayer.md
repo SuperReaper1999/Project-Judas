@@ -1,13 +1,6 @@
-# Local multiplayer — `players`, `LocalPlayer`, `PlayerInput`
+# Join and route local players
 
-Optional, world-owned local identities, device routes, viewports and UI focus.
-There is **one authoritative world and fixed-step clock**, regardless of view or
-player count. No networking, replication, prediction, server authority or game
-rules are implied. [Input](input.md), [physics/CharacterMotor](character.md),
-[cameras](effects-camera.md), [UI](ui.md), [scene/save lifetimes](scenes-state.md).
-network adds a separate optional [online session layer](network.md) which can associate
-remote peers with these same local-world player identities; this namespace remains
-usable independently of networking.
+Map each controller to a logical player and give each view its owner. Disconnect and reconnect a controller during play to check the policy. A local player slot does not grant authority over a network peer.
 
 ## Identity and lifetime
 

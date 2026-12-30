@@ -1,8 +1,6 @@
-# Platformers, action adventures and tile RPGs
+# Build a platformer or a grid-based scene
 
-These are reusable native 2D primitives and examples,
-not a built-in Mario, Zelda or Pokémon framework. Gameplay, damage, parties,
-quests and progression remain project-owned JavaScript.
+Start with a [2D body](physics-2d.md) and an orthographic camera. Decide whether movement follows a grid or the physical floor. Test headroom, seams and one-way surfaces before adding art. A parallax layer changes what the player sees and cannot block movement.
 
 ## Physical height, stacking and drawing
 
@@ -71,14 +69,9 @@ fixtures prove target identity, multiple hits, deduplication and wall occlusion.
 Filtering teams, damage, cooldowns and interaction priorities remain game policy.
 
 This is a **sampled fan**, not an exact continuous rotating-sword sweep. Very small
-targets between sample rays can be missed; use suitable radii/spacing, or author
-an active-frame sensor workflow for your combat requirements. Multiple active
-markers need per-swing hit-ID state to avoid repeat damage. There is not yet a
-native multi-hit planar overlap API. These boundaries are release documentation,
-not claims that an unsupplied combat game has been human tested.
+targets between rays can be missed. Test the actual spacing against the smallest target.
 
-## Pokémon-style top-down RPGs
-
+## Grid movement
 Available foundations: painted layered maps with real collision; animated actors;
 logical input actions; native queries/triggers; ordinary scene transitions;
 project UI text, lists, focus and menus; script properties/signals; session state;
@@ -87,11 +80,7 @@ physical movement. The tilemap workshop composes map changes and saves.
 
 An editable [grid-step preset](physics-2d.md#grid-rpg-preset) is now available.
 NPC schedules, encounters, dialogue branching, party/storage/inventory rules and
-turn-based battles remain project scripts/data. There is no advertised Pokémon-style authoring/battle framework.
+turn-based battles remain project scripts and data.
 Do not assume native 3D navigation bakes a 2D tile path: use a project-owned grid
 pathfinder for a bounded tile RPG. Saves support authored script state, but content
 updates still require deliberate compatibility/migration policy.
-
-A Doom source port is separate work: 2.5D renderer/world semantics and upstream
-code/content licensing require their own investigation, not these 2D acceptance
-checks. No port or compatibility claim is included here.

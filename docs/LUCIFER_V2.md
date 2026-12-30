@@ -1,4 +1,6 @@
-# Lighting and shadows
+# Budget lights and shadow maps
+
+Place a light and a blocker, then move only the camera. Check selected lights, occupied slots, chart redraws and receiver shading separately. Move the blocker to verify invalidation. Sharing cached depth still requires sampling it during shading.
 
 ## Architecture and behaviour
 
@@ -96,20 +98,3 @@ sprite/particle materials retain their existing shading models. Exposure is a
 relative direct-light approximation against published MK2 collision geometry,
 not lux, GI, material transmission or a render-pixel prediction. Ambient is
 unoccluded. Physical query count is bounded, not arbitrary mesh-query wall time.
-
-## Continuous shadow filtering
-
-Interpolate the comparison results of four adjacent 3x3 kernel placements.
-Their shared samples form a 4x4 footprint, with per-axis weights
-  [1 - phase, 1, 1, phase], phase = fract(projectedUV * mapSize - 0.5).
-The two weight sums are each 3, so total normalization remains 9.
-Every tap still uses the actual receiver-plane depth at that texel center.
-Raw depth values are not interpolated, which would fabricate occluder depths.
-Existing bias, map size/count, directional coverage, lighting and geometry are
-unchanged. Sampling work is 16 depth fetches per evaluated light versus 9;
-shadow-map memory/resolution are unchanged. No throughput speedup is claimed.
-
-
-Choose actual light budgets in the editor; use `world.lightExposure` for the
-bounded gameplay approximation, not a GPU pixel readback. See
-[the exact lighting interface](judasjs/lighting.md) and [runtime appearance](RUNTIME_RENDERING.md).

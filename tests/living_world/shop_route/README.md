@@ -1,4 +1,6 @@
-# Shop route
+# Trace a shop visit
+
+Generate the example outside its source tree. Follow the same actor between stops. Confirm the transition from actual movement and the recorded result.
 
 Generate a fresh opt-in project and run its normal player entry with a display.
 Use a separate results directory for each backend and size.

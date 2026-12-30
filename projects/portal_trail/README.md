@@ -1,39 +1,6 @@
-# Rift Patrol
+# Generate and play Portal Trail
 
-Close three portals on one offline World Map Pipeline tile. Play the entire
-game by touch or mouse. Android can also use a foreground GPS fix. Both inputs
-use the same map, objective IDs, completion rules and progress slot.
-
-## Play
-
-1. Tap a numbered ring to send the drone there. Tap **Seal portal** when it
-   arrives. A green check marks the site. Each closure saves automatically.
-2. **Use GPS** is optional. Only this button asks Android for location. The
-   game accepts a precise grant, listens while in the foreground and requires
-   two distinct, recent, consistent readings at the site. The player must
-   still tap **Seal portal**. Tap another ring to fly by touch at any time.
-3. Wait for **Saved** before leaving. A cold launch restores the checks in
-   touch mode. After all three, **New patrol** asks for a second tap before
-   replacing progress.
-
-The blue dot is the touch drone. The pink **YOU** marker shows your phone,
-including over an open or sealed ring. The heading identifies GPS or an
-Android estimate and shows the reported accuracy. Large uncertainty appears
-as a shaded circle. Only satellite fixes count toward GPS sealing. A network
-or fused estimate can show your position while waiting, even if Android
-reports a very small error. The map and objectives still work offline.
-
-If there is no position, check the elapsed time and satellite status at the
-bottom. After ten seconds the game suggests trying open sky or tapping a ring.
-Some phones do not report satellite counts. A missing count is distinct from
-zero satellites. No marker appears for an expired or off-map centre. Tap
-**Use touch** or any open ring to end the foreground session.
-
-You can test the permission change from anywhere. Close the first portal by
-touch, grant Precise from **Use GPS**, then tap **Save**. In Android's app
-settings switch **Use precise location** off and reopen the game. Look for
-**1 / 3**, the green check and **Approximate location**. Finish by touch.
-There is no need to visit any site. See [map sources and limitations](MAP_SOURCES.md).
+This directory contains source inputs. Generate a project in a fresh directory before opening it. Keep the map attribution with exported content.
 
 ## Build locally
 
@@ -67,6 +34,37 @@ python3 tools/workspace_storage.py run -- python3 tools/build_android.py \
   --exporter "$native/judas_export" --desktop-runtime "$native/judas" \
   --output .cache/rift-patrol/RiftPatrol.apk
 ```
+
+## Play
+
+1. Tap a numbered ring to send the drone there. Tap **Seal portal** when it
+   arrives. A green check marks the site. Each closure saves automatically.
+2. **Use GPS** is optional. Only this button asks Android for location. The
+   game accepts a precise grant, listens while in the foreground and requires
+   two distinct, recent, consistent readings at the site. The player must
+   still tap **Seal portal**. Tap another ring to fly by touch at any time.
+3. Wait for **Saved** before leaving. A cold launch restores the checks in
+   touch mode. After all three, **New patrol** asks for a second tap before
+   replacing progress.
+
+The blue dot is the touch drone. The pink **YOU** marker shows your phone,
+including over an open or sealed ring. The heading identifies GPS or an
+Android estimate and shows the reported accuracy. Large uncertainty appears
+as a shaded circle. Only satellite fixes count toward GPS sealing. A network
+or fused estimate can show your position while waiting, even if Android
+reports a very small error. The map and objectives still work offline.
+
+If there is no position, check the elapsed time and satellite status at the
+bottom. After ten seconds the game suggests trying open sky or tapping a ring.
+Some phones do not report satellite counts. A missing count is distinct from
+zero satellites. No marker appears for an expired or off-map centre. Tap
+**Use touch** or any open ring to end the foreground session.
+
+You can test the permission change from anywhere. Close the first portal by
+touch, grant Precise from **Use GPS**, then tap **Save**. In Android's app
+settings switch **Use precise location** off and reopen the game. Look for
+**1 / 3**, the green check and **Approximate location**. Finish by touch.
+There is no need to visit any site. See [map sources and limitations](MAP_SOURCES.md).
 
 ## Rules and checks
 

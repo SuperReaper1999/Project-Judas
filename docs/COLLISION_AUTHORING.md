@@ -1,4 +1,6 @@
-# Collision geometry and cooking
+# Choose and build a collider
+
+Prefer a primitive when the shape fits. Use compound children for a rigid assembly and cooked geometry where the actual surface matters. Verify scale, centre of mass and the collision outline before testing a fast impact. A visual LOD change must leave collision unchanged.
 
 ## Native axial bodies on Experimental
 
@@ -29,17 +31,9 @@ can add standalone bodies. Author compound assemblies in the Inspector or C++.
 The balance controller still requires box foot envelopes. See
 [ragdoll mapping](RAGDOLLS.md) and the [scale fixtures](../tools/benchmarks/stress/README.md).
 
-## Author-time terrain consumer
+## Terrain collision
 
-
-**Status through batch-query:** collision-authoring is operator-accepted and checkpointed. Candidate/pending
-statements and measurements below record the original milestone review state,
-not a current outstanding acceptance gate. Later contracts take precedence;
-start with [Architecture](ARCHITECTURE.md) and [JudasJS](JUDASJS.md).
-
-Current candidate on fracture checkpoint `b5676438ed12d9cb3d05c634eaf5f578d7216ada`.
-Human review is pending. Judas owns geometry/contacts; JavaScript owns skating and
-other gameplay. No new dynamics engine, gravity implementation or skate component.
+For editable terrain, check the [terrain source and resident collision](TERRAIN_V2_RESIDENCY.md) before assigning a separate collider. Duplicating the ground can leave an invisible floor after an excavation.
 
 ## Geometry and ownership
 
@@ -115,8 +109,7 @@ connectivity rather than relying on a visual smoothing normal. Hull face keys ar
 generated, without a fictitious one-to-one source triangle map.
 
 New positive nonuniform source scale is baked. Mirrors, shear, singular transforms
-and non-unit cooked/mixed-instance scale are rejected. M23 remains fixed-origin:
-absolute placements are reduced around the double origin before local float simulation.
+and non-unit cooked or mixed-instance scale are rejected. Convert absolute positions to the current local simulation frame before testing contact.
 
 ## Internal edges and convex response
 

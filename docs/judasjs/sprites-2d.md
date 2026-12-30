@@ -1,4 +1,6 @@
-# Native sprites and 2D cameras
+# Place a sprite in an orthographic view
+
+Set the camera scale and pivot before tuning movement. Verify the visible bounds against a simple collision shape. Transparent pixels are part of the image and do not define a collider.
 
 Sprites share Judas's scene, renderer, resources, prefabs and persistence. They do
 not create bodies: add [planar physics](physics-2d.md) for physical objects or

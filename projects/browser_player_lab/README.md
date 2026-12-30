@@ -1,4 +1,6 @@
-# Browser Player Lab
+# Compare desktop and browser input
+
+Open `Browser_Player_Lab.judasproj` in the editor. Try the desktop version first. Repeat the same movement after a browser export and a focus change. The browser needs hosting and a compatible runtime.
 
 An ordinary editable Judas 3D project, shared by desktop and the experimental
 browser runtime. MK2 owns the five pushable crates; the ordinary CharacterMotor
@@ -15,8 +17,4 @@ coloured UI markers. UI uses the existing centred reference-resolution layout;
 portrait does not automatically redesign a project's authored HUD.
 
 Desktop: `judas Browser_Player_Lab.judasproj`.
-Browser export uses the opt-in workflow in `docs/BROWSER_SUPPORT.md`. Source
-assets are deliberately small primitives to isolate presentation/input/lifecycle
-behaviour; this is not a production art or complete 3D-effects qualification.
-Regenerate a **fresh** project with `judas_browser_player_lab REPOSITORY OUTPUT`;
-its generator refuses to overwrite edited content.
+Use [browser export](../../docs/BROWSER_SUPPORT.md) to compare presentation, input and lifecycle with the desktop player.

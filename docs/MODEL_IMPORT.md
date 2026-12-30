@@ -1,4 +1,8 @@
-# Model import and reliable reimport
+# Bring in a mesh or character
+
+Start with a known-size prop. Inspect its scale, material slots and pivot in the imported preview, then place it next to a scene reference. For a rig, check the rest pose and one clip before adding collision. Keep the import recipe and original files so reimport can resolve dependencies.
+
+Use [collision authoring](COLLISION_AUTHORING.md) for the physical representation. A change to visual detail is a poor way to repair a collider.
 
 ## Import, inspect, place
 

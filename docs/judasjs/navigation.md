@@ -1,9 +1,6 @@
-# Navigation
+# Request a path and follow it
 
-Current navigation API (introduced in navigation). Navigation proposes traversable routes and steering;
-[CharacterMotor](character.md) resolves authoritative collision-aware movement.
-Destination choice, chase, link traversal, animation and combat belong to project JS.
-Navigation does not read input, gravity or player state, and never writes entity transforms.
+Check the surface, project the endpoints and inspect the path result. Feed guidance to the movement controller. Confirm actual arrival from the actor position. A valid route can still be blocked by physics.
 
 ## Obtaining navigation
 
@@ -22,8 +19,7 @@ mesh/cache; asset layer bytes are immutable and shareable.
 ## Coordinates, profiles and areas
 
 All query points/results and guidance vectors use Judas **local world-space metres**,
-not huge absolute coordinates. M23 provides a fixed double-precision absolute origin;
-no live rebasing exists. Each surface object's position/rotation supplies a navigation
+relative to the current simulation origin. Recompute cached local destinations after an origin shift. Each surface object supplies a navigation
 frame, converting world geometry to local +Y traversal up and back. This internal
 axis does not imply world up or gravity: CharacterMotor independently samples Judas gravity.
 

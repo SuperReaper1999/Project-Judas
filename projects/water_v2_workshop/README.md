@@ -1,7 +1,6 @@
-# Water V2 Workshop
+# Explore a physical water grid
 
-Editable source-preview game. Open `water_v2_workshop.judasproj` in an
-Experimental Judas editor, then Play; or run:
+Open `water_v2_workshop.judasproj` in the editor. Start Play and compare shallow and deep movement. Watch a displaced object and the surface together. For the standalone route, run the following command from the source root with the player in `build/`.
 
 ```sh
 build/judas projects/water_v2_workshop/water_v2_workshop.judasproj

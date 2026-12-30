@@ -1,4 +1,6 @@
-# RENDER-01 · one rectangular PBR emitter
+# Light a surface from a rectangle
+
+Place a matte receiver in front of the rectangle and check its orientation. Rotate the light, change its dimensions and compare the lit footprint. Treat illumination and shadow support as separate settings.
 
 ## Scene Settings
 
@@ -85,36 +87,3 @@ source geometry, occlusion, shadow, indirect bounce, probe update, volumetric
 contribution or gameplay exposure integration. Legacy and unlit materials
 bypass this term. Only desktop OpenGL and Linux Vulkan via the standard
 bridge are targeted here. There is no hardware performance claim.
-
-## Reproduce
-
-In a configured native build with JUDAS_VULKAN=ON, an X display and both
-drivers available, run the following from the repository root. Use fresh
-output directories. The registered rendering test defaults to 720p.
-
-```sh
-python3 tools/workspace_storage.py run -- cmake --build build -j4 --target \
-  judas_rect_area_light_tests judas_shader_library_tests judas_lighting_tests judas_lighting_lists_tests
-for t in judas_shader_library_tests judas_lighting_tests judas_lighting_lists_tests; do
-  python3 tools/workspace_storage.py run -- build/$t || exit 1
-done
-for api in opengl vulkan; do
-  for height in 720 1080; do
-    JUDAS_GRAPHICS=$api python3 tools/workspace_storage.py run -- \
-      build/judas_rect_area_light_tests "$height" "build/rect-$api-$height" || exit 1
-  done
-done
-```
-
-For editor and export evidence, install the project’s pinned parser and
-provide Pillow, a desktop display at least 1920×1080 and a writable data
-directory. Use a fresh output directory. The test copies Browser Player Lab
-into a fixture, applies the panel through the editor document automation,
-checks undo/redo, rejects an invalid edit, saves and loads a fresh document.
-It restarts normal Play with and without the panel, then exports, moves the
-source away and starts the relocated player from outside its package.
-
-```sh
-python3 tools/workspace_storage.py run -- cmake --build build -j4 --target judas_editor judas
-python3 tools/workspace_storage.py run -- python3 -Bu tests/desktop_rect_area_light.py build build/rect-desktop
-```

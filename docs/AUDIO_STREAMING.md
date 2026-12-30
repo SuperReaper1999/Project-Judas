@@ -1,8 +1,6 @@
-# Streaming audio and environmental acoustics
+# Choose decoded or streamed playback
 
-The engine owns playback, spatial/DSP primitives and resource lifetime.
-Projects own sounds/routing/settings; scripts choose their meaning and pause policy.
-Physical output and backend qualification are separate from dummy-audio tests.
+Use a short effect to confirm device and group routing. Try a longer clip in streaming mode and observe buffered data across pause, seek and scene replacement. A working short clip cannot establish that the stream decoder can keep up.
 
 ## Architecture and boundedness
 

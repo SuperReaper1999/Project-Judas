@@ -1,10 +1,6 @@
-# CharacterMotor via entity.character
+# Drive a character and read the result
 
-[Index](../JUDASJS.md) · [Input](input.md) · [Physics](physics.md) · [Animation](animation-ragdolls.md)
-
-Judas owns collision-aware motion. JavaScript owns character behaviour. No C++
-walk/run/jump/swim/camera/animation state belongs to this component. Author a
-Character motor and Scripts through the editor; normal prefab overrides/spawning work.
+Give the actor a character motor. Send a movement request during fixed update. Compare requested and actual displacement against a wall. Use the reported ground state for jumping. Moving the transform directly bypasses the movement test.
 
 ## Character
 

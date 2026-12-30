@@ -1,10 +1,6 @@
-# A single baked diffuse probe for a box room
+# Bake indirect light for a room
 
-Use this for a small alcove with a stationary local light and broadly similar
-lighting throughout. The bake stores a directional estimate of the diffuse
-light arriving at one point after one wall reflection. It does no tracing at
-runtime. It cannot resolve contact shadows, changing furniture, light around
-corners or multiple rooms.
+Set the final static geometry and lighting before baking. Place a probe inside the occupied volume and inspect a matte surface in shadow. Rebuild after changing walls. A diffuse probe cannot supply a sharp reflected view.
 
 ## Author in the editor
 
@@ -112,37 +108,3 @@ nonlinear probes fall back to ordinary lighting. Origin shifts translate the
 centre and discard the probe if it leaves the supported coordinate range.
 Terrain, hair, water, legacy, unlit, mobile, web and experimental native mesh
 overrides are outside this slice. There is no automatic rebake.
-
-## Reproduce
-
-With the editor, player, exporter and baker built, Pillow available, and a
-1920×1080 desktop supporting both APIs, run
-
-```sh
-python3 tools/workspace_storage.py run -- python3 -B tests/desktop_diffuse_probe.py build fresh-output
-```
-
-Append `--bake-only` for the CPU checks. The fixture uses the regular player
-template, assembles the room, changes only the return wall material between
-colour bakes and samples a white wall whose front lies beyond lamp range.
-The off control removes only the baked settings line from the red scene.
-The exported player is relocated and the authoring project moved away.
-
-Run again with a different fresh output directory and `--motion-only` for
-the full-size player controls. This exports disabled, blue and red variants,
-moves a separate panel from inside to outside via ordinary gameplay script,
-and compares its colour before and after motion with the project moved away.
-
-
-### Two-room editor test
-
-```sh
-python3 tools/workspace_storage.py run -- python3 -B tests/desktop_diffuse_editor.py build fresh-editor-output
-```
-
-Append `--actions-only` for the bake, history, validation and reopen checks.
-The full run tests both APIs, both sizes, both wall colours, a default scene
-and a saved scene with the bake removed. It drives the real Scene settings
-buttons using ImGui item activation. It also exports each variant, moves
-the authoring project away and launches the relocated player with fresh
-data, configuration and cache directories.

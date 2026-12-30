@@ -1,4 +1,6 @@
-# Animation timeline, root motion and events
+# Place animation events on a timeline
+
+Open **Window → Animation → Animation timeline**. Put a marker at a recognizable part of the clip. Play through it slowly, across the loop and with a long update. Check which interval owns the marker before connecting it to a one-shot effect.
 
 ## Content → timeline → runtime
 
@@ -151,17 +153,3 @@ Restoration clears transient intent. Stop, scene replacement, destruction and
 resource replacement retire instance observations; no marker data mutates shared
 assets. IK, retargeting and ragdolls keep their existing pose/physics ownership.
 An animation sample does not implicitly reactivate or move a passive ragdoll.
-
-## Lab and limits
-
-[Motion Studio](../projects/animation_studio/README.md) provides original skinned
-walking/running/jump/interaction/strike clips, marker-driven feedback, a physical
-strike target, root-motion collision, blending, flat/rotated scenes and a watch
-tour. Its compact source art is a readable authoring example, not finished game
-animation. Gameplay is project JS.
-
-Deferred: morph-target animation, bone-key editing in the editor, state-machine
-or motion-matching tools, foot locking/stride warping, exact blended SE(3) root
-integration, automatic dynamic-body root authority, and sub-fixed-step event
-callbacks. Existing DCC/import/IK/ragdoll limits continue to apply. Windows and
-Android animation-workflow functional/visual validation are outstanding.

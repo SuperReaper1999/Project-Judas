@@ -1,19 +1,6 @@
-# Making a Judas game by hand
+# Write your first component
 
-[Ownership, readiness, presentation and saves](../DEVELOPER_WORKFLOWS.md)
-
-For a first visible result with no input/controller setup, start with
-[Your first visible project](../FIRST_PROJECT.md), then return here for the
-complete authoring and subsystem workflow.
-
-[API index](../JUDASJS.md) · [Lifecycle](lifecycle.md) · [Cookbook](cookbook.md) · [IDE setup](practices.md)
-
-You write game rules in JudasJS. On Linux, [Editor Play and Export](compiled-projects.md)
-use Node.js to compile saved scripts to C++. You do not need to write C++ or
-rebuild the engine. This guide describes the current Alpha API. The source version is recorded
-in [engine-version.json](../../engine-version.json). Tooling changes and platform
-coverage are recorded on the [landing page](../JUDASJS.md),
-[support matrix](../ALPHA_SUPPORT_MATRIX.md) and [qualification history](../DEVELOPMENT_READINESS.md).
+Use the [starter project](../FIRST_PROJECT.md) for a running scene. A script file defines behaviour. Each attached slot supplies its own entity, editable properties and lifetime. Save before exporting and check the first diagnostic if compilation stops.
 
 ## 1. Create an ordinary project
 

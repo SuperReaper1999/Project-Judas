@@ -1,9 +1,6 @@
-# Ragdoll ownership and physical animation
+# Map a skeleton to physical bodies
 
-A Ragdoll component maps imported skeleton keys to ordinary native rigid bodies
-and constraints. RuntimeWorld owns the articulation and its final pose contribution;
-the renderer consumes skin matrices and does not own physical bones. Mapping,
-physical regions and authority are separate from animation playback and IK.
+Identify the root and map supported bones to bodies. Check joint frames in the reference pose. Use a passive fall to inspect neck and limb limits before enabling drives. A free ball socket has no angular stop. A hinge restricts motion to one axis and cannot model bounded multi-axis swing.
 
 ## Author the mapping
 

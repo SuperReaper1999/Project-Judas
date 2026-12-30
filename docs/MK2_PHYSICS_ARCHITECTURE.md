@@ -1,8 +1,6 @@
-# Production MK2 rigid-body contract
+# Trace one rigid-body step
 
-MK2 is the selected V2 rigid solver. See [the physical system overview](PHYSICS_V2.md),
-[readiness](DEVELOPMENT_READINESS.md) and the native module map below. Separate
-physics-core/contact-material experiment branches are not alternative selected solvers.
+Follow the candidate pair from initial contact through chronological arrivals and final publication. Compare the actual changed bodies at each arrival. A prediction made before a response can only be consumed if its dependencies are still valid.
 
 ## Ownership and update order
 
@@ -103,12 +101,7 @@ fallbacks are separate profiler **frame sums**, batched once per solve instead o
 emitting an event per contact/retry. These diagnostics are observational; they do not select gameplay policy.
 
 Dense-contact cost depends on content, joints, contact representation and hardware.
-The development record contains reproducible ordinary/severe room1024 and live
-WASD measurements with exact stage identities. Those are not universal 60 Hz
-certification or fresh measurements of every later checkpoint. The old Pre-Alpha
-TOI-event/island hitch diagnoses describe the removed MK1 architecture.
-
-## Validation
+Measure both wall time and completed simulation time with the [stress runner](../tools/benchmarks/stress/README.md).
 
 ## Optional native material impulse transactions (Experimental)
 

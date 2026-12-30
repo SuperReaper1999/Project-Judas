@@ -1,6 +1,6 @@
-# Engine build identity
+# Identify the running player
 
-[Index](../JUDASJS.md) · [Release channels](../VERSIONING.md)
+Read this value when collecting a bug report. Compare the build ID with the player executable, especially after moving an export between machines.
 
 ```js
 import { engine } from 'judas';

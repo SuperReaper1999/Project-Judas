@@ -1,4 +1,6 @@
-# `profiler` — custom diagnostics
+# Measure a section of script work
+
+Start with one scope around a suspected cost and a counter for units processed. Compare the same input without profiling enabled. A nested duration is already included in its parent.
 
 Judas owns diagnostic collection. Scripts may annotate policy cost; timings must
 never determine game behaviour, simulation cadence or quality. Import from the

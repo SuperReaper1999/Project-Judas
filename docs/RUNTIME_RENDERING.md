@@ -1,4 +1,6 @@
-# Runtime lighting, visibility and materials
+# Diagnose visibility and draw ownership
+
+Inspect the published transform and bounds, then the material, view and draw path. Test both the main view and an auxiliary view. A simulation object can remain active while excluded from one camera.
 
 ## State publication
 
@@ -60,11 +62,9 @@ Hiding preserves bodies, queries, scripts, audio, animation, joint reads and soc
 It does not move/scale/despawn/deactivate anything. Hierarchy and inspector access
 remain available to restore hidden geometry. Geometry combined into one authored
 mesh is addressable at its actual supported parts, not lost original entities;
-joint-subtree hiding/scaling is outside this milestone.
+joint-subtree hiding and scaling are unsupported.
 The Render-component gate addresses its primary surface; other owned particle,
-fire and current water visuals use the entity gate. The legacy M25 globally
-merged fluid mesh has no individual volume owner/granularity. Accepted fluid
-ownership and simulation are not changed to introduce one.
+fire and water visuals use the entity gate. A merged surface cannot be toggled per constituent volume. Hiding a surface leaves the simulation active.
 
 `Entity.material(target = 0)` keeps numeric slots `0..63` and adds `"*"` for the
 whole instance or a stable imported part identity. Existing Material operations

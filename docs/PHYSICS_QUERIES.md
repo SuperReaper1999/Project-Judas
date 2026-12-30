@@ -1,13 +1,6 @@
-# Physics queries and swept gameplay events
+# Test line of sight, clearance and overlap
 
-## Editable terrain products
-
-
-Current public JavaScript signatures, examples and lifetime rules: [JudasJS reference](JUDASJS.md). This document retains milestone architecture and evidence context.
-
-Judas answers geometric questions; project JavaScript gives the answers meaning.
-These are **read-only queries of resolved colliders**, separate from collision-event events,
-player locomotion sweeps and the impact solver.
+Choose the smallest query that answers the gameplay question. Set layers, sensor policy and self exclusion explicitly. Test an empty result and a start inside geometry. A geometric hit gives no permission to move a controller through a later obstruction.
 
 ## Supported query families
 
@@ -87,6 +80,15 @@ meshes without colliders are not physics targets. CharacterMotor registers
 massless capsule geometry for queries and contact events; it never participates
 as a responding rigid body.
 
+## Editable terrain products
+
+
+Current public JavaScript signatures, examples and lifetime rules: [JudasJS reference](JUDASJS.md). This document retains milestone architecture and evidence context.
+
+Judas answers geometric questions; project JavaScript gives the answers meaning.
+These are **read-only queries of resolved colliders**, separate from collision-event events,
+player locomotion sweeps and the impact solver.
+
 ## Terrain and deliberate limits
 
 Ray, sphere, cylinder and capsule queries sample the **actual `RadialTerrain` surface**.
@@ -104,7 +106,7 @@ or use ray/sphere/cylinder/capsule queries. No fake demo terrain path exists.
 
 These APIs do not cast rotational trajectories, predict target motion, query
 render-only geometry or redesign the player's bespoke sweep. They operate in
-the existing fixed-origin local simulation coordinates, not absolute doubles.
+the current local simulation coordinates, not absolute doubles.
 
 ## Accepted controller paths and sensors
 

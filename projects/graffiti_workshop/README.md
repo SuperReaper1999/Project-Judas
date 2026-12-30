@@ -1,4 +1,6 @@
-# Graffiti Workshop
+# Paint a surface and return to it
+
+Open `graffiti_workshop.judasproj` in the editor. Choose a visible surface, paint one mark and view it from another angle. Reload before editing the coating setup to distinguish persistent data from a transient effect.
 
 A small editable first-person Judas game. Walk around the courtyard carrying a
 spray can; your paint travels as actual Particles V2 droplets. The game places
@@ -67,33 +69,3 @@ are not needed; the Alpha Advanced Fluid lock is unchanged.
 
 Original geometry/scripts are supplied. DejaVu Sans is bundled with its licence.
 The small disc texture/math helper reuse Judas's existing workshop assets.
-
-## Reproduce verification and export
-
-From the engine checkout, with matching freshly built runtime/exporter binaries:
-
-```sh
-python3 projects/graffiti_workshop/Tests/qualify.py \
-  --runtime build/judas --exporter build/judas_export \
-  --output .cache/graffiti-check-NEW
-```
-
-Use a fresh output directory to preserve evidence. The test copies this project,
-isolates user data, drives real gameplay inputs and runs separate OS processes
-for cold loading. It exports, relocates the package, removes the original source
-path and loads the saved painting using only the standalone package. No game
-sources or normal user saves are changed by qualification.
-
-```sh
-build/judas_export projects/graffiti_workshop/graffiti_workshop.judasproj /tmp/GraffitiWorkshop
-cd /tmp/GraffitiWorkshop
-./judas
-```
-
-Linux native qualification is automated evidence, not human acceptance. New
-Windows, Android and browser qualification is not claimed for this follow-up.
-
-Human checklist: walk/jump and collide with walls; spray all four colours at
-near/far/oblique surfaces while moving; paint the moving canvas; confirm steel
-blocks paint; hold B, spray, resume B and check recovery; save with F5, quit,
-relaunch and F9; confirm paint colours/locations remain without duplicate marks.

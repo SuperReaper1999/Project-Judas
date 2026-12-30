@@ -1,4 +1,6 @@
-# Lighting and gameplay exposure
+# Switch a light and query exposure
+
+Test an authored light with a stationary receiver and a moving blocker. Inspect illumination separately from shadow allocation. A light can illuminate a surface without receiving a shadow slot.
 
 Lucifer uses ordinary scene light components. `entity.light` reads parameters;
 `entity.setLight(patch)` changes enabled state, intensity, colour, range, cones,

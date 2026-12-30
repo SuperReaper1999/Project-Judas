@@ -1,5 +1,7 @@
-# Isolated rigid body experiments
+# Run a seeded one-axis experiment
 <!-- judas-feature: 2.5.0-alpha.1 | Opt-in | Run bounded seeded physics experiments -->
+
+From the Linux SDK launch `./judas_physics_runner --axis-v1`. Read the greeting before sending the example commands below. The runner owns a fresh world and cannot manipulate an open editor scene.
 
 The Linux SDK tool `judas_physics_runner --axis-v1` exposes a synchronous local
 stdin/stdout contract. No renderer, project code, trainer or network service

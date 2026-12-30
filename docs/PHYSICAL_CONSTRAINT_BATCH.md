@@ -1,4 +1,6 @@
-# Optional native material constraint participants
+# Submit a native constraint batch
+
+Use this C++ path for a bounded participant with an explicit lifetime. Verify the body references and the interval owning each row. Test the empty and invalid cases before inspecting impulses. A script cannot submit arbitrary native callbacks.
 
 This optional C++ participant interface is an experimental native extension, not
 a selected Grid Water backend or a JudasJS service. It does not enable a second
@@ -68,17 +70,3 @@ bounds are 4096/16384/16384. Hitting a declared limit fails; it never clips an
 island or silently lowers physical quality. Those are resource limits, not a
 claim that every pressure solver scales to them. The existing profiler separately
 labels `Physics material constraint batch` only when this path is used.
-
-## Validation and integration boundary
-
-`tests/PhysicalConstraintBatchTests.cpp` exercises physical free/support/joint
-endpoints, rotated forcing, real sleeping owners, common-floor isolation,
-speculative targets, scoped clocks, stale/foreign handles, malformed impulses,
-mutation/lifetime rejection and deliberately omitted reactions. Existing native
-physics, joints and cold saves must continue passing separately.
-
-The fluid reference also exercises the native API with staged 3D pressure fields.
-This is not yet the application backend. In particular, the old translating-piston
-mesh silently loses body-boundary tags when actual native motion includes a tiny
-rotation. The reference now detects this and fails closed; general moving owned
-cut geometry must be completed before claiming that runtime case passes.

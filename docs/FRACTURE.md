@@ -1,4 +1,24 @@
-# Structural fracture and physical fragments
+# Break a structure under load
+
+Create a small connected asset with one supported end. Apply a load below the failure threshold, then increase it. Inspect the resulting pieces and confirm their identities after reopening a save. A fracture callback reports the break and should not recreate it.
+
+## Authoring and current content
+
+The Deformable inspector can create cohesive/rigid block/beam/panel grids, select
+existing support groups, edit cooked strengths/compliance, preview part proxies,
+interface normals/interior edges, or import an assets-relative `.source` partition.
+Edit/rebake changes strict save compatibility. Preview is schematic wire geometry,
+not a DCC tool. Cook failures appear in the existing status/resource diagnostic.
+
+### Controls
+
+WASD/mouse, Space launch; **click** one hit-point impulse; **G/T** carry/drop/throw;
+**B** low/high/off beam loading; **V** supported-frame load; **R** release its right
+support; **P** spawn independent prefab; **C** explicitly remove an aimed rigid cell;
+**F3** request/release annex, **H** adopt its family to root; **1/2/3** uniform/radial/game; **F5/F8** save/load;
+**F9** reconstruct scene; **Esc** pause. Save completion must precede quitting.
+The radial scene samples actual Judas radial gravity, plus a separate oblique uniform
+zone. Translate cached positions when the world origin changes.
 
 ## Ownership and reused facilities
 
@@ -94,24 +114,6 @@ explicitly deleting the pieces. Moving debris can temporarily obstruct that hole
 Its walkable floor is independently baked; JS disables one ordinary navigation
 obstacle only after both clearance rays pass. Existing agent repath cadence applies
 (0.5 s here); this does not rebake fractured floors or promise debris-aware navmesh.
-
-## Authoring and current content
-
-The Deformable inspector can create cohesive/rigid block/beam/panel grids, select
-existing support groups, edit cooked strengths/compliance, preview part proxies,
-interface normals/interior edges, or import an assets-relative `.source` partition.
-Edit/rebake changes strict save compatibility. Preview is schematic wire geometry,
-not a DCC tool. Cook failures appear in the existing status/resource diagnostic.
-
-### Controls
-
-WASD/mouse, Space launch; **click** one hit-point impulse; **G/T** carry/drop/throw;
-**B** low/high/off beam loading; **V** supported-frame load; **R** release its right
-support; **P** spawn independent prefab; **C** explicitly remove an aimed rigid cell;
-**F3** request/release annex, **H** adopt its family to root; **1/2/3** uniform/radial/game; **F5/F8** save/load;
-**F9** reconstruct scene; **Esc** pause. Save completion must precede quitting.
-The radial scene samples actual Judas radial gravity, plus a separate oblique uniform
-zone. Fixed double absolute origins remain M23 coordinate representation, not rebasing.
 
 ## Identity, persistence and streaming
 

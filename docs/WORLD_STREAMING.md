@@ -1,9 +1,6 @@
-# World regions, streaming and suspension
+# Stream regions into a running world
 
-Regions are ownership groups inside one RuntimeWorld, physical world and script
-VM. Whole-scene load/reload remains distinct. Use a registered `.judasworld`
-manifest for region scenes, dependencies, placements, interests and budgets.
-The [exact `scenes` API](judasjs/streaming.md) owns request/status/pin semantics.
+Separate the persistent scene from region-owned content. Approach a boundary, wait for publication, then leave and re-enter. Inspect ownership before retiring assets shared by several regions. Save with a region resident and check the restored state after a cold start.
 
 ## Authoring and references
 

@@ -1,23 +1,6 @@
-# Navigation surfaces, agents and dynamic edits
+# Move an agent to a destination
 
-## Terrain-derived navigation
-
-
-Navigation answers where an agent may go and proposes routes/steering.
-**CharacterMotor resolves motion. Project JavaScript chooses the destination and
-performs special traversal.** There is no engine EnemySystem, chase rule, input
-policy, gravity policy or animation policy in navigation.
-
-## Dependency and ownership
-
-Pinned [RecastNavigation v1.6.0](https://github.com/recastnavigation/recastnavigation/releases/tag/v1.6.0),
-zlib license. Unmodified upstream sources, license and provenance are under
-`third_party/recastnavigation`; the full license is also in runtime export notices.
-Recast polygonization is linked only into the editor/bake tool. Standalone uses
-Detour, TileCache and the DetourCrowd adaptive avoidance sampler, not Crowd's
-position integration. RuntimeWorld owns each mutable mesh, cache, query, agent
-and link lifetime. ResourceManager asynchronously decodes immutable CPU layer
-resources; independent worlds never share mutable navigation state.
+Bake a walkable area, place an agent on it and request a destination on the same surface. Check the route and actual displacement. Try disabling a required link and restoring the scene. A path across a link still needs a movement policy.
 
 ## Authoring and baking
 
@@ -57,6 +40,25 @@ writes scene references, and reports layer and polygon counts, time and source
 fingerprint. Source-owned terrain navigation is prepared automatically during
 Play. For published bakes, use `--check-dependents` to identify stale inputs
 and `--rebuild-dependents` to refresh owned outputs.
+
+## Terrain-derived navigation
+
+
+Navigation answers where an agent may go and proposes routes/steering.
+**CharacterMotor resolves motion. Project JavaScript chooses the destination and
+performs special traversal.** There is no engine EnemySystem, chase rule, input
+policy, gravity policy or animation policy in navigation.
+
+## Dependency and ownership
+
+Pinned [RecastNavigation v1.6.0](https://github.com/recastnavigation/recastnavigation/releases/tag/v1.6.0),
+zlib license. Unmodified upstream sources, license and provenance are under
+`third_party/recastnavigation`; the full license is also in runtime export notices.
+Recast polygonization is linked only into the editor/bake tool. Standalone uses
+Detour, TileCache and the DetourCrowd adaptive avoidance sampler, not Crowd's
+position integration. RuntimeWorld owns each mutable mesh, cache, query, agent
+and link lifetime. ResourceManager asynchronously decodes immutable CPU layer
+resources; independent worlds never share mutable navigation state.
 
 ## Geometry, coordinates and staleness
 

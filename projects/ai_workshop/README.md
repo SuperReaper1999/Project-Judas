@@ -1,11 +1,7 @@
-# Little Haven — AI Workshop
+# Follow a villager’s decision
 
-A small editable village demonstrating one native Utility AI foundation with two
-very different policies. Mara chooses food, rest, company and a stroll. Eli
-patrols, seeks shelter when injured and recovers before returning to work.
+Open `AI_Workshop.judasproj` in the editor. Watch the first decision before taking control. Compare what the villager knows with what you can see. Change a consideration in the definition and repeat the same situation.
 
-Launch `AI_Workshop.judasproj` with the matching Experimental editor/runtime.
-This project requires the UtilityAgent API; it will not run on older Alpha builds.
 The watch tour starts automatically. It changes needs and applies damage through
 ordinary game policy; every action and target is still selected by native scoring.
 
@@ -67,52 +63,3 @@ Space pauses only this demonstration's agent ticks/needs, not the entire engine.
 K/L use normal project saves; their displayed completion/error is authoritative.
 Restart intentionally returns to authored defaults, while loading returns to the
 saved decision/gameplay state.
-
-## Reproduction and export
-
-Use `Tests/watch.txt` or `Tests/manual-inputs.txt` with the normal native test harness:
-
-```sh
-JUDAS_TEST_SCRIPT=/absolute/path/to/Tests/watch.txt \
-  /path/to/judas /absolute/path/to/AI_Workshop.judasproj
-```
-
-Run both test scripts into separate logs, then inspect actual gameplay and
-negative controls with:
-
-```sh
-python3 Tests/qualify.py --watch-log /path/to/watch.log --manual-log /path/to/manual.log
-```
-
-The checker requires actual service effects, injury/recovery, unavailable-food
-rejection, restocking and physical actor travel; an idle agent or absent decision
-mechanism cannot pass by merely loading the scene.
-
-The project emits a bounded `AI_WORKSHOP` JSON observation every two simulated
-seconds for reproducible end-to-end evidence. It does not substitute a script's
-preferred winner for the engine decision.
-
-Export with the ordinary editor Standalone workflow or matching `judas_export`.
-Move the complete resulting folder before launching; do not run only the executable
-without its assets. No external AI service, ML dependency or network is needed.
-See [the engine AI guide](../../docs/GAME_AI.md) for API and limitations.
-
-## Human checks
-
-1. Watch Mara visit actual service targets; counters and needs should change there.
-2. Hurt Eli with D; he should run to reachable shelter, recover and resume patrol.
-3. Close food with F and raise hunger: eating must remain ineligible. Restock it.
-4. Save while an agent is travelling, quit, restart and load. Check location, needs,
-   pantry and selected action continue without duplicate rewards.
-5. Edit a scoring weight/curve and compare the resulting scores and behaviour.
-6. Inspect the scene and edit target positions; add an obstacle to see the deliberate
-   direct-steering limitation rather than expecting automatic pathfinding.
-
-Native Linux application checks completed for the original implementation:
-80 simulated seconds of watch-tour gameplay and 90 seconds of manual-input
-qualification passed `Tests/qualify.py`. The watch run completed six meals,
-eight rests, four conversations and two shelter arrivals. The unavailable-food
-negative control blocked eating/rewards until restock. An actual 1280x720 capture
-was visually inspected for readable HUD and scene layout. Cold-save/export
-qualification and exact tested fingerprints are recorded by the containing
-Experimental engineering checkpoint. This README does not claim human acceptance.

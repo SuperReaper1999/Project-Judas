@@ -1,31 +1,7 @@
-# Audio assets and emitters
+# Set up a listener, a source and a doorway
 <!-- judas-feature: 2.6.0-alpha.1 | Opt-in | Route obstructed sound through an opening | #sound-through-a-doorway -->
 
-**The original listening pass was accepted on 2026-09-30. Doorway routing still needs listening validation.** Automated
-checks do not establish perceptual quality, clicks, natural volume or stereo realism.
-
-## Ownership and backend
-
-Judas `AudioSystem` encapsulates vendored **miniaudio 0.11.23**, used under its MIT-0 (MIT No Attribution)
-license (`third_party/miniaudio/LICENSE`; upstream also offers public-domain terms).
-Copyright 2025 David Reid. The full upstream license and header notices are
-preserved; MIT-0 does not impose an attribution requirement.
-[Upstream](https://github.com/mackron/miniaudio/tree/0.11.23) and
-[manual](https://miniaud.io/docs/manual/index.html). No backend objects appear in
-scene, gameplay or editor APIs. Renderer owns no audio objects.
-
-EngineHost owns the service; it opens the default output device lazily at the first
-voice. Unused scenes start no audio device/thread. AudioSystem owns clip handles,
-voices, listener and backend lifetime. RuntimeWorld owns its emitter bindings and
-releases its voices on Stop, scene destruction or emitter destruction/disable.
-Project handoff stops service voices before dropping old resources. Shutdown stops
-voices, drains resources/jobs, closes audio, then destroys renderer/window services.
-Worlds must be torn down before their borrowed host/resource services, as before.
-
-Loaded PCM is immutable and shared. Each voice owns its backend cursor and retains
-PCM until released, even if the resource entry is invalidated. Clip handles/voice
-IDs are never reused during the service lifetime. Runtime state does not enter
-scene serialization or saved deltas.
+Begin with an audible source and one active listener. Walk past the source, put a wall in the direct path and toggle the opening. Keep the emitter fixed so a change in apparent direction is distinguishable from a distance change. See [streaming](AUDIO_STREAMING.md) for long clips.
 
 ## Assets and loading
 
@@ -45,8 +21,7 @@ ends. Resource entries pinned by a world cannot be evicted during Play.
 
 ## Authoring and runtime controls
 
-Create **Audio emitter** or **Audio listener** in World → Create, or add components
-through the inspector registry. All settings participate in undo/redo and save/load.
+Select the sound source in Hierarchy. In Inspector choose **Add component → Audio emitter**. Add an **Audio listener** on the object that should hear it. Check both transforms and assign an imported clip before Play.
 
 Emitter: audio asset, enabled, play-on-start, loop, spatial, volume [0,1], pitch
 [0.125,8], reference distance > 0, maximum distance > reference, nonnegative
@@ -99,22 +74,32 @@ resident physics, very thin doors, gaps and corner diffraction are limitations.
 The route is recomputed during play. Allow a query cycle and ~125 ms to settle
 before judging a change. See [query budget](judasjs/audio.md#geometry-obstruction).
 
+## Ownership and backend
+
+Judas `AudioSystem` encapsulates vendored **miniaudio 0.11.23**, used under its MIT-0 (MIT No Attribution)
+license (`third_party/miniaudio/LICENSE`; upstream also offers public-domain terms).
+Copyright 2025 David Reid. The full upstream license and header notices are
+preserved; MIT-0 does not impose an attribution requirement.
+[Upstream](https://github.com/mackron/miniaudio/tree/0.11.23) and
+[manual](https://miniaud.io/docs/manual/index.html). No backend objects appear in
+scene, gameplay or editor APIs. Renderer owns no audio objects.
+
+EngineHost owns the service; it opens the default output device lazily at the first
+voice. Unused scenes start no audio device/thread. AudioSystem owns clip handles,
+voices, listener and backend lifetime. RuntimeWorld owns its emitter bindings and
+releases its voices on Stop, scene destruction or emitter destruction/disable.
+Project handoff stops service voices before dropping old resources. Shutdown stops
+voices, drains resources/jobs, closes audio, then destroys renderer/window services.
+Worlds must be torn down before their borrowed host/resource services, as before.
+
+Loaded PCM is immutable and shared. Each voice owns its backend cursor and retains
+PCM until released, even if the resource entry is invalidated. Clip handles/voice
+IDs are never reused during the service lifetime. Runtime state does not enter
+scene serialization or saved deltas.
+
 ## Spatial and non-spatial scope
 
 Miniaudio performs stereo spatialization and attenuation; Judas applies optional Doppler from real source and listener motion.
 Non-spatial voices bypass spatialization and ignore transform changes. Inverse and
 linear attenuation clamp distance at the reference/maximum limits; maximum is not
 a hard source-culling radius. A linear curve with rolloff 1 reaches zero at maximum.
-Geometry obstruction and shared environmental reverb are opt-in. No HRTF or microphone input.
-`None` disables distance falloff while retaining panning, using the backend inverse
-model with zero rolloff; its native `none` model also bypasses spatial panning.
-The caller must mix reasonable voice volumes; no universal real-time guarantee is
-claimed. These properties still require operator listening on an actual device.
-
-## Compatibility
-
-Authored scene grammar stays version 3, adding `audio-emitter`, `audio.*`,
-`audio-listener`, `listener.*`. At audio, canonical fingerprint **schema 4** included every
-authored audio property. prefab superseded it with current **schema 5**. The original
-strict FTFT1 compatibility rejected older schema-3 saves;
-existing authored scenes remain readable. No silent migration/deletion occurs.

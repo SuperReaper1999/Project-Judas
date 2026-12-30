@@ -1,6 +1,6 @@
-# Lifecycle, modules and script properties
+# Choose a callback and manage ownership
 
-[Index](../JUDASJS.md) · [Lifetime/state](scenes-state.md) · [Practices](practices.md)
+Initialize per-instance data before starting work. Run authoritative gameplay in fixed updates. Read the finished pose for presentation. A rendered frame can contain several simulation ticks. Reacquire scene handles on load and release external registrations on teardown.
 
 ## Module model
 

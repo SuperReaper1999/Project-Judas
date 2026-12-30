@@ -1,12 +1,6 @@
-# Willow Town
+# Follow a neighbour through a work day
 
-A small top-down life game: six neighbours, two shared homes, a grocer/bakery,
-a carpenter's workshop, allotments and a town green. Watch people balance their
-jobs against hunger, tiredness and company, or click someone and take control.
-The life expansion adds unemployment, applications, dismissal, health decline,
-aging and permanent death.
-This is an editable consumer project using Judas's actual optional Utility AI,
-physical queries, target leases and normal save system. No external AI service.
+Open `Willow_Town.judasproj` in the editor. Observe the first routine before interrupting it. Inspect home assignments and work state. Save during an activity and check that resuming does not duplicate its outcome.
 
 ## Play
 
@@ -113,62 +107,3 @@ The route grid covers this authored static map. Moving a wall in the editor also
 requires updating its planning footprint; real casts still veto blocked movement.
 No dynamic navmesh rebuild, combat, construction, online play or full Sims-style
 social simulation is claimed.
-
-## Build, test and export
-
-From the repository root, with the qualified Linux dependencies:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j2 --target judas judas_editor judas_export judas_willow_town_application_tests
-build/judas_editor projects/willow_town/Willow_Town.judasproj
-build/judas projects/willow_town/Willow_Town.judasproj
-```
-
-The native application regression uses isolated project copies and real input:
-
-```sh
-build/judas_willow_town_application_tests projects/willow_town/Willow_Town.judasproj /tmp/willow-check
-build/judas_willow_town_application_tests projects/willow_town/Willow_Town.judasproj /tmp/willow-check cold
-build/judas_export projects/willow_town/Willow_Town.judasproj /tmp/Willow-Town
-```
-
-Use a fresh test directory. Move the **whole** exported package before launching;
-its runtime and exporter must have matching build provenance. The game has no
-Python, ML, downloaded model or network dependency at runtime. Original asset
-ownership is recorded in **ASSET_LICENSE.txt**.
-
-## Human check
-
-1. Watch each job, shopping, going home and conversations for a few minutes.
-2. Click different people; compare changing stats with actual native scores.
-3. Take control, walk through doors, try a wall, then return to autonomous AI.
-4. Close the shop, raise hunger, then reopen/restock it. No free meals while closed.
-5. Save during movement, quit and load in a fresh process; inspect progress.
-6. Dismiss someone, pause hiring, then reopen applications and watch a new job search.
-7. Injure a selected person deliberately, inspect death and the freed position,
-   then save/reload and check that the deceased stays dead.
-8. Resize the window and check the town, sidebar and buttons remain readable.
-
-Automated Linux evidence and exact fingerprints are recorded in
-[../../docs/DEVELOPMENT_READINESS.md](../../docs/DEVELOPMENT_READINESS.md). The original
-[version-1 qualification](../../docs/DEVELOPMENT_READINESS.md) is preserved as historical evidence. Human visual/gameplay acceptance and fresh Windows/Android/browser
-qualification are separate; they are not inferred from native automation.
-
-
-## Repeat a visible observation
-
-Use a complete exported runtime (including its engine fonts), then run the
-repository's optional Linux/X11 observation tool:
-
-```sh
-python3 tools/diagnostics/watch_willow_town.py --runtime /path/to/package/judas --output /tmp/willow-observation --leave-paused
-```
-
-It opens an isolated copy at 3x, watches **1,200 real monotonic seconds**, records
-outcomes and process memory, then sends F10 only to its own window. F10 pauses,
-prints the final census and requests the ordinary `willow-observation` save. The
-paused final town remains open with `--leave-paused`. No frame-driven test harness
-or physics timestep override is used. Periodic observations cannot certify every
-moment between samples; user interactions, pauses and early exits are recorded.
-A short adapter smoke can use `--seconds 3`; that is not the 20-minute run.

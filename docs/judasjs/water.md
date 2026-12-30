@@ -1,4 +1,6 @@
-# Basic Water and Grid Water V2
+# Choose a water query or a physical change
+
+Use Basic water for an authored volume and current. For a grid, sample a wet and a dry position, request a change and account for the accepted quantity. Requested volume alone cannot prove transfer.
 
 [API index](../JUDASJS.md) · [Types](../judas.d.ts) · [Water status](../GAME_WATER_PREVIEW.md)
 
@@ -155,6 +157,3 @@ visible mesh or cosmetic particles.
 
 Save slots include a versioned grid-water participant. Retired pose-only world-state deltas are not supported; use modern slot/save APIs. Missing
 grid state must reject loading rather than reseeding the initial fill.
-
-See the current water status for qualified shapes, gravity, streaming and platform
-boundaries. Project opt-in does not constitute device qualification or human acceptance.

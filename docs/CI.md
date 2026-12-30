@@ -1,4 +1,6 @@
-# CI and qualification
+# Choose a validation suite
+
+Find the workload in `tools/validation/suites.json`. Match the build configuration and inputs used by the job. Check which commands actually ran and retain the first failing command. A hosted build cannot establish local device behaviour.
 
 ## Routine feedback
 

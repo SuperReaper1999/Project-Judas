@@ -1,4 +1,6 @@
-# Railway Turnout Workshop
+# Dispatch a trolley through a turnout
+
+Select the route before dispatch. Try changing the switch while occupied. Movement follows authored routes. See [shared turnout](Shared_Turnout.md) for a second trolley.
 
 Open `Railway_Turnout_Workshop.judasproj` in the editor and press Play,
 or export the project and launch its desktop player.
@@ -26,20 +28,3 @@ sends complete poses to a kinematic box. The wheelsets are render parts,
 the rail geometry is static, and ballast carries the turnout collision.
 The lock covers the Workshop's single trolley trip. The saved state holds
 its berth, selected exit, active movement and distance.
-
-## Verification
-
-Use matching Vulkan-enabled editor and exporter tools, a desktop display,
-Node.js with ES module detection (tested on 20.20.2) and Pillow. Run from
-the repository root with a fresh output path.
-
-```sh
-python3 tools/workspace_storage.py run -- python3 -B tests/test_railway_turnout.py build/native .cache/rail-turnout-check
-```
-
-The fixture checks Editor Play and Stop, exports the game once, relocates
-it with the source moved aside, and drives it with the normal input bindings.
-Each exit gets a fresh trip and a cold in-flight load on OpenGL and Vulkan at 720p and
-1080p. The checks cover route selection, the occupied refusal, return to
-the stem, and visible movement. Pass `--graph /path/to/export.json` to
-also check the stored node against an editor network export.

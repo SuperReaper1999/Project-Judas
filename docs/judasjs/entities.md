@@ -1,6 +1,6 @@
-# Entities, transforms, tags and prefabs
+# Find an entity and edit its components
 
-[Index](../JUDASJS.md) · [Physics](physics.md) · [Safe lifetime](scenes-state.md)
+Check that a lookup succeeded and the component exists before writing. When editing a returned transform, assign the complete value back. Keep durable project identifiers in saved state and resolve live handles again after replacement.
 
 ## Entity
 
@@ -14,7 +14,7 @@ can exceed safe JS integers. `new Entity(id)` also exists but does not test vali
 |---|---|
 | `id`, `valid` | String identity; validity resolves the current world's definition and returns false after destruction. |
 | `presentedTransform` | Readonly detached world transform: render interpolation during `presentationUpdate`, authoritative current pose in other callbacks. Same validity/coordinate rules as `transform`. |
-| `transform` | Read authoritative detached `{position,rotation,scale}`; assign a partial object to update selected fields. World transforms in fixed-origin local simulation coordinates. |
+| `transform` | Read authoritative detached `{position,rotation,scale}`; assign a partial object to update selected fields. World transforms in current local simulation coordinates. |
 | `parent`, `children` | Safe wrapper/null; immediate authored/runtime children, ascending entity ID. |
 | `renderVisible` | Read/write boolean render gate on this entity only; children retain their own gates. Physics and other simulation continue. |
 | `rendererVisible` | Read/write boolean gate on the existing Render component; absent component throws TypeError. Entity visibility does not overwrite this setting. |
@@ -197,9 +197,7 @@ Render component. Both require booleans; stale owners throw `ReferenceError`, an
 reading/writing `rendererVisible` without a Render component throws `TypeError`.
 
 The component gate controls its primary Render surface. Other owned visuals such
-as particles, fire and current water surfaces use the entity gate. The legacy
-M25 fluid surface is one globally merged mesh without individual volume ownership;
-these switches do not invent per-volume granularity or alter accepted fluid ownership.
+as particles, fire and water surfaces use the entity gate. Render switches cannot isolate a constituent of a merged surface or change fluid simulation.
 
 An ordinary imported part submits only when the entity gate, Render component
 gate and that part's existing visibility are all true. Showing an entity again
