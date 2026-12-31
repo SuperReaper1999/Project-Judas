@@ -145,7 +145,22 @@ void RuntimeWorld::RemoveRegionObject(EntityId id) {
     if(m_cameraRenderer)for(auto& c:m_renderCameras)if(c.id==id)m_cameraRenderer->DestroyRenderTarget(c.target);
     if(m_ui)m_ui->RemoveOwner(id);
     auto erase=[&](auto& v){v.erase(std::remove_if(v.begin(),v.end(),[&](const auto& e){return e.id==id;}),v.end());};
-    erase(m_entities);erase(m_extraEntities);m_entityIndexVersion=~0u;erase(m_staticBodies);erase(m_staticRenderables);erase(m_staticLights);
+    // Regional objects are usually retired in reverse publication order.
+    // Popping an indexed tail cannot change any surviving record's position.
+    // Recheck after teardown callbacks and fall back for partial registration,
+    // mutable access or out-of-order retirement.
+    const auto indexed=m_entityIndex.find(id);
+    if(m_entityIndexVersion!=~0u && m_entityIndexMainSize==m_entities.size() &&
+       m_entityIndexExtraSize==m_extraEntities.size() && !m_extraEntities.empty() &&
+       m_extraEntities.back().id==id && indexed!=m_entityIndex.end() &&
+       indexed->second.first && indexed->second.second==m_extraEntities.size()-1) {
+        m_entityIndex.erase(indexed);
+        m_extraEntities.pop_back();
+        --m_entityIndexExtraSize;
+    } else {
+        erase(m_entities);erase(m_extraEntities);m_entityIndexVersion=~0u;
+    }
+    erase(m_staticBodies);erase(m_staticRenderables);erase(m_staticLights);
     ShutdownParticleEmitter(id);
     erase(m_audioZones);erase(m_audioEmitters);erase(m_particleEmitters);erase(m_renderCameras);
     if(auto character=m_characters.find(id);character!=m_characters.end())m_physics.DestroyBody(character->second.motor.observationBody);
