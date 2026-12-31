@@ -3,11 +3,16 @@ name: Linux Vulkan and SDK qualification
 on:
   push:
     branches: [Experimental]
-    # Editorial changes and release receipts are covered by lightweight checks.
-    # Keep source, SDK tooling, and every manual qualification eligible.
-    paths-ignore: ['docs/**/*.md', 'docs/RELEASE_STATUS.json']
+    paths-ignore: &editorial [
+      'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md', 'projects/**/README.md', 'tests/**/README.md', 'src/physics/WorldModules.md', '.github/workflows/**', '.gitignore',
+      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py', 'tests/test_current_docs.py',
+      'tests/test_ci_workflows.py', 'tests/test_release_packaging.py', 'tests/test_release_manifest.py',
+      'tools/assemble_release_run.py', 'tools/prepare_release.py', 'tools/publish_release.py',
+      'tools/release_manifest.py', 'tools/release_docs.py', 'tests/test_release_docs.py', 'docs/RELEASE_STATUS.json', 'docs/CURRENT_FINDINGS.json', 'tools/package_source.py', 'tools/generate_changelog.py', 'tools/verification/current-docs.json'
+    ]
   pull_request:
     branches: [Experimental]
+    paths-ignore: *editorial
   workflow_dispatch:
 
 permissions:
@@ -48,6 +53,8 @@ jobs:
           icd=$(dpkg-query -L mesa-vulkan-drivers | grep '/lvp_icd[^/]*\.json$')
           test -f "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+      - name: Validate the native registry runner before building
+        run: python3 projects/native_delivery/Tests/test_native_suite.py
       - uses: actions/cache/restore@v6
         id: build-cache
         with:
@@ -202,5 +209,8 @@ jobs:
             ${{ runner.temp }}/*-detached/*.log
             ${{ runner.temp }}/*-detached/RESULTS.json
             ${{ runner.temp }}/vulkan-registry/
+            .cache/prealpha/validation/*/RESULTS.json
+            .cache/prealpha/validation/*/*.log
             build/Testing/Temporary/
+          include-hidden-files: true
           retention-days: 14

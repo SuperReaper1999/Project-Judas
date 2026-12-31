@@ -4,7 +4,6 @@ on:
   push:
     branches: [Experimental]
     paths:
-      - '.github/workflows/linux-native-test-sdk.yml'
       - 'CMakeLists.txt'
       - 'cmake/JudasNative*.cmake'
       - 'cmake/JudasBuildIdentity.cmake'
@@ -29,6 +28,13 @@ on:
       - 'projects/native_delivery/Tests/prove_portable_authoring.py'
   pull_request:
     branches: [Experimental]
+    paths-ignore: [
+      'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md', 'projects/**/README.md', 'tests/**/README.md', 'src/physics/WorldModules.md', '.github/workflows/**', '.gitignore',
+      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py', 'tests/test_current_docs.py',
+      'tests/test_ci_workflows.py', 'tests/test_release_packaging.py', 'tests/test_release_manifest.py',
+      'tools/assemble_release_run.py', 'tools/prepare_release.py', 'tools/publish_release.py',
+      'tools/release_manifest.py', 'tools/release_docs.py', 'tests/test_release_docs.py', 'docs/RELEASE_STATUS.json', 'docs/CURRENT_FINDINGS.json', 'tools/package_source.py', 'tools/generate_changelog.py', 'tools/verification/current-docs.json'
+    ]
   workflow_dispatch:
 
 permissions:
@@ -102,7 +108,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Automatic events share linux-vulkan's full Experimental registry.
+  # A standalone manual dispatch still exercises the entire scripting suite.
   source-regression:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:

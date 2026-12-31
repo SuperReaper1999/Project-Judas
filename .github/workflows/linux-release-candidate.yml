@@ -67,6 +67,8 @@ jobs:
           test -f "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           npm ci --ignore-scripts --prefix tools/verification
+      - name: Linux API qualification
+        run: node scripts/check_judasjs_api.mjs
       - name: Identify Linux compiler
         id: compiler
         run: |
@@ -107,14 +109,10 @@ jobs:
           cmp "$sdk/judas_editor" build/judas_editor
           python3 "$sdk/tools/package_sdk.py" verify "$sdk"
           python3 "$sdk/tools/inspect_sdk.py" "$sdk" --host-check --max-glibc 2.39 --require-os ubuntu:24.04 --output "$RUNNER_TEMP/prepared/SDK_ABI.json"
-      - name: Complete Linux qualification
-        run: |
-          python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
-            python3 scripts/qualify_m100.py --build build --output .cache/release-qualification --jobs 2 --require-alpha-v2
       - name: Vulkan release runtime and synchronization
         run: |
-          # The registry retires its temporary binaries. Link only the selected
-          # Vulkan tests for this second, validation-enabled run.
+          # Fail fast on synchronization. The registry reuses these targets
+          # and only retires binaries it created itself.
           python3 tools/workspace_storage.py run -- cmake --build build -j2 --target \
             judas_basic_water_preview_tests judas_editor_v2_viewport_tests judas_game_settings_tests \
             judas_gpu_particles_tests judas_graphics_capabilities_tests judas_hair_groom_tests \
@@ -128,6 +126,10 @@ jobs:
             --test particle-gpu-resident --test lighting-lists \
             --test basic-water-preview --test water-visuals --test runtime-ui \
             --test game-settings --test graphics-context-lifecycle --test hair-groom
+      - name: Complete Linux qualification
+        run: |
+          python3 tools/workspace_storage.py run -- xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
+            python3 scripts/qualify_m100.py --build build --output .cache/release-qualification --jobs 2 --require-alpha-v2
       - name: Source-hidden SDK authoring and relocated exports on both backends
         run: |
           driver="$RUNNER_TEMP/driver"
@@ -154,8 +156,6 @@ jobs:
             "$RUNNER_TEMP/release-sdk-work/"{opengl,vulkan}/COMPLETE.json
           jq -s '{passed:true, sourceHidden:true, opengl:.[0], vulkan:.[1]}' \
             "$RUNNER_TEMP/release-sdk-work/"{opengl,vulkan}/COMPLETE.json > "$RUNNER_TEMP/prepared/COMPLETE.json"
-      - name: Linux API qualification
-        run: node scripts/check_judasjs_api.mjs
       - name: Linux compiler cache statistics
         if: always()
         run: ccache --show-stats

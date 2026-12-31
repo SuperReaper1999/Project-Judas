@@ -3,9 +3,9 @@ name: Engine focused gates
 on:
   push:
     branches: [Experimental, main]
-    paths-ignore: [
-      'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md', '.github/workflows/**', '.gitignore',
-      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py',
+    paths-ignore: &editorial [
+      'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md', 'projects/**/README.md', 'tests/**/README.md', 'src/physics/WorldModules.md', '.github/workflows/**', '.gitignore',
+      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py', 'tests/test_current_docs.py',
       'scripts/qualify_m100.py', 'scripts/qualify_sdk.py', 'scripts/qualify_sdk_workflows.py',
       'tests/test_ci_workflows.py', 'tests/test_release_packaging.py', 'tests/test_release_manifest.py',
       'tools/assemble_release_run.py', 'tools/prepare_release.py', 'tools/publish_release.py',
@@ -13,6 +13,7 @@ on:
     ]
   pull_request:
     branches: [Experimental, main]
+    paths-ignore: *editorial
   workflow_dispatch:
     inputs:
       full:

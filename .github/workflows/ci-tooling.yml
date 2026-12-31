@@ -4,7 +4,7 @@ on:
     branches: [Experimental, main]
     paths: [
       '.github/workflows/**', '.gitignore',
-      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py',
+      'scripts/check_ci_promotion.py', 'scripts/check_current_docs.py', 'tests/test_current_docs.py',
       'scripts/qualify_m100.py', 'scripts/qualify_sdk.py', 'scripts/qualify_sdk_workflows.py',
       'tools/workspace_storage.py', 'tools/storage-policy.json', 'tests/test_workspace_storage.py',
       'third_party/agent_storage_guard/**', '.gitattributes',

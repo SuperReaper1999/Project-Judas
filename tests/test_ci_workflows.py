@@ -20,7 +20,7 @@ def path_patterns(workflow, key):
     # These workflow fields are quoted flow sequences, valid YAML and Python
     # string lists. No hosted YAML parser dependency is needed for this policy.
     text = (ROOT/'.github/workflows'/workflow).read_text(encoding='utf-8')
-    match = re.search(r'^\s+'+key+r':\s*(\[[\s\S]*?\])', text, re.MULTILINE)
+    match = re.search(r'^\s+'+key+r':\s*(?:&editorial\s+)?(\[[\s\S]*?\])', text, re.MULTILINE)
     if not match:
         raise AssertionError('Missing quoted path policy: '+workflow+'/'+key)
     return ast.literal_eval(match.group(1))
@@ -57,6 +57,17 @@ class Promotion(unittest.TestCase):
         return promotion.qualifies(self.run if run is None else run, self.jobs if jobs is None else jobs,
                                    self.repository, self.revision)
 
+    def test_incomplete_or_cancelled_required_steps_cannot_promote(self):
+        for step in promotion.REQUIRED_STEPS:
+            for verdict in ('cancelled', 'failure', 'skipped', None):
+                jobs = copy.deepcopy(self.jobs)
+                target = next(row for row in jobs[0]['steps'] if row['name'] == step)
+                if verdict is None:
+                    jobs[0]['steps'].remove(target)
+                else:
+                    target['conclusion'] = verdict
+                self.assertFalse(self.accepted(jobs=jobs), (step, verdict))
+
     def test_routine_channel_jobs_are_not_release_qualification(self):
         run=dict(self.run, path='.github/workflows/prealpha.yml', event='push')
         self.assertFalse(self.accepted(run=run))
@@ -64,7 +75,7 @@ class Promotion(unittest.TestCase):
     def test_missing_skipped_failed_or_incomplete_channels_are_not_proof(self):
         self.assertFalse(self.accepted(jobs=[]))
         self.assertFalse(self.accepted(jobs=self.jobs + [dict(name="windows", status="completed", conclusion="success")]))
-        for field, value in [('conclusion', 'skipped'), ('conclusion', 'failure'), ('status', 'in_progress')]:
+        for field, value in [('conclusion', 'skipped'), ('conclusion', 'failure'), ('conclusion', 'cancelled'), ('status', 'in_progress')]:
             jobs = copy.deepcopy(self.jobs);jobs[0][field] = value
             self.assertFalse(self.accepted(jobs=jobs))
         self.assertFalse(self.accepted(jobs=[dict(name='tooling', status='completed', conclusion='success')]))
@@ -121,17 +132,88 @@ class Routing(unittest.TestCase):
                          '--tmpfs "$GITHUB_WORKSPACE"', 'linux-sdk.tar.gz.sha256'):
             self.assertIn(fragment,workflow)
 
-    def test_vulkan_skips_only_documentation_pushes(self):
-        workflow = (ROOT / '.github/workflows/linux-vulkan.yml').read_text(encoding='utf-8')
-        triggers = workflow.split('\non:\n', 1)[1].split('\n\n', 1)[0]
-        push, other = triggers.split('  pull_request:', 1)
-        self.assertIn('branches: [Experimental]', push)
-        self.assertIn('branches: [Experimental]', other)
-        self.assertIn('  workflow_dispatch:', other)
-        self.assertNotIn('paths', other)
-        self.assertIn('paths-ignore:', push)
-        self.assertEqual(path_patterns('linux-vulkan.yml', 'paths-ignore'),
-                         ['docs/**/*.md', 'docs/RELEASE_STATUS.json'])
+    def test_registry_has_one_automatic_owner_and_manual_fallback(self):
+        native = (ROOT/'.github/workflows/linux-native-test-sdk.yml').read_text()
+        vk = (ROOT/'.github/workflows/linux-vulkan.yml').read_text()
+        fallback = native.split('  source-regression:')[1].split('  installed:')[0]
+        self.assertNotIn('JUDAS_EXPERIMENTAL_CHALLENGER=ON', native.split('  source-regression:')[0])
+        for job in (fallback, vk):
+            for required in ('ubuntu-24.04', '-DJUDAS_VULKAN=ON', '-DJUDAS_ENABLE_VALIDATION=ON',
+                             '-DCMAKE_BUILD_TYPE=Release', '-DJUDAS_BUILD_CHANNEL=Experimental',
+                             '-DJUDAS_EXPERIMENTAL_CHALLENGER=ON', '1920x1080x24',
+                             'LIBGL_ALWAYS_SOFTWARE:', 'VK_DRIVER_FILES=', '--temporary-binaries'):
+                self.assertIn(required, job)
+        for text in (native, vk):
+            self.assertIn('  pull_request:\n    branches: [Experimental]', text)
+            self.assertIn('  workflow_dispatch:', text)
+            self.assertEqual(text.count('Tests/qualify_native_suite.py build'), 1)
+            self.assertIn('Tests/test_native_suite.py', text)
+            self.assertIn('.cache/prealpha/validation/*/RESULTS.json', text)
+            self.assertIn('include-hidden-files: true', text)
+        self.assertIn("  source-regression:\n    if: github.event_name == 'workflow_dispatch'", native)
+        self.assertIn('  installed:\n    needs: build', native)
+        self.assertNotIn('actions/checkout', native.split('  installed:')[1])
+        self.assertLess(vk.index('Tests/test_native_suite.py'), vk.index('cmake -S .'))
+        self.assertIn('  qualify:\n    runs-on:', vk)
+        self.assertIn('Reject a Vulkan request without a usable driver', vk)
+        self.assertIn('Exercise shared renderer on OpenGL and Vulkan', vk)
+
+    def test_automatic_sdk_inputs_always_get_full_registry(self):
+        ignored = path_patterns('linux-vulkan.yml', 'paths-ignore')
+        self.assertEqual(ignored, path_patterns('linux-native-test-sdk.yml', 'paths-ignore'))
+        alpha = path_patterns('prealpha.yml', 'paths-ignore')
+        self.assertLessEqual(set(ignored), set(alpha))
+        for name in ('prealpha.yml', 'linux-vulkan.yml'):
+            text = (ROOT/'.github/workflows'/name).read_text()
+            self.assertIn('paths-ignore: &editorial [', text.split('  pull_request:')[0])
+            self.assertIn('paths-ignore: *editorial', text.split('  pull_request:')[1])
+        native = (ROOT/'.github/workflows/linux-native-test-sdk.yml').read_text()
+        includes = re.findall(r"^      - '([^']+)'", native.split('  pull_request:')[0], re.M)
+        self.assertIn('src/scripting/**', includes)
+        # These are the workflow's specific push globs. Check each one
+        # against real tracked paths, including scripts/qualify_sdk*.py.
+        for pattern in includes:
+            self.assertNotIn(pattern, ignored)
+            for path in ROOT.glob(pattern):
+                self.assertFalse(self.excluded(path.relative_to(ROOT).as_posix(), ignored), path)
+
+    @staticmethod
+    def excluded(path, patterns):
+        # Segment-aware for the *, ** and **/ globs used here.
+        def matches_suffix(pattern, suffix):
+            if not pattern:
+                return not suffix
+            head, _, rest = pattern.partition('/')
+            part, _, tail = suffix.partition('/')
+            if head == '**':
+                return not rest or matches_suffix(rest, suffix) or (bool(tail) and matches_suffix(pattern, tail))
+            return fnmatch.fnmatchcase(part, head) and matches_suffix(rest, tail)
+        return any(matches_suffix(p, path) for p in patterns)
+
+    def test_docs_tooling_and_mixed_changes(self):
+        for name in ('linux-vulkan.yml','prealpha.yml','linux-native-test-sdk.yml'):
+            ignored = path_patterns(name, 'paths-ignore')
+            for path in ('docs/CI.md','docs/judasjs/ui.md','README.md','projects/demo/README.md',
+                         'tests/test_ci_workflows.py','.github/workflows/linux-release-candidate.yml',
+                         'tools/release_docs.py','docs/RELEASE_STATUS.json'):
+                self.assertTrue(self.excluded(path, ignored), (name, path))
+            for path in ('src/scripting/Binding.cpp','docs/judas.d.ts','tools/package_sdk.py',
+                         'projects/native_delivery/Tests/qualify_native_suite.py','unknown/new-file',
+                         'tools/build_android.py','cmake/JudasSdk.cmake','src/vulkan/VkTexture.cpp'):
+                self.assertFalse(all(self.excluded(p, ignored) for p in ['docs/CI.md', path]), (name,path))
+
+    def test_release_fails_fast_without_duplicating_or_skipping_proof(self):
+        text = (ROOT/'.github/workflows/linux-release-candidate.yml').read_text()
+        names = ['Linux API qualification','Build Linux SDK','Verify exact Alpha V2 dual-backend SDK',
+                 'Vulkan release runtime and synchronization','Complete Linux qualification',
+                 'Source-hidden SDK authoring and relocated exports on both backends',
+                 'Pack qualified SDK and tracked source as immutable CI artifacts']
+        positions = [text.index('- name: '+n+'\n') for n in names]
+        self.assertEqual(positions, sorted(positions))
+        for command in ('--test render-cameras','scripts/qualify_m100.py','node scripts/check_judasjs_api.mjs'):
+            self.assertEqual(text.count(command), 1)
+        self.assertIn('VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT', text)
+        self.assertNotIn('continue-on-error:', text)
 
     def test_vulkan_build_covers_each_selected_gate(self):
         manifest = json.loads((ROOT / 'tools/validation/suites.json').read_text(encoding='utf-8'))
@@ -169,7 +251,11 @@ class Routing(unittest.TestCase):
     def test_tooling_exclusions_have_a_lightweight_validation_route(self):
         ignored = path_patterns('prealpha.yml', 'paths-ignore')
         tooling = path_patterns('ci-tooling.yml', 'paths')
-        docs = {'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md'}
+        docs = {'docs/evidence/**', 'docs/**/*.md', 'docs/*.txt', '*.md',
+                'projects/**/README.md', 'tests/**/README.md', 'src/physics/WorldModules.md'}
+        current = (ROOT/'.github/workflows/current-docs.yml').read_text()
+        for pattern in docs-{'docs/evidence/**'}:
+            self.assertEqual(current.count("- '"+pattern+"'"), 2)
         # Every native-gate exclusion needs a lightweight route. Tooling may
         # additionally cover native inputs; that overlap must not disable gates.
         self.assertLessEqual(set(ignored)-docs, set(tooling))
@@ -191,7 +277,8 @@ class Routing(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); destination = root/'.github/workflows'
             destination.mkdir(parents=True)
-            for name in ('prealpha.yml', 'ci-tooling.yml'):
+            for name in ('prealpha.yml', 'ci-tooling.yml', 'current-docs.yml', 'linux-vulkan.yml',
+                         'linux-native-test-sdk.yml', 'linux-release-candidate.yml'):
                 text = (ROOT/'.github/workflows'/name).read_text(encoding='utf-8')
                 if name == workflow:
                     self.assertIn(old, text)
@@ -199,6 +286,12 @@ class Routing(unittest.TestCase):
                 (destination/name).write_text(text, encoding='utf-8')
             with patch.dict(globals(), ROOT=root), self.assertRaises(AssertionError):
                 validator()
+
+    def test_skipped_registry_and_duplicate_automatic_run_are_rejected(self):
+        self.assert_mutated_route_rejected('linux-vulkan.yml', "'docs/**/*.md',",
+            "'src/scripting/**', 'docs/**/*.md',", self.test_automatic_sdk_inputs_always_get_full_registry)
+        self.assert_mutated_route_rejected('linux-native-test-sdk.yml', "if: github.event_name == 'workflow_dispatch'",
+            "if: always()", self.test_registry_has_one_automatic_owner_and_manual_fallback)
 
     def test_missing_lightweight_route_is_rejected(self):
         self.assert_mutated_route_rejected('ci-tooling.yml', "'tools/package_source.py',", '',

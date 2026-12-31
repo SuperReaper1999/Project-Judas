@@ -4,6 +4,13 @@ Find the workload in `tools/validation/suites.json`. Match the build configurati
 
 ## Routine feedback
 
+On Experimental pushes and pull requests, guide-only changes use the tracked
+documentation checks. Workflow and release bookkeeping changes use CI tooling
+checks. Mixed changes with native inputs still run the engine gates. Keep
+the route tests in `tests/test_ci_workflows.py` aligned with both events.
+These filters assume no branch rule requires an excluded workflow. Check
+required contexts before changing branch protection.
+
 `.github/workflows/prealpha.yml` builds one Alpha-labelled V2 engine/SDK on
 Ubuntu 24.04 and the `judas_ci_tests` target. CTest's `routine` label selects
 registered ordinary cases. `releaseOnly` cases require the full suite;
@@ -21,7 +28,11 @@ exercise different contracts. Use `scripts/prealpha_validate.py --list` and
 OpenGL and Vulkan through the relocated SDK, with dedicated Vulkan synchronization
 checks and a detached viewport run on each backend. The detached viewport case
 is explicitly selected there and requires SDL X11 and present-fence capability
-for its Vulkan path.
+for its Vulkan path. This job owns the full Experimental source registry
+on automatic runs. It uses the Release build with validation, Vulkan and
+Challenger enabled. Inspect the Vulkan qualification artifact for the registry
+results and per-test logs. The Alpha routine build has different flags and
+keeps its own checks.
 
 `linux-native-test-sdk.yml` exercises the standard Linux SDK
 on relevant Experimental pushes, pull requests targeting Experimental and
@@ -31,7 +42,9 @@ consumer verifies the read-only SDK and host ABI, checks all shipped script
 projects, exercises the public tools and relocated games on software graphics,
 and checks incremental Play, Export,
 save, fresh-process reload and scene reset. The transfer archive has one day
-of retention. Neither this workflow nor its artifacts promote a release.
+of retention. A standalone manual dispatch also runs the source registry,
+so it can diagnose scripting changes without a separate Vulkan dispatch.
+Neither this workflow nor its artifacts promote a release.
 
 Compiler caches validate actual inputs and preserve source-path semantics.
 Dependency keys include toolchain/dependency identities; SDKs are freshly staged.
@@ -42,9 +55,11 @@ is required to keep ordinary CI running.
 ## Complete candidate qualification
 
 `linux-release-candidate.yml` prepares Linux candidates and never publishes.
-Manual dispatch selects an exact Experimental SHA and channel. A push changing
-the workflow definition also prepares that exact Experimental commit on the
-Alpha channel, which registers the new workflow before its first manual dispatch.
+Only an owner dispatch can prepare an exact Alpha commit on Experimental
+or the designated maintenance branch. The API check precedes compilation.
+Vulkan synchronization checks run after SDK verification and before the full
+registry, which reuses the same build directory. A normal push never
+prepares a release.
 Linux preparation includes coordinated native gates, SDK editor/tool and relocation
 workflows, API checks and declared Ubuntu/ABI inspection.
 
