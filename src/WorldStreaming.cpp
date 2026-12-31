@@ -13,6 +13,7 @@
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
 #include "Prefab.h"
+#include "planet/PlanetGeography.h"
 #include "NavigationAsset.h"
 #include "PerformanceProfiler.h"
 #include "SaveArchive.h"
@@ -25,11 +26,15 @@
 #include <filesystem>
 #include <chrono>
 #include <mutex>
+#include <limits>
 #include <cmath>
 namespace {
 using Clock=std::chrono::steady_clock;
 constexpr char ListenerOwnershipError[] = "Audio listeners must remain in the root scene";
 constexpr char GridWaterOwnershipError[] = "Grid Water V2 owners must remain in the root scene";
+bool sessionOwned(const SceneObject& o) {
+    return o.ui || o.combustible || o.atmosphere || o.celestial || (o.body && o.body->managed);
+}
 bool isRootOnlyGridWater(const SceneObject& object, bool advancedFluids) {
     return advancedFluids && object.fluidVolume;
 }
@@ -133,7 +138,7 @@ bool PrepareWorldRegion(const WorldRegion& region,const Project& project,const A
             error = "region " + region.id + ": " + ListenerOwnershipError + " (entity " + std::to_string(o.id) + ")";
             return false;
         }
-        if(o.ui||o.combustible||o.atmosphere||o.celestial||(o.body&&(o.body->managed))){error="region "+region.id+": session-owned/unsupported component on "+std::to_string(o.id);return false;}
+        if(sessionOwned(o)){error="region "+region.id+": session-owned/unsupported component on "+std::to_string(o.id);return false;}
         auto validate=o;validate.gravity.reset();RemoveDormantFluidComponents(validate,project.Settings().advancedFluidDynamics);if(!RuntimeWorld::ValidateEntityDefinition(validate,error))return false;
         for(auto& [name,value]:ObjectProperties(o)){
             if(value.empty()||IsDormantFluidProperty(name,project.Settings().advancedFluidDynamics))continue;
@@ -192,7 +197,7 @@ struct WorldStreaming::Impl {
         std::map<EntityId,SceneObjectId> originals;std::map<EntityId,size_t> localIndices;std::map<EntityId,EntityId> savedReplacements;std::vector<EntityId> restoreKeys;
         std::map<SceneObjectId,Snapshot> saved;std::set<std::string> manualPins;
         std::vector<AssetId> handoffRefs;size_t next=0,navNext=0,resourceNext=0,retainedBytes=0;bool activate=false,interest=false,unload=false,scriptsEnded=false;
-        size_t nonTerrainBytes=0;
+        size_t nonTerrainBytes=0, restoredFloor=0;
         // Live owner-thread demand includes requests made between Advances.
         // RegionStatus keeps the last published count until the next recount.
         size_t demands=0,directDemands=0;
@@ -216,14 +221,51 @@ struct WorldStreaming::Impl {
     ~Impl(){resources.SetBudgetBytes(previousResourceBudget);if(baselineJob.IsValid())resources.Jobs()->Cancel(baselineJob);for(auto& [_,r]:regions){if(r.job.IsValid())resources.Jobs()->Cancel(r.job);if(r.relocationJob.IsValid())resources.Jobs()->Cancel(r.relocationJob);releaseHandoff(r);}}
     void releaseHandoff(Region& r){for(auto& a:r.handoffRefs)resources.ReleaseRef(a);r.handoffRefs.clear();}
     void clearPrepared(Region& r){if(r.relocationJob.IsValid()){resources.Jobs()->Cancel(r.relocationJob);resources.Jobs()->Forget(r.relocationJob);r.relocationJob={};}r.relocation.reset();r.relocationPhase=0;r.allocationNext=r.relocationNext=r.restoreNext=0;r.originals.clear();r.localIndices.clear();r.savedReplacements.clear();r.restoreKeys.clear();releaseHandoff(r);r.product.reset();r.local=Scene{};r.flat=Scene{};for(auto& [_,id]:r.mapping)if(!owners.count(id))gravityOrder.erase(id);r.mapping.clear();r.members.clear();r.next=r.navNext=r.resourceNext=0;}
-    size_t savedBytes(const std::map<SceneObjectId,Snapshot>& saved)const {size_t bytes=0;for(auto& [_,snap]:saved){bytes+=sizeof(Snapshot)+sizeof(SceneObject)*2+snap.deformable.size()+snap.animation.size()+snap.kinematic.size()+snap.wheel.size()+snap.powertrain.size()+snap.weather.size()+snap.terrain.size()+snap.particleImpacts.size();for(auto& [key,value]:ObjectProperties(snap.definition))bytes+=key.size()+value.size();for(auto& js:snap.scripts)bytes+=js.json.size();}return bytes;}
+    size_t savedBytes(const Snapshot& snap) const {
+        size_t bytes = sizeof(Snapshot) + sizeof(SceneObject)*2 + snap.deformable.size() +
+            snap.animation.size() + snap.kinematic.size() + snap.wheel.size() +
+            snap.powertrain.size() + snap.weather.size() + snap.terrain.size() + snap.particleImpacts.size();
+        for (const auto& [key,value] : ObjectProperties(snap.definition)) bytes += key.size()+value.size();
+        for (const auto& js : snap.scripts) bytes += js.json.size();
+        return bytes;
+    }
+    size_t savedBytes(const std::map<SceneObjectId,Snapshot>& saved) const {
+        size_t bytes = 0;
+        for (const auto& [_,snap] : saved) bytes += savedBytes(snap);
+        return bytes;
+    }
+    size_t terrainBytes(const Region& r) const {
+        size_t bytes = 0;
+        for (auto id : r.members) if (world.HasRuntimeTerrain(id))
+            bytes += world.LiveTerrain().LandscapePayloadBytes(id);
+        return bytes;
+    }
+    // Saves from earlier writers can contain every runtime ID ever allocated.
+    // Only live aliases and the last suspended incarnation can be looked up.
+    void pruneIdentities() {
+        // Prior writers also registered gravity ordering for non-gravity
+        // travellers, even after their membership had ended.
+        for (auto it=gravityOrder.begin(); it!=gravityOrder.end();) {
+            const auto* member=world.RuntimeDefinition(it->first);
+            if (!member || !member->gravity) it=gravityOrder.erase(it);
+            else ++it;
+        }
+        if (identities.empty()) return;
+        std::set<EntityId> retained;
+        for (const auto& [_,r] : regions)
+            for (const auto& entry : r.saved) if (!entry.second.destroyed)
+                retained.insert(entry.second.definition.id);
+        for (auto it=identities.begin(); it!=identities.end();) {
+            if (!retained.count(it->first) && !world.RuntimeDefinition(it->first))
+                it=identities.erase(it);
+            else ++it;
+        }
+    }
     void recount(){stats.resourceResidentBytes=resources.Stats().bytesResident;stats.resourceCacheBudget=resources.BudgetBytes();stats.pendingBytes=stats.liveBytes=stats.retainedBytes=stats.active=stats.pending=0;for(auto& [id,r]:regions){auto& s=r.status;s.demands=r.demands;s.retained=r.retainedBytes;stats.retainedBytes+=s.retained;
         if(s.state=="active"||s.state=="unloading"){
             // Runtime excavation can change resident geometry after admission.
             // Refresh cached payload totals, not every chunk's buffers each frame.
-            s.bytes=r.nonTerrainBytes;
-            for(auto owner:r.members)if(world.HasRuntimeTerrain(owner))
-                s.bytes+=world.LiveTerrain().LandscapePayloadBytes(owner);
+            s.bytes=std::max(r.restoredFloor, r.nonTerrainBytes + terrainBytes(r));
             // A cancelled/private region can still hold an unconsumed worker
             // product until its retirement unit runs. Keep that payload visible.
             if(r.product)for(const auto& [_,terrain]:r.product->data.terrains)
@@ -374,8 +416,14 @@ struct WorldStreaming::Impl {
                     // Native world anchors are already in the simulation frame; authored
                     // settings are relative to their joint entity, including on revisit.
                     if(!s.definition.joint->bodyB){auto inverse=glm::inverse(s.definition.transform.rotation);s.definition.joint->settings.anchorB=inverse*(joint.settings.anchorB-s.definition.transform.position);s.definition.joint->settings.frameB=glm::normalize(inverse*joint.settings.frameB);}
-                    s.definition.joint->settings.bodyA={};s.definition.joint->settings.bodyB={};}}}for(auto& js:records)if(js.entity==id){if(js.json.empty()){error="script state is not serializable";return false;}s.scripts.push_back(js);}result[local]=std::move(s);}
-        const auto bytes=savedBytes(result);recount();if(stats.retainedBytes-r.status.retained+bytes>manifest.retainedBytes){error="retained session byte budget";return false;}r.saved=std::move(result);r.retainedBytes=bytes;return true;
+                    s.definition.joint->settings.bodyA={};s.definition.joint->settings.bodyB={};}}}for(auto& js:records)if(js.entity==id){if(js.json.empty()){error="script state is not serializable";return false;}s.scripts.push_back(js);}if(s.constructed && s.destroyed)result.erase(local);else result[local]=std::move(s);}
+        if (result.size()>4096) {error="region retained record bound";return false;}
+        const auto bytes=savedBytes(result);recount();if(stats.retainedBytes-r.status.retained+bytes>manifest.retainedBytes){error="retained session byte budget";return false;}
+        // No rollback can use the previous incarnation after this commit.
+        for (const auto& [_,old] : r.saved)
+            if (!old.destroyed && !world.RuntimeDefinition(old.definition.id))
+                identities.erase(old.definition.id);
+        r.saved=std::move(result);r.retainedBytes=bytes;return true;
     }
 };
 WorldStreaming::WorldStreaming(RuntimeWorld& w,ResourceManager& r,Project p,WorldManifest m):m(std::make_unique<Impl>(w,r,std::move(p),std::move(m))){
@@ -443,9 +491,15 @@ bool WorldStreaming::Adopt(EntityId root,const std::string& target,std::string& 
     for(auto& o:objects)if(o.socket&&(ids.count(o.id)||ids.count(o.socket->target))&&(!ids.count(o.id)||!ids.count(o.socket->target))){error="adopt complete socket assembly or keep dependency pinned";return false;}
     for(auto& o:objects)if(o.joint&&(ids.count(o.id)||ids.count(o.joint->bodyA)||ids.count(o.joint->bodyB))){if(!ids.count(o.id)||!ids.count(o.joint->bodyA)||(o.joint->bodyB&&!ids.count(o.joint->bodyB))){error="adopt complete joint assembly or keep dependency pinned";return false;}}
     for(auto id:ids){const auto owner=m->Owner(id);if(owner!="root"&&m->regions.at(owner).status.state!="active"){error="adoption source is departing/not active";return false;}if(m->world.ArticulatedIdentity(id).first){error="adopt the complete articulation owner, not a transient bone";return false;}auto* o=m->world.RuntimeDefinition(id);if(o&&(o->gravity)){error="group-owned gravity cannot be adopted separately";return false;}}
+    // A feature recipe lives on the planet. Removing its separately authored
+    // object would leave the planet without an owner on suspension.
+    for (const auto& object : objects) if (object.planet && object.planet->geography)
+        for (auto id : ids) if (m->Owner(id)!=target &&
+                (object.id==id || PlanetGeography::Find(*object.planet,id))) {
+            error="cannot separate a planet from its geographic features";
+            return false;
+        }
     if(target!="root"){
-        auto& destination=m->regions.at(target);
-        if(destination.mapping.size()+ids.size()>4096){error="regional member limit exceeded";return false;}
         for(auto id:ids)if(m->Owner(id)!=target){const auto* definition=m->world.RuntimeDefinition(id);
             if (definition->audioListener) {
                 error = ListenerOwnershipError;
@@ -459,10 +513,86 @@ bool WorldStreaming::Adopt(EntityId root,const std::string& target,std::string& 
             // Existing authored members already have a source recipe. New members
             // initially support root physical/render/script objects, not arbitrary
             // newly introduced resource-backed subsystems or prefab hierarchies.
-            if(definition->parent||definition->gravity||definition->navigationSurface||definition->deformable||definition->ragdoll||definition->animation||definition->weather||definition->planet||definition->ui){error="runtime regional adoption requires root rigid/render/script/joint members";return false;}
+            if(definition->parent||definition->gravity||definition->navigationSurface||definition->deformable||definition->ragdoll||definition->animation||definition->weather||definition->planet||sessionOwned(*definition)){error="runtime regional adoption requires root rigid/render/script/joint members";return false;}
         }
     }
-    for(auto id:ids){auto from=m->Owner(id);if(from==target)continue;m->identities.try_emplace(id,PersistentKey(id));if(from!="root"){auto& r=m->regions.at(from);r.members.erase(std::remove(r.members.begin(),r.members.end(),id),r.members.end());for(auto it=r.mapping.begin();it!=r.mapping.end();)if(it->second==id){r.saved[it->first].destroyed=true;it=r.mapping.erase(it);r.originals.erase(id);}else ++it;r.retainedBytes=m->savedBytes(r.saved);}m->owners[id]=target;if(target!="root"){auto& destination=m->regions.at(target);destination.members.push_back(id);SceneObjectId local=1;for(const auto& [key,_]:destination.mapping)local=std::max(local,key+1);for(const auto& [key,_]:destination.saved)local=std::max(local,key+1);destination.mapping[local]=id;destination.originals[id]=local;destination.saved[local].constructed=true;}}
+    // Check the whole transfer before mutating any owner. An authored slot
+    // needs a tombstone to suppress its source recipe. A constructed slot has
+    // no source and leaves no record once its member has moved elsewhere.
+    Impl::Snapshot tombstone;
+    tombstone.destroyed=true;
+    const auto markerBytes=m->savedBytes(tombstone);
+    size_t retained=0, incoming=0;
+    for (const auto& entry : m->regions) retained+=entry.second.retainedBytes;
+    for (auto id : ids) {
+        const auto from=m->Owner(id);
+        if (from==target) continue;
+        ++incoming;
+        if (from=="root") continue;
+        const auto& r=m->regions.at(from);
+        const auto local=r.originals.find(id);
+        if (local==r.originals.end()) {error="cannot transfer an indirect region member";return false;}
+        const auto old=r.saved.find(local->second);
+        if (old!=r.saved.end()) retained-=m->savedBytes(old->second);
+        if (old==r.saved.end() || !old->second.constructed) retained+=markerBytes;
+    }
+    SceneObjectId next=0;
+    if (target!="root" && incoming) {
+        const auto& r=m->regions.at(target);
+        size_t slots=r.mapping.size();
+        for (const auto& entry : r.saved) if (!r.mapping.count(entry.first)) ++slots;
+        if (slots+incoming>4096) {error="regional member limit exceeded";return false;}
+        if (!r.mapping.empty()) next=r.mapping.rbegin()->first;
+        if (!r.saved.empty()) next=std::max(next,r.saved.rbegin()->first);
+        if (next>std::numeric_limits<SceneObjectId>::max()-incoming) {
+            error="regional local identities exhausted";return false;
+        }
+        retained+=incoming*markerBytes;
+    }
+    if (retained>m->manifest.retainedBytes) {error="retained session byte budget";return false;}
+    for (auto id : ids) {
+        const auto from=m->Owner(id);
+        if (from==target) continue;
+        m->identities.try_emplace(id,PersistentKey(id));
+        if (from!="root") {
+            auto& r=m->regions.at(from);
+            const auto local=r.originals.at(id);
+            r.members.erase(std::remove(r.members.begin(),r.members.end(),id),r.members.end());
+            r.mapping.erase(local);
+            r.originals.erase(id);
+            m->gravityOrder.erase(id);
+            bool constructed=false;
+            if (auto old=r.saved.find(local);old!=r.saved.end()) {
+                constructed=old->second.constructed;
+                if (!old->second.destroyed && old->second.definition.id!=id)
+                    m->identities.erase(old->second.definition.id);
+                r.retainedBytes-=m->savedBytes(old->second);
+                r.saved.erase(old);
+            }
+            if (!constructed) {
+                r.saved.emplace(local,tombstone);
+                r.retainedBytes+=markerBytes;
+            }
+            r.status.retained=r.retainedBytes;
+        }
+        if (target=="root") m->owners.erase(id);
+        else {
+            m->owners[id]=target;
+            auto& destination=m->regions.at(target);
+            const auto local=++next;
+            destination.members.push_back(id);
+            destination.mapping[local]=id;
+            destination.originals[id]=local;
+            // The active world owns the full definition until suspension.
+            // Encode only the absence of a parked definition in v9+, never
+            // a fake live record with an invalid ID or missing continuations.
+            auto& marker=destination.saved.emplace(local,tombstone).first->second;
+            marker.constructed=true;
+            destination.retainedBytes+=markerBytes;
+            destination.status.retained=destination.retainedBytes;
+        }
+    }
+    m->stats.retainedBytes=retained;
     return true;
 }
 bool WorldStreaming::Interest(const std::string& id,glm::vec3 p,float load,float retain,int priority,std::string& error){if(id.empty()||id.size()>128||!finite(glm::dvec3(p))||!std::isfinite(load+retain)||load<0||retain<load||priority<-100000||priority>100000||(m->interests.size()>=32&&!m->interests.count(id))){error="invalid interest source or 32-source limit";return false;}m->interests[id]={p,load,retain,priority};return true;}
@@ -503,6 +633,7 @@ void WorldStreaming::Advance(bool paused){
             auto state=m->resources.Jobs()->StateOf(r.job);m->resources.Jobs()->Forget(r.job);r.job={};
             if(state!=JobState::Completed){s.state=state==JobState::Cancelled?"cancelled":"failed";s.error=r.product->error;m->clearPrepared(r);s.bytes=0;continue;}
             s.preparationMs=r.product->elapsed;s.bytes=r.product->data.bytes;
+            r.restoredFloor=0;
             r.nonTerrainBytes=s.bytes-r.product->data.terrainBytes;
             m->recount();if(m->stats.pendingBytes>m->manifest.pendingBytes){s.state="failed";s.error="prepared region exceeds pending byte cap";m->clearPrepared(r);s.bytes=0;continue;}
             s.state="prepared";s.entities=r.product->data.source.Objects().size();
@@ -541,7 +672,8 @@ void WorldStreaming::Advance(bool paused){
                         if(ok&&!connectionTarget(o,ref.field,m->world.RuntimeDefinition(target),s.error))ok=false;
                     }
                     if(auto snap=r.saved.find(source);snap!=r.saved.end()&&snap->second.destroyed)o.scripts.clear();
-                    m->gravityOrder[o.id]=orderKey(def,source);++r.relocationNext;
+                    if (o.gravity) m->gravityOrder[o.id]=orderKey(def,source);
+                    ++r.relocationNext;
                 },r,"Streaming object relocation");
                 if(!ok){s.state="failed";m->clearPrepared(r);break;}
             }
@@ -580,9 +712,10 @@ void WorldStreaming::Advance(bool paused){
                     ok=m->world.StageRegionObject(o,local,error,id+":"+std::to_string(original),prepared==r.product->data.terrains.end()?nullptr:prepared->second.get());r.members.push_back(o.id);m->owners[o.id]=id;
                     // Adoption preserves identity across ownership changes. Retained
                     // reconstruction allocates a fresh runtime ID, not a new identity.
-                    std::string persistent="region:"+id+":"+std::to_string(original);
-                    if(auto saved=r.saved.find(original);saved!=r.saved.end())if(auto identity=m->identities.find(saved->second.definition.id);identity!=m->identities.end())persistent=identity->second;
-                    m->identities[o.id]=std::move(persistent);
+                    // Authored keys already follow from the reverse membership map.
+                    if (auto saved=r.saved.find(original); saved!=r.saved.end())
+                        if (auto identity=m->identities.find(saved->second.definition.id); identity!=m->identities.end())
+                            m->identities.emplace(o.id,identity->second);
                 },r,"Streaming component registration");
                 if(!ok){s.state="unloading";s.error=error;r.scriptsEnded=true;r.unload=true;break;}
                 ++r.next;s.installed=r.next;
@@ -638,7 +771,15 @@ void WorldStreaming::Advance(bool paused){
         }
         if(s.state=="active"&&!needed.count(id)&&!paused&&budget()){r.suspensionError.clear();m->pins(&id);if(s.pins.empty()){unit([&]{JUDAS_PROFILE_SCOPE("Streaming snapshot and script teardown");std::string error;if(!m->snapshot(r,error)){r.suspensionError=error;s.pins.push_back(error);}else {s.state="unloading";m->world.EndRegionScripts(r.members);m->world.HideRegion(r.members);r.scriptsEnded=true;r.unload=true;}},r,"Streaming snapshot and script teardown");}}
         if(s.state=="unloading"&&!paused){
-            while(budget()&&!r.members.empty()){auto entity=r.members.back();unit([&]{JUDAS_PROFILE_SCOPE("Streaming unregister and resource release");m->world.RemoveRegionObject(entity);},r,"Streaming unregister and resource release");r.members.pop_back();m->owners.erase(entity);m->gravityOrder.erase(entity);}
+            while(budget()&&!r.members.empty()){auto entity=r.members.back();unit([&]{JUDAS_PROFILE_SCOPE("Streaming unregister and resource release");m->world.RemoveRegionObject(entity);},r,"Streaming unregister and resource release");r.members.pop_back();m->owners.erase(entity);m->gravityOrder.erase(entity);
+                // Failed/private installation never supersedes the retained alias.
+                if (m->identities.count(entity)) {
+                    auto local=r.originals.find(entity);
+                    auto old=local==r.originals.end()?r.saved.end():r.saved.find(local->second);
+                    if (old==r.saved.end() || old->second.destroyed || old->second.definition.id!=entity)
+                        m->identities.erase(entity);
+                }
+            }
             if(r.members.empty()&&budget()){unit([&]{m->world.Navigation().Update(m->world,0);m->world.RebuildRegionGravity(m->gravityOrder);},r,"Streaming retirement commit");bool failed=!s.error.empty();m->clearPrepared(r);r.activate=false;r.unload=false;s.bytes=0;s.installed=0;s.state=failed?"failed":"unloaded";}
         }
     }
@@ -652,7 +793,11 @@ bool WorldStreaming::SaveReady()const{for(auto& [_,r]:m->regions)if(r.status.sta
 std::string WorldStreaming::PersistentKey(SceneObjectId id)const{
  if(!m->world.RuntimeDefinition(id))return {};
  if(auto it=m->identities.find(id);it!=m->identities.end())return it->second;
- auto owner=m->Owner(id);if(owner!="root")for(auto& [local,runtime]:m->regions.at(owner).mapping)if(runtime==id)return "region:"+owner+":"+std::to_string(local);
+ auto owner=m->Owner(id);
+ if(owner!="root"){
+     const auto& originals=m->regions.at(owner).originals;
+     if(auto it=originals.find(id);it!=originals.end())return "region:"+owner+":"+std::to_string(it->second);
+ }
  return "entity:"+std::to_string(id);
 }
 SceneObjectId WorldStreaming::ResolvePersistentKey(const std::string& key)const{
@@ -666,6 +811,11 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
  a.Require(version>=1&&version<=10,"unsupported streaming archive version");
  std::string baseline=m->world.BaselineFingerprint();a(baseline);a.Require(baseline.size()==64,"composed authored identity not ready");if(a.reading){m->restoredRecords=true;m->restoredBaseline=baseline;m->world.SetCompositionFingerprint(baseline);}
  a.Require(a.reading||SaveReady(),"streaming residency transaction pending");
+ if(!a.reading){
+     m->recount();
+     a.Require(m->stats.retainedBytes<=m->manifest.retainedBytes,"saved retained budget exceeded");
+     m->pruneIdentities();
+ }
  uint32_t count=uint32_t(m->regions.size());a(count);a.Require(count==m->regions.size(),"saved manifest region mismatch");std::set<std::string> seen;
  for(uint32_t i=0;i<count;++i){std::string id;if(!a.reading){auto it=m->regions.begin();std::advance(it,i);id=it->first;}a(id);a.Require(m->regions.count(id)&&seen.insert(id).second,"unknown/duplicate saved region");auto& r=m->regions.at(id);
   bool active=r.status.state=="active";a(active,r.mapping,r.members,r.manualPins);
@@ -681,6 +831,7 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
           const auto* object = m->world.RuntimeDefinition(member);
           if (!object) continue;
           a.Require(!object->audioListener, ListenerOwnershipError);
+          a.Require(!sessionOwned(*object), "session-owned component in active region");
           a.Require(!isRootOnlyGridWater(*object, m->world.AdvancedFluidsEnabled()), GridWaterOwnershipError);
       }
   }
@@ -695,6 +846,7 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
    if(a.reading&&!snapshot.destroyed){std::vector<std::string> lines;std::istringstream input(text);std::string line;while(std::getline(input,line))lines.push_back(line);size_t cursor=0;std::string error;a.Require(ParseSceneObjectBlock(lines,cursor,snapshot.definition,error)&&cursor==lines.size(),"invalid retained definition");}
    if(!snapshot.destroyed){
     a.Require(!snapshot.definition.audioListener, ListenerOwnershipError);
+    a.Require(!sessionOwned(snapshot.definition), "session-owned component in retained region");
     a.Require(!isRootOnlyGridWater(snapshot.definition, m->world.AdvancedFluidsEnabled()), GridWaterOwnershipError);
     const bool reliableParticles=snapshot.definition.particleEmitter&&snapshot.definition.particleEmitter->impacts==ParticleImpactDelivery::Reliable;
     a.Require(reliableParticles==!snapshot.particleImpacts.empty(),"retained particle continuation does not match snapshot components");
@@ -711,10 +863,15 @@ void WorldStreaming::Persist(SaveArchive& a,unsigned version){
    }
    if(a.reading)a.Require(r.saved.emplace(local,std::move(snapshot)).second,"duplicate retained identity");
   }
-  if(a.reading){r.status.state=active?"active":"unloaded";r.status.bytes=active?size_t(bytes):0;r.status.visualReady=active;r.status.entities=r.members.size();r.status.installed=r.members.size();r.retainedBytes=m->savedBytes(r.saved);}
+  if(a.reading){r.status.state=active?"active":"unloaded";r.status.bytes=active?size_t(bytes):0;
+      // v1–10 persist one combined charge. Keep that floor and charge any
+      // additional terrain growth until the next full source preparation.
+      r.restoredFloor=r.status.bytes;
+      r.nonTerrainBytes=r.status.bytes-std::min(r.status.bytes,m->terrainBytes(r));
+      r.status.visualReady=active;r.status.entities=r.members.size();r.status.installed=r.members.size();r.retainedBytes=m->savedBytes(r.saved);}
  }
  a(m->owners,m->gravityOrder,m->identities);uint32_t interests=uint32_t(m->interests.size());a(interests);a.Require(interests<=32,"saved interest limit");if(a.reading)m->interests.clear();for(uint32_t i=0;i<interests;++i){std::string key;Impl::InterestSource source;if(!a.reading){auto it=m->interests.begin();std::advance(it,i);key=it->first;source=it->second;}a(key,source.position,source.load,source.retain,source.priority);a.Require(source.load>=0&&source.retain>=source.load,"invalid saved streaming interest");if(a.reading)a.Require(m->interests.emplace(key,source).second,"duplicate streaming interest");}
- if(a.reading){for(auto& [id,owner]:m->owners)a.Require(owner=="root"||m->regions.count(owner),"invalid saved ownership");for(auto& [_,r]:m->regions)for(auto& [local,id]:r.mapping){(void)local;a.Require(id!=0,"invalid qualified mapping");}m->world.RebuildRegionGravity(m->gravityOrder);m->recount();a.Require(m->stats.retainedBytes<=m->manifest.retainedBytes,"saved retained budget exceeded");}
+ if(a.reading){for(auto& [id,owner]:m->owners)a.Require(owner=="root"||m->regions.count(owner),"invalid saved ownership");for(auto& [_,r]:m->regions)for(auto& [local,id]:r.mapping){(void)local;a.Require(id!=0,"invalid qualified mapping");}m->pruneIdentities();m->world.RebuildRegionGravity(m->gravityOrder);m->recount();a.Require(m->stats.retainedBytes<=m->manifest.retainedBytes,"saved retained budget exceeded");}
 }
 
 bool WorldStreaming::CanChangeOrigin(std::string& error)const {

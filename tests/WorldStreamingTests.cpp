@@ -1,5 +1,6 @@
 #include "SaveArchive.h"
 #include "WorldStreaming.h"
+#include "WorldPersistence.h"
 #include "editor/RegionRequests.h"
 #include "RuntimeWorld.h"
 #include "ResourceManager.h"
@@ -20,6 +21,148 @@ int checks=0,failures=0;
 void check(bool ok,const char* name){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",name);}
 Scene source(){Scene s;s.SetNextId(20);SceneObject floor;floor.id=1;floor.body=SceneBodyComponent{};floor.body->halfExtents={4,.5f,4};floor.transform.position={0,-.5f,0};s.Objects().push_back(floor);SceneObject box;box.id=2;box.body=SceneBodyComponent{};box.body->motion=SceneBodyMotion::Dynamic;box.transform.position={0,.5f,0};s.Objects().push_back(box);SceneObject gravity;gravity.id=3;gravity.gravity=SceneGravityComponent{};gravity.gravity->kind=SceneGravityKind::Uniform;gravity.gravity->regionShape=SceneRegionShape::Box;gravity.gravity->regionHalfExtents={4,4,4};s.Objects().push_back(gravity);return s;}
 bool pump(WorldStreaming& stream,const std::function<bool()>& done,int max=4000){for(int i=0;i<max;++i){stream.Advance(false);if(done())return true;std::this_thread::sleep_for(1ms);}return false;}
+void transferAndBudget(Project project, AssetDatabase& assets, ResourceManager& resources) {
+    std::string error;
+    Scene scene;
+    scene.CreateObject("Marker");
+    WorldManifest manifest;
+    WorldRegion a;
+    a.id="a";
+    a.scene="Scenes/parcel.judas";
+    WorldRegion b=a;
+    b.id="b";
+    manifest.regions={{"a",a},{"b",b}};
+    PreparedWorldRegion product;
+    if (!SaveSceneToFile(scene,project.Resolve(a.scene),error) ||
+        !PrepareWorldRegion(a,project,assets,product,error)) {check(false,error.c_str());return;}
+    manifest.liveBytes=product.bytes;
+    Scene root;
+    auto& parcel=root.CreateObject("Parcel");
+    const auto id=parcel.id;
+    parcel.body.emplace().motion=SceneBodyMotion::Dynamic;
+    parcel.transform.position={1,3,5};
+    RuntimeWorld world;
+    if (!world.Build(root,&resources,error)) {check(false,error.c_str());return;}
+    WorldStreaming stream(world,resources,project,manifest);
+    const auto request=stream.Request("a",false,error);
+    if (!request || !pump(stream,[&]{return stream.Status(request)->state=="active";})) {
+        check(false,"parcel fixture activation");return;
+    }
+    const auto key=stream.PersistentKey(id);
+    bool trips=true;
+    for (int i=0;i<4097 && trips;++i)
+        trips=stream.Adopt(id,"a",error) && stream.Adopt(id,"root",error) &&
+              stream.Stats().retainedBytes==0 && stream.ResolvePersistentKey(key)==id;
+    check(trips,"returning a constructed member retires its regional slot beyond 4096 trips");
+    if (!trips) return;
+    check(stream.Adopt(id,"a",error) && stream.Stats().retainedBytes>0 &&
+          stream.Pin("a","stay",true),"first regional marker is accounted before suspension");
+    const auto version=stream.ArchiveVersion();
+    SaveArchive saved;
+    stream.Persist(saved,version);
+    std::map<std::string,SaveChunk> chunks;
+    Scene live;
+    RuntimeWorld restored;
+    if (!WorldPersistence::Capture(world,chunks,error) ||
+        !WorldPersistence::SceneFrom(chunks,live,error) ||
+        !restored.Build(live,&resources,error,nullptr,nullptr,true) ||
+        !WorldPersistence::Prepare(restored,error) ||
+        !WorldPersistence::Restore(restored,chunks,error)) {check(false,error.c_str());return;}
+    WorldStreaming cold(restored,resources,project,manifest);
+    SaveArchive input(saved.bytes);
+    cold.Persist(input,version);
+    input.Finish();
+    WorldPersistence::Published(restored);
+    check(cold.ResolvePersistentKey(key)==id && cold.Owner(id)=="a" &&
+          cold.Stats().retainedBytes==stream.Stats().retainedBytes &&
+          cold.Stats().liveBytes==manifest.liveBytes,"fresh active adoption and live charge survive restore");
+    const auto other=cold.Request("b",false,error);
+    check(other && pump(cold,[&]{
+        const auto state=cold.Status(other);
+        return state->error=="live byte budget" || state->state=="active";
+    }) && cold.Status(other)->error=="live byte budget" && cold.Stats().active==1 &&
+          !cold.Resolve("b",1),"restored pinned region still blocks over-admission");
+    cold.Release(other);
+    cold.Pin("a","stay",false);
+    if (!pump(cold,[&]{return cold.Regions().front().state=="unloaded";})) {
+        check(false,"restored parcel can suspend");return;
+    }
+    const auto lease=cold.Request("a",false,error);
+    check(lease && pump(cold,[&]{return cold.Status(lease)->state=="active";}),
+          "parcel region can re-enter");
+    const auto current=cold.ResolvePersistentKey(key);
+    EntityPhysicalState state;
+    check(current && current!=id && cold.Owner(current)=="a" &&
+          restored.GetEntityState(current,state) && state.position==glm::vec3(1,3,5) &&
+          cold.Adopt(current,"root",error) && cold.PersistentKey(current)==key,
+          "actual first suspension replaces marker and preserves traveller key and position");
+    SaveArchive baseline, next;
+    cold.Persist(baseline,cold.ArchiveVersion());
+    bool returned=current && cold.Adopt(current,"a",error) && cold.Release(lease) &&
+        pump(cold,[&]{return cold.Regions().front().state=="unloaded";});
+    const auto again=returned ? cold.Request("a",false,error) : 0;
+    returned=again && pump(cold,[&]{return cold.Status(again)->state=="active";});
+    const auto traveller=cold.ResolvePersistentKey(key);
+    returned=returned && traveller && traveller!=current && cold.Adopt(traveller,"root",error);
+    if (returned) cold.Persist(next,cold.ArchiveVersion());
+    check(returned && next.bytes.size()==baseline.bytes.size(),
+          "reconstructed traveller returning to root leaves no stale aliases or gravity order");
+}
+void retentionPreflight(Project project, ResourceManager& resources) {
+    std::string error;
+    Scene root;
+    const auto parcel=root.CreateObject("Parcel").id;
+    RuntimeWorld world;
+    if (!world.Build(root,&resources,error)) {check(false,error.c_str());return;}
+    WorldManifest manifest;
+    manifest.retainedBytes=4096; // less than one retained scene record
+    WorldRegion a;
+    a.id="a";
+    a.scene="Scenes/a.judas";
+    manifest.regions.emplace(a.id,a);
+    WorldStreaming stream(world,resources,project,manifest);
+    const auto lease=stream.Request("a",false,error);
+    if (!lease || !pump(stream,[&]{return stream.Status(lease)->state=="active";})) {
+        check(false,"retention preflight activation");return;
+    }
+    const auto box=stream.Resolve("a",2);
+    const auto boxKey=stream.PersistentKey(box);
+    SaveArchive before, after;
+    stream.Persist(before,stream.ArchiveVersion());
+    check(!stream.Adopt(parcel,"a",error) && error=="retained session byte budget" &&
+          stream.Owner(parcel)=="root","reject unaffordable constructed member before handoff");
+    check(!stream.Adopt(box,"root",error) && error=="retained session byte budget" &&
+          stream.Owner(box)=="a" && stream.ResolvePersistentKey(boxKey)==box,
+          "reject unaffordable authored tombstone before handoff");
+    stream.Persist(after,stream.ArchiveVersion());
+    check(before.bytes==after.bytes && !stream.Stats().retainedBytes,
+          "rejected transfers leave identical archive, membership and ownership");
+}
+void globalOwnership(Project project, ResourceManager& resources) {
+    std::string error;
+    Scene root;
+    auto& gas=root.CreateObject("Planet");
+    const auto id=gas.id;
+    gas.body.emplace().shape=SceneShape::Sphere;
+    gas.body->radius=1;
+    gas.celestial.emplace().gravitationalParameter=62784;
+    gas.atmosphere.emplace().referenceDensity=.2f;
+    RuntimeWorld world;
+    if (!world.Build(root,&resources,error)) {check(false,error.c_str());return;}
+    WorldManifest manifest;
+    WorldRegion a;
+    a.id="a";
+    a.scene="Scenes/a.judas";
+    manifest.regions.emplace(a.id,a);
+    WorldStreaming stream(world,resources,project,manifest);
+    const auto lease=stream.Request("a",false,error);
+    if (!lease || !pump(stream,[&]{return stream.Status(lease)->state=="active";})) {
+        check(false,"global ownership activation");return;
+    }
+    check(!stream.Adopt(id,"a",error) && stream.Owner(id)=="root" &&
+          stream.Stats().retainedBytes==0 && world.PointMassSources().size()==1 && world.GetAtmosphere(),
+          "celestial and atmosphere stay root-owned without partial adoption");
+}
 void listenerOwnership(Project project, AssetDatabase& assets, ResourceManager& resources) {
     std::string error;
     const auto path = project.Resolve("Assets/listener.judasworld");
@@ -128,6 +271,9 @@ int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";f
  Project p;check(Project::CreateNew(root.string(),"stream",p,error),"ordinary project");
  Scene s=source();check(SaveSceneToFile(s,(root/"Scenes/a.judas").string(),error),"source A");check(SaveSceneToFile(s,(root/"Scenes/b.judas").string(),error),"source B with same IDs");
  AssetDatabase db;db.Scan(p.RootDir(),p.AssetsDir());JobSystem jobs(2);ResourceManager resources(nullptr,&db,&jobs);
+ transferAndBudget(p,db,resources);
+ retentionPreflight(p,resources);
+ globalOwnership(p,resources);
  listenerOwnership(p,db,resources);
  Scene bootstrap;bootstrap.Settings().worldOrigin={1e12,1e12,1e12};RuntimeWorld world;check(world.Build(bootstrap,&resources,error),"one authoritative world");
  WorldManifest manifest;manifest.unitsPerFrame=1;manifest.installMilliseconds=10;WorldRegion a;a.id="a";a.scene="Scenes/a.judas";a.origin=bootstrap.Settings().worldOrigin;WorldRegion b=a;b.id="b";b.scene="Scenes/b.judas";b.origin.x+=8;manifest.regions={{"a",a},{"b",b}};
@@ -198,7 +344,16 @@ int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";f
  // Many authored declarations do not create many live worlds. Repeated visits retain a bounded set.
  WorldManifest many=manifest;many.regions.clear();for(int i=0;i<96;++i){auto r=a;r.id="sector-"+std::to_string(i);r.origin.x+=i*16;many.regions[r.id]=r;}many.unitsPerFrame=16;
  RuntimeWorld modest;modest.Build(bootstrap,&resources,error);WorldStreaming travel(modest,resources,p,many);size_t peak=0;uint64_t token=0;bool visits=true;
- for(int i=0;i<20;++i){if(token)travel.Release(token);auto id="sector-"+std::to_string(i%4);token=travel.Request(id,false,error);visits&=pump(travel,[&]{return travel.Status(token)->state=="active"&&travel.Stats().active==1;});peak=std::max(peak,modest.Physics().AliveBodyCount());}
+ size_t firstCircuitBytes=0,lastCircuitBytes=0;
+ for(int i=0;i<20;++i){if(token)travel.Release(token);auto id="sector-"+std::to_string(i%4);token=travel.Request(id,false,error);visits&=pump(travel,[&]{return travel.Status(token)->state=="active"&&travel.Stats().active==1;});peak=std::max(peak,modest.Physics().AliveBodyCount());
+     if ((i==7 || i==19) && visits) {
+         SaveArchive save;
+         travel.Persist(save,travel.ArchiveVersion());
+         (i==7 ? firstCircuitBytes : lastCircuitBytes)=save.bytes.size();
+     }
+ }
+ check(firstCircuitBytes && firstCircuitBytes==lastCircuitBytes,
+       "equal residency after further circuits retains no obsolete runtime identities");
  check(visits&&peak==2&&travel.Stats().active==1,"96 declared regions / repeated visits retain one physical working set");check(travel.Stats().retainedBytes<many.retainedBytes&&travel.Stats().pendingBytes==0,"retained metadata and pending bytes plateau after visits");
  // Cancellation before parsing and after preparation must release its own demand only.
  std::atomic<bool> held{false};travel.SetPreparationGate([&](const JobContext& c){while(!held&&!c.CancelRequested())std::this_thread::sleep_for(1ms);return !c.CancelRequested();});
