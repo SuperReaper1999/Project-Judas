@@ -152,6 +152,10 @@ void DirectTreeEditing() {
     auto *root = ui.doc.GetScene().Find(ui.parent);
     root->transform.rotation = {1, 0, 0, 0};
     root->transform.scale = {1, 1, 1};
+    auto &initial = ui.doc.GetScene().Find(ui.unrelated)->transform;
+    initial.rotation = glm::angleAxis(.4f, glm::normalize(glm::vec3(2, 1, 3)));
+    initial.scale = {1, 2, 3};
+    const auto world = initial;
     std::string before;
     SaveSceneToString(ui.doc.GetScene(), before);
     const auto row = [&](unsigned index) {
@@ -160,19 +164,25 @@ void DirectTreeEditing() {
                                                 23.f * io.FontGlobalScale) + gap);
         return ImVec2{list->DC.CursorStartPos.x + 70, list->DC.CursorStartPos.y + pitch * (index + .45f)};
     };
-    const auto drag = [&](ImVec2 from, ImVec2 to, bool interrupt = false) {
+    const auto beginDrag = [&](ImVec2 from) {
         // Separate drags must not be a double click (Rename).
         for (int n = 0; n < 20; ++n) ui.Frame();
         ui.Move(from);
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
         ui.Frame();
         ui.Move({from.x + 26, from.y});
-        ui.Move(to);
+    };
+    const auto release = [&](bool interrupt = false) {
         Check(ImGui::GetDragDropPayload() != nullptr, "real pointer owns a Hierarchy drag");
         if (interrupt) ui.doc.Select(0);
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
         ui.Frame();
         ui.Frame();
+    };
+    const auto drag = [&](ImVec2 from, ImVec2 to, bool interrupt = false) {
+        beginDrag(from);
+        ui.Move(to);
+        release(interrupt);
     };
     drag(row(1), row(0), true);
     Check(!ui.doc.GetScene().Find(ui.unrelated)->parent && !ui.doc.CanUndo() &&
@@ -221,10 +231,32 @@ void DirectTreeEditing() {
     Check(ui.doc.Selected() == ui.parent, "Left on a child selects its parent");
     SaveSceneToString(ui.doc.GetScene(), actual);
     Check(after == actual, "tree keyboard navigation is not an edit");
-    drag(row(1), {row(0).x, list->Pos.y - ImGui::GetTextLineHeight() - ImGui::GetStyle().ItemSpacing.y});
+
+    // The title is a custom drop target. Find it through real hit testing while
+    // dragging, independent of wrapped text and controls above the list.
+    auto *hierarchy = list->ParentWindow;
+    const auto target = hierarchy->GetID("##rootDrop");
+    auto &context = *ImGui::GetCurrentContext();
+    beginDrag(row(1));
+    const float stride = std::max(1.f, ImGui::GetFontSize() * .4f);
+    for (float y = hierarchy->InnerClipRect.Min.y; y < list->Pos.y; y += stride) {
+        ui.Move({hierarchy->WorkRect.GetCenter().x, y});
+        if (context.DragDropAcceptIdCurr == target) {
+            ui.Move(context.DragDropTargetRect.GetCenter());
+            break;
+        }
+    }
+    Check(context.DragDropAcceptIdCurr == target, "scene title accepts the pointer drag");
+    release();
     child = ui.doc.GetScene().Find(ui.unrelated);
     Check(child && !child->parent && glm::length(child->transform.position) < .0001f,
           "dropping onto the scene title returns the child to the root");
+    Check(child && glm::length(child->transform.scale - world.scale) < .0001f &&
+              std::abs(glm::dot(child->transform.rotation, world.rotation)) > .99999f,
+          "unparenting retains world scale and rotation");
+    ui.doc.Undo();
+    SaveSceneToString(ui.doc.GetScene(), actual);
+    Check(actual == after, "one undo restores the exact parented scene after the title drop");
 }
 
 void ActualChildShape(const char *label, const char *kind) {
