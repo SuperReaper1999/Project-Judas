@@ -44,8 +44,16 @@ export default class {
   }
   if(s.pump){
    const q=dt*.7;
+   // The open circuit draws at the outlet. With the gate seated,
+   // cycle through overlapping pickups across the bend as well. Their
+   // upstream limit is x=-.60, downstream of the gate face (-.609).
+   // Use one intake per step, always sharing the same tank and rate.
    const drain=Math.min(q,Math.max(0,1-s.held));
-   if(drain>0)s.held-=grid.changeVolume({x:4.5,y:.36,z:.65},-drain,.85);
+   if(drain>0){
+    const port=!s.open && Math.abs(diff)<.0001?s.ticks%8:0;
+    const point=port?{x:4.7,y:1.22,z:-3.75+.75*port}:{x:4.5,y:.36,z:.65};
+    s.held-=grid.changeVolume(point,-drain,port?5.30:.85);
+   }
    if(s.held>0)s.held-=grid.changeVolume({x:-4.4,y:1.57,z:-1.8},Math.min(q,s.held),.80);
   }
   if(s.ticks%20===0){

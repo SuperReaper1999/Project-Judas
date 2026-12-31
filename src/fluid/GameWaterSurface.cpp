@@ -259,6 +259,20 @@ SurfaceField BuildSurfaceField(const Grid &grid,bool identifySheets) {
             }
         }
     }
+    // A solid can also be a dam. Don't extrapolate a sheet through its
+    // downstream face into open air. Retain physical water, direct wet
+    // witnesses and the enclosed interior around immersed cameras.
+    for(const int i:front) {
+        if(distance[i]<=0 || physical[i]>=0)continue;
+        const int x=i%n.x,y=(i/n.x)%n.y,z=i/(n.x*n.y);
+        for(const auto offset:neighbours) {
+            const int j=grid.Index(x+offset.x,y,z+offset.y);
+            if(j>=0 && !excluded[j] && physical[j]<0 && grid.StaticOpening(i,j)>0) {
+                levels[i]=-1;
+                break;
+            }
+        }
+    }
     for(int z=0;z<n.z;++z)for(int x=0;x<n.x;++x)for(int y=0;y<n.y;) {
         if(levels[grid.Index(x,y,z)]<0){++y;continue;}
         const int first=y;float top=levels[grid.Index(x,y,z)];

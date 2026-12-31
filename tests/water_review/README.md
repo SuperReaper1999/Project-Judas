@@ -37,7 +37,10 @@ Press **2** from the beach. Look for water building up behind the orange
 gate. **G** lifts the gate. Watch the bend fill, then the outlet on the
 right. The finite flow settles. **F** returns up to 0.7 m³/s from the
 outlet to the head through a metered pump with 1 m³ of holding space.
-It starts off. **G** lowers the gate again. **V** changes the view.
+It starts off. **G** lowers the gate again. Once seated, the running
+pump also drains the bend through a series of pickups. Give it about
+15 seconds to return the water, then lift the gate to watch it flow again.
+**V** switches between the overhead and downstream views.
 **F6** saves the gate, pump and water, **F7** loads, **1** returns
 to the beach and **R** restarts this river.
 

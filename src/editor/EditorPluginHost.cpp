@@ -1,4 +1,5 @@
 #include "EditorPluginHost.h"
+#include <algorithm>
 #include "imgui.h"
 #include <dlfcn.h>
 #include <cfloat>
@@ -98,6 +99,15 @@ bool EditorPluginHost::DrawPanel(JudasPanelUI *extension) {
         [](const char *text) { ImGui::TextUnformatted(text); },
         [](const char *label) -> int { return ImGui::Button(label); }};
     bool ok = true;
+    if (AuthorPanel()) {
+        // Wrapped instructions cannot supply a useful automatic window width.
+        const auto space = ImGui::GetMainViewport()->WorkSize;
+        const float em = ImGui::GetFontSize();
+        ImGui::SetNextWindowSize({std::min(32 * em, space.x * .85f),
+                                  std::min(23 * em, space.y * .7f)}, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSizeConstraints({std::min(21 * em, space.x * .75f),
+                                             ImGui::GetFrameHeight() * 6}, {FLT_MAX, FLT_MAX});
+    }
     if (SimulationPanel() || ProcessPanel())
         ImGui::SetNextWindowSizeConstraints({ImGui::GetFontSize() * 19, ImGui::GetFrameHeight() * 7},
                                            {FLT_MAX, FLT_MAX});

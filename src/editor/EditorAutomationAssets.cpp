@@ -657,6 +657,8 @@ void EditorAutomation::RunBuilderCheck(const std::string &mode, EditorRequests &
     if (autotestFrame==15) {
         auto *dock=ImGui::FindWindowByName("Hierarchy");
         if (!check(panel && dock && dock->DockId,"builder dock")) return;
+        if (!check(panel->Size.x >= std::min(300.f, ImGui::GetMainViewport()->WorkSize.x * .7f),
+                   "builder opens at a readable width before docking")) return;
         ImGui::DockBuilderDockWindow(panel->Name,dock->DockId);
     }
     if (autotestFrame==17 && panel) ImGui::SetWindowFocus(panel->Name);

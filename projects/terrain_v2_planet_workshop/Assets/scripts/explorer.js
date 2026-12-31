@@ -28,6 +28,7 @@ export default class PlanetExplorer {
         this.planet=world.entity('3');
         this.hud=ui.get('game_ui');
         this.ready=false;
+        this.originNotice=0;
         this.brushNotice='';
 
         input.pointerCapture=true;
@@ -64,7 +65,13 @@ export default class PlanetExplorer {
         this.state.yaw-=input.axis('look_x')*.0021;
         this.state.pitch=Math.max(-1.45,Math.min(1.45,this.state.pitch-input.axis('look_y')*.0021));
         if(input.pressed('reset'))scenes.reload();
-        if(input.pressed('origin_shift')){world.requestOrigin(world.toAbsolute(this.entity.transform.position));console.log('TERRAIN_V2_ORIGIN_REQUEST '+JSON.stringify(world.originState));}
+        if(input.pressed('origin_shift')){
+            this.brushNotice='';
+            this.originBefore=world.originState.revision;
+            this.originNotice=180;
+            world.requestOrigin(world.toAbsolute(this.entity.transform.position));
+            console.log('TERRAIN_V2_ORIGIN_REQUEST '+JSON.stringify(world.originState));
+        }
         for(const tool of ['dig','raise','lower','paint'])if(input.pressed('mode_'+tool))this.state.tool=tool;
         if(input.pressed('paint_layer'))this.state.layer=(this.state.layer+1)%4;
         if(input.pressed('save')) {
@@ -138,11 +145,18 @@ export default class PlanetExplorer {
         input.pointerCapture=!this.hud.modal;
         this.hud.get('crosshair').visible=!this.hud.modal;
         const s=this.owner.terrain.state, p=this.planet.planetState;
+        const origin=world.originState;
+        let message='';
+        if(this.originNotice>0){
+            message=origin.error||(origin.pending?'Recentring local coordinates...':
+                origin.revision!==this.originBefore?'Origin shifted. World position unchanged.':'Already near the local origin.');
+            if(!origin.pending)--this.originNotice;
+        }
         let text=`${s.ready?'Ready':'Preparing'} | ${s.chunks} chunks / ${s.volumeChunks} excavated\n`+
             `Prepare ${s.prepareMs.toFixed(2)} ms (worker) | publish ${s.publishMs.toFixed(2)} ms\n`+
             `Planet collision ${p.collisionReady?'ready':'preparing'} | origin revision ${world.originState.revision}\n`+
             `Tool: ${this.state.tool} | layer ${this.state.layer+1} | ${this.state.queue.length} cuts queued\n`+
-            (this.brushNotice||s.error||p.error||'Press T, wait for cuts, then walk through the hill.');
+            (this.brushNotice||s.error||p.error||message||'Press T, wait for cuts, then walk through the hill.');
         if(this.request){const r=saves.status(this.request);text+='\nSave/load: '+r?.state+' '+(r?.error||'');}
         this.hud.get('counter').text=text;
     }

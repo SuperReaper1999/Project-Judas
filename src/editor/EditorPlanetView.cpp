@@ -332,6 +332,7 @@ void Draw(EditorContext &context, EditorSceneViewport &view, const SceneObject &
         ImGui::OpenPopup("Build on planet");
     if (ImGui::BeginPopup("Build on planet")) {
         owns = true;
+        ImGui::TextDisabled("Applying a local feature adds its pin to Places.");
         if (ImGui::MenuItem("Road or junction")) StartTool(context,view,owner,Tool::Route);
         if (ImGui::MenuItem("Water")) StartTool(context,view,owner,Tool::Body);
         if (ImGui::MenuItem("Building foundation")) StartTool(context,view,owner,Tool::PlanetBase);
@@ -342,6 +343,8 @@ void Draw(EditorContext &context, EditorSceneViewport &view, const SceneObject &
         if (bar.Button("Places")) ImGui::OpenPopup("Planet places");
         if (ImGui::BeginPopup("Planet places")) {
             owns = true;
+            ImGui::TextDisabled("Use Build... and apply a local feature to add a pin.");
+            ImGui::Separator();
             for (const auto &[id,site] : p.geography->Features()) {
                 const auto *object = scene.Find(id);
                 if (!object || site->ocean) continue;

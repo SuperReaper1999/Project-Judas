@@ -26,19 +26,19 @@ static const char game[] =
 "    const p=this.player.transform.position;\n"
 "    const dx=input.axis('move_x'), dy=input.axis('move_y');\n"
 "    const step=6*dt/Math.max(1,Math.hypot(dx,dy));\n"
-"    const x=Math.max(-6,Math.min(6,p.x+step*dx)), y=Math.max(-3,Math.min(3,p.y+step*dy));\n"
+"    const x=Math.max(-6,Math.min(6,p.x-step*dx)), y=Math.max(-3,Math.min(3,p.y+step*dy));\n"
 "    this.player.transform={position:{x,y,z:0}};\n"
 "    const red=this.trap.transform.position, goal=this.exit.transform.position;\n"
 "    if(Math.abs(x-red.x)<0.85 && Math.abs(y-red.y)<1.15) {\n"
 "      this.phase=2; this.label.text='SIGNAL LOST     /     Press R to restart'; console.log('BEACON lost');\n"
 "    } else if(this.phase===0 && Math.hypot(x-this.home.x,y-this.home.y)<0.65) {\n"
-"      this.phase=1; this.key.transform={position:{x:0,y:0,z:-2}};\n"
+"      this.phase=1; this.key.transform={position:{x:0,y:0,z:2}};\n"
 "      this.label.text='BEACON ONLINE     /     Reach the green dock'; console.log('BEACON armed');\n"
 "    } else if(this.phase===1 && Math.hypot(x-goal.x,y-goal.y)<0.7) {\n"
 "      this.phase=3; this.label.text='DELIVERED     /     Press R to play again'; console.log('BEACON delivered');\n"
 "    }\n"
 "  }\n"
-"  update(dt) { world.setView({position:{x:0,y:0,z:9},rotation:{w:1,x:0,y:0,z:0}},56); }\n"
+"  update(dt) { world.setView({position:{x:0,y:0,z:-9},rotation:{w:0,x:0,y:1,z:0}},56); }\n"
 "}\n";
 
 struct Part { const char *name; float x,y,z,w,h,r,g,b; };
@@ -62,7 +62,8 @@ static void layout(const JudasComponentUI *c) {
         e->op=JUDAS_CREATE_EMPTY; e->id=i+1;
         e->length=(uint32_t)strlen(p->name); memcpy(e->name,p->name,e->length);
         for(int j=0;j<3;++j) e->local.scale[j]=1;
-        e->local.position[0]=p->x; e->local.position[1]=p->y; e->local.position[2]=p->z;
+        /* Layout is screen-relative. Face the editor's initial +Z view. */
+        e->local.position[0]=-p->x; e->local.position[1]=p->y; e->local.position[2]=-p->z;
         JudasComponentEdit *box=&c->edits[r->count];
         e=&r->edits[r->count++];
         e->op=JUDAS_SET_COMPONENT; e->id=i+1;
@@ -117,7 +118,7 @@ static int draw(void *instance,const JudasPanelUI *panel) {
             panel->text("Restore the original object IDs and names to continue."); return 1;
         }
     if(lib->components.rows[0].script_count) {
-        panel->text("Save the scene and press Play. WASD moves. R restarts."); return 1;
+        panel->text("Press Ctrl+S to save the scene, then Play. WASD moves. R restarts."); return 1;
     }
     if(!script) {
         panel->text("Check movement, hazards and delivery rules before creating the script.");

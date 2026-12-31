@@ -1,6 +1,6 @@
 # Build and revisit a planet
 
-Frame the planet in the Scene view. Pick a surface site and place a marker before zooming in. Try a small stroke and check it again from the marker. Distinguish geographic edits, projected patches and local fluid domains before drawing a road or pond. A site can remain authored while its collision is outside the resident area.
+Frame the planet in the Scene view. Click the ground to land, then try a small terrain stroke. To add a map pin, choose **Build...**, create a local road, pond or building foundation and apply it. The pin follows the feature automatically. Select it in **Places** to return. Distinguish geographic edits, projected patches and local fluid domains before drawing a road or pond. A site can remain authored while its collision is outside the resident area.
 
 ## Editor and lab
 

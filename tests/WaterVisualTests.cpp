@@ -215,6 +215,14 @@ int main(int argc,char** argv){
     }
     Check(entry,"entering the water with an adjacent held object does not open an optical camera pocket");
     Check(std::abs(held.Quantity()-heldQuantity)<1e-9,"held-object optical reconstruction preserves physical quantity");
+    JudasWater::Grid gated;gated.Initialize(config,error);
+    gated.Fill([](glm::vec3 p){return p.x<-.4f&&p.y<1.6f;});
+    JudasWater::SolidBox gate;gate.center={0,1.6f,0};gate.half={.4f,1.6f,2};
+    gated.SetSolids({gate});Check(gated.Step(1.f/60,error),"seated gate");
+    const auto backed=JudasWater::BuildSurfaceField(gated);
+    Check(backed.intervals[backed.Index(3,2,4)].z>0 &&
+          backed.intervals[backed.Index(4,2,4)].z==0,
+          "wet face covered but no synthetic sheet on the dry face of a moving barrier");
     JudasWater::Grid divided;divided.Initialize(config,error);
     divided.BakeStatic([](glm::vec3 p){return std::abs(p.x)<.06f;});
     divided.Fill([](glm::vec3 p){return p.x<0&&p.y<1.6f;});

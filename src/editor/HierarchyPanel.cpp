@@ -181,6 +181,10 @@ void DrawHierarchyPanel(EditorDocument &doc, EditorPanelState &state, EditorRequ
     ImGui::PopFont();
     ImGui::SetItemTooltip("%zu objects. Drop an object here to move it to the scene root.", scene.Objects().size());
     ImGui::Separator();
+    if (editing && ImGui::SmallButton("Scene settings")) {
+        state.showSceneSettings = true;
+        ImGui::SetWindowFocus("Scene settings");
+    }
     SceneObjectId toDelete = kInvalidSceneObjectId;
     SceneObjectId reparentTo = kInvalidSceneObjectId;
     bool reparent = editing && AcceptParentDrop(doc, state, 0, titleArea, ImGui::GetID("##rootDrop"));

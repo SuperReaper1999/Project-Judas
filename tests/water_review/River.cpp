@@ -7,7 +7,7 @@ struct Result {
     double pocket=0,initialPocket=0,start=0,head=0,upstream=0,below=0,basin=0,peakBasin=0,added=0,removed=0,displaced=0;
     int bendTick=-1,endTick=-1;
 };
-Result Run(Lab& lab,const char* name,Scene scene,bool open,bool pump=false){
+Result Run(Lab& lab,const char* name,Scene scene,bool open,bool pump=false,bool returnFlow=false){
     InputSystem input;
     std::string error;
     Check(input.SetMap(lab.project.Settings().input,error),error);
@@ -33,9 +33,9 @@ Result Run(Lab& lab,const char* name,Scene scene,bool open,bool pump=false){
     // Lifting at this phase trapped a trace air pocket that went negative
     // at tick 407, preventing a subsequent save even without the pump.
     constexpr int lift=103,pumpStart=487;
-    for(int i=0;i<(pump?727:600);++i){
+    for(int i=0;i<(returnFlow?2400:pump?727:600);++i){
         input.BeginFrame();
-        input.SetPhysical("key:G",open && i==lift);
+        input.SetPhysical("key:G",open && (i==lift || (returnFlow && i==420)));
         input.SetPhysical("key:F",pump && i==pumpStart);
         input.BeginFixedStep();
         StepAuthoritativeWorld(world,input,1.f/60);
@@ -57,7 +57,7 @@ Result Run(Lab& lab,const char* name,Scene scene,bool open,bool pump=false){
             if(cell.water<=0)continue;
             auto p=g->ToWorld(g->Center(k));
             if(p.x<-.8f)r.upstream+=cell.water;
-            if(p.x>.1f)r.below+=cell.water;
+            if(p.x>-.60863733f)r.below+=cell.water;
             if(p.x>3.5f && p.z>-.5f)r.basin+=cell.water;
         }
         if(i==lift-1){r.head=r.upstream;r.pocket=pocket();}
@@ -82,7 +82,7 @@ Result Run(Lab& lab,const char* name,Scene scene,bool open,bool pump=false){
              <<" below="<<r.below<<" basin="<<r.basin<<" peak="<<r.peakBasin<<" bend="<<r.bendTick
              <<" outlet="<<r.endTick<<" gate="<<y<<" added="<<r.added<<" removed="<<r.removed
              <<" displaced="<<r.displaced<<std::endl;
-    Check(std::abs(y-(open?3.75f:.95f))<.001f,"kinematic gate never moved or blocked unexpectedly");
+    Check(std::abs(y-(open && !returnFlow?3.75f:.95f))<.001f,"kinematic gate never moved or blocked unexpectedly");
     world.Destroy();
     resources.Shutdown();
     return r;
@@ -109,12 +109,14 @@ void Lab::River(bool qualify){
     view.ui=SceneUIComponent{"c0ac0000000000000000000000000005","review"};
     view.scripts.push_back({1,"c0ac0000000000000000000000000006",true,"{}"});
     auto& gate=scene.CreateObject("Lift gate");
-    gate.transform.position={-.8f,.95f,-1.25f};
+    // Align both gate faces with cell boundaries (the curved brush places
+    // column 24 at x=.01636267). A partially occupied voxel can trap a film.
+    gate.transform.position={-.85863733f,.95f,-1.25f};
     gate.render.emplace();
     gate.render->color={.91f,.35f,.06f};
     gate.body.emplace();
     gate.body->motion=SceneBodyMotion::Kinematic;
-    gate.body->halfExtents=gate.render->halfExtents={.26f,1.26f,2.35f};
+    gate.body->halfExtents=gate.render->halfExtents={.25f,1.26f,2.35f};
     Check(doc.SaveAs((root/"Scenes/River.judas").string(),error),error);
     Draft d;
     d.terrain=1;d.shape=Draft::River;d.mode=Draft::Mode::Advanced;
@@ -190,6 +192,9 @@ void Lab::River(bool qualify){
     auto flat=Run(*this,"level",level,true);
     auto blocked=Run(*this,"closed",actual,false);
     auto drift=Run(*this,"zero",zero,true);
+    auto returned=Run(*this,"return",actual,true,true,true);
+    Check(returned.peakBasin>.1 && returned.removed>1 && returned.below<1e-5 &&
+          std::abs(returned.start-returned.upstream)<1e-5,"closed pump must return the entire tailwater");
     auto sustained=Run(*this,"pump",actual,true,true);
     Check(flow.start>1 && std::abs(flow.start-flat.start)<.001 && flow.bendTick>120 &&
           flow.endTick>flow.bendTick && flow.basin>flat.basin+.1,"insufficient downhill contrast");
