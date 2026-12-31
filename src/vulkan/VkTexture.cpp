@@ -629,6 +629,13 @@ bool ReadImage(Image &image, VkImageAspectFlags aspect, std::uint32_t level, std
             region.bufferRowLength = 0;
             region.bufferImageHeight = 0;
         }
+        // Indexed vertex bindings can span the rest of a pooled VkBuffer,
+        // including this staging slice. Order those reads before the copy
+        // even if the source image was already in transfer layout. A
+        // write-after-read dependency needs execution ordering only.
+        if (!out.staging.block->dedicated)
+            vkCmdPipelineBarrier(g->cmd, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 0, 0, nullptr, 0, nullptr, 0, nullptr);
         vkCmdCopyImageToBuffer(g->cmd, image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.staging.block->buffer, 1, &region);
     }
     image.lastUse = g->serial;
