@@ -362,5 +362,19 @@ WaterGpuControls RunConnectedWaterControls(Renderer& renderer, const std::string
     }
     ok &= Workshop(renderer,directory,report);
     ok &= ShallowBed(renderer,directory,report);
+    // Exercise both insertion and eviction in the 32-entry Basic water cache.
+    renderer.BeginFrame(width,height);
+    renderer.SetCamera(glm::lookAt(glm::vec3{0,4,6},glm::vec3{0},glm::vec3{0,1,0}),
+                       glm::perspective(glm::radians(65.f),float(width)/height,.05f,50.f));
+    const auto revision=renderer.ShadowResourceRevision();
+    BasicWaterSettings reach;
+    for(int i=0;i<33;++i) {
+        reach.footprint={{-1,-1},{1,-1},{1,1.f+i*.01f},{-1,1}};
+        renderer.DrawBasicWater(reach,{float(i*3),0,0},{1,0,0,0},0.);
+    }
+    renderer.EndFrame();
+    const bool preserved=revision==renderer.ShadowResourceRevision();
+    report << " private water eviction preserves caster revision=" << preserved;
+    ok &= preserved;
     return {ok,report.str()};
 }

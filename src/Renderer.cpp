@@ -2054,6 +2054,10 @@ void Renderer::DrawBasicWater(const BasicWaterSettings& water,const glm::vec3& p
                     fan.vertices.push_back(v);
                 }
             }
+            // Private water patches never participate in caster or scene bounds
+            // queries. As with transient terrain pages, keep their allocation
+            // and eviction local to the renderer. Resource tracing stays on.
+            ScopedTerrainResources privateGeometry(*this);
             surface=CreateMesh(fan);
             if(surface.IsValid()){
                 if(patches.size()>=32){
