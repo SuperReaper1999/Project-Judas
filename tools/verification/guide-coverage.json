@@ -1433,8 +1433,8 @@
       "guide": "revised"
     },
     "docs/LINUX_BASELINE_BUILD.md": {
-      "check": "The packaged Linux baseline targets amd64.",
-      "guide": "retained"
+      "check": "The Ubuntu 24.04 check requires glibc ≤2.39 and checks tool names from the SDK manifest. A host-only pass cannot prove this baseline.",
+      "guide": "revised"
     },
     "docs/LOCALIZATION.md": {
       "check": "Message formatting uses the active localization session.",

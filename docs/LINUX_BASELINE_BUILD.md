@@ -25,7 +25,7 @@ the binary or forcing old symbol aliases is not the compatibility solution.
 
 An older build environment supplies the matching glibc, libstdc++, SDL2 and
 headers together. Ubuntu 24.04 uses glibc 2.39; the SDK inspector independently
-checks required symbol versions and all 17 tool loader dependencies. A passing
+checks symbol versions and resolves loader dependencies for each tool listed in `SDK_MANIFEST.json`. A passing
 receipt applies to that environment, not every distribution or GPU driver.
 
 ## Docker or Podman
