@@ -28,6 +28,7 @@ export default class PlanetExplorer {
         this.planet=world.entity('3');
         this.hud=ui.get('game_ui');
         this.ready=false;
+        this.brushNotice='';
 
         input.pointerCapture=true;
         if(!this.owner.terrain.state?.ready)throw new Error('Projected native terrain did not initialize.');
@@ -89,13 +90,31 @@ export default class PlanetExplorer {
         const s=this.owner.terrain.state;
         if(s?.ready&&!s.busy&&this.state.queue.length) {
             const b=this.state.queue[0], p=world.toLocal(b.point);
-            if(b.surface) {
-                if(this.owner.terrain.surfaceBrush(p,{kind:b.kind,radius:b.radius,
-                    strength:b.kind==='paint'?1:.25,layer:b.layer})) {
-                    this.state.queue.shift();this.state.surfaceDabs++;
+            // A busy publisher returns false. Keep that dab for a retry.
+            // Rejected gestures throw before publication and must not block the queue.
+            let accepted=false;
+            try {
+                accepted=b.surface?this.owner.terrain.surfaceBrush(p,{kind:b.kind,radius:b.radius,
+                    strength:b.kind==='paint'?1:.25,layer:b.layer}):
+                    this.owner.terrain.brush(p,{kind:b.kind,radius:b.radius});
+            } catch(error) {
+                const reason=error.message;
+                const rim=reason.includes('protected rim')||reason==='brush outside terrain';
+                if(!rim&&reason!=='brush does not change terrain'&&
+                    !reason.includes('exceeds terrain vertical bounds'))throw error;
+                this.state.queue.shift();
+                this.brushNotice=rim?'Protected edge. Aim farther inside the patch.':reason;
+                console.log('TERRAIN_V2_REJECTED '+b.kind+' '+reason);
+                return;
+            }
+            if(accepted) {
+                this.state.queue.shift();
+                this.brushNotice='';
+                if(b.surface) {
+                    this.state.surfaceDabs++;
                     console.log('TERRAIN_V2_SURFACE_DAB '+b.kind);
                 }
-            } else if(this.owner.terrain.brush(p,{kind:b.kind,radius:b.radius}))this.state.queue.shift();
+            }
         }
     }
     fixedUpdate(dt) {
@@ -123,7 +142,7 @@ export default class PlanetExplorer {
             `Prepare ${s.prepareMs.toFixed(2)} ms (worker) | publish ${s.publishMs.toFixed(2)} ms\n`+
             `Planet collision ${p.collisionReady?'ready':'preparing'} | origin revision ${world.originState.revision}\n`+
             `Tool: ${this.state.tool} | layer ${this.state.layer+1} | ${this.state.queue.length} cuts queued\n`+
-            (s.error||p.error||'Press T, wait for cuts, then walk through the hill.');
+            (this.brushNotice||s.error||p.error||'Press T, wait for cuts, then walk through the hill.');
         if(this.request){const r=saves.status(this.request);text+='\nSave/load: '+r?.state+' '+(r?.error||'');}
         this.hud.get('counter').text=text;
     }

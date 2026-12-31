@@ -171,9 +171,39 @@ inline bool generated(const MeshData& src,MeshData& out) {
     }
     if(rows==2 && (vertices[1].position.y!=-h||vertices[17].position.y!=h||
                    vertices[1].position.x!=vertices[17].position.x))return false;
+    // The v1 OBJ has no vn records. Only after verifying its exact topology
+    // replace the loader's +Y fallback, without touching picking or cooked data.
+    vertices.front().normal={0,-1,0};
+    for(unsigned i=0;i<rows;++i)for(unsigned j=0;j<16;++j) {
+        auto& v=vertices[1+16*i+j];
+        const float centre=rows==2?v.position.y:(i<3?-.5f:.5f);
+        v.normal=glm::normalize(v.position-glm::vec3(0,centre,0));
+        v.tangent={glm::normalize(glm::vec3(-v.position.z,0,v.position.x)),-1};
+    }
+    // A cylinder needs two normals at each rim. Keep the original sleeve
+    // indices and remap only the bottom and top fans at every detail level.
+    constexpr unsigned sides=16, capOffset=1+2*sides;
+    if(rows==2)for(unsigned i=1;i<=2*sides;++i) {
+        auto cap=vertices[i];
+        cap.normal={0,i<=sides?-1.f:1.f,0};
+        cap.tangent={1,0,0,1};
+        vertices.push_back(cap);
+    }
     out.vertices=std::move(vertices);
-    level(out,0,std::move(base));
-    for(unsigned step:{2u,4u})level(out,radius*(1-std::cos(step*pi/16)),rings(rows,step));
+    for(unsigned step:{1u,2u,4u}) {
+        auto indices=step==1?std::move(base):rings(rows,step);
+        if(rows==2) {
+            const unsigned fan=3*(sides/step);
+            for(unsigned i=0;i<fan;i+=3) {
+                indices[i+1]+=capOffset;
+                indices[i+2]+=capOffset;
+                const auto top=indices.size()-fan+i;
+                indices[top]+=capOffset;
+                indices[top+2]+=capOffset;
+            }
+        }
+        level(out,step==1?0.f:radius*(1-std::cos(step*pi/16)),std::move(indices));
+    }
     return true;
 }
 

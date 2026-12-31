@@ -10,6 +10,7 @@ then Play. Or pass the project file to the matching `judas` executable.
   through it. Cuts publish between physics steps without exposing half a mesh.
 - 1/2/3/4: excavate/raise/lower/paint; 5: choose material.
 - Left click: use the selected tool; right click: add material.
+- At the protected rim, move the whole brush farther inland to dig, add or change height. You can still paint the boundary. A refused click leaves the queue usable.
 - O: request a normal world-origin shift around the player.
 - F6/F7: save/load the `planetary` slot. Quit/relaunch/F7 to test cold persistence.
 - Escape: pause; R: reload the authored scene. Existing saves remain available.

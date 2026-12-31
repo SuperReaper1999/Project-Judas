@@ -254,6 +254,35 @@ EXPECT_SCENE Scenes/highlands.judas 45
             run(name, [package / 'judas', package / 'game.judasproj'], work, env)
             return (out / (name + '.log')).read_text()
 
+        if args.planet:
+            # Walk backwards to the protected rim. Height edits and excavation
+            # must fail independently. Paint may reach it, then walk inland.
+            rim = play('rim', '''FRAMES 512
+FRAME_SECONDS 0.016666667
+LOG_EVERY 60
+AXIS move_y -1 8 258
+LOOK 0 665 264
+ACTION dig 1 276 277
+ACTION build 1 289 290
+ACTION mode_raise 1 299 300
+ACTION dig 1 301 302
+ACTION mode_lower 1 309 310
+ACTION dig 1 311 312
+ACTION mode_paint 1 319 320
+ACTION dig 1 321 322
+AXIS move_y 1 334 417
+ACTION mode_raise 1 432 433
+ACTION dig 1 435 436
+ACTION origin_shift 1 462 463
+''', 499)
+            rejected = [line.split('TERRAIN_V2_REJECTED ')[1].split()[0]
+                        for line in rim.splitlines() if 'TERRAIN_V2_REJECTED ' in line and 'protected rim' in line]
+            if rejected != ['remove', 'add', 'raise', 'lower']:
+                raise RuntimeError('Missing or repeated protected rim rejection: ' + repr(rejected))
+            for kind in ('paint', 'raise'):
+                if 'TERRAIN_V2_SURFACE_DAB ' + kind not in rim:
+                    raise RuntimeError('Rejected gesture blocked subsequent ' + kind)
+            record['rim_rejections'] = rejected
         play('write', scripts['write'], 1750)
         # A scripted frame is not a worker deadline. Persisted project queues
         # resume in genuine cold processes; inspect actual queue completion

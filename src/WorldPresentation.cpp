@@ -432,12 +432,15 @@ static void DrawWorldGeometry(Renderer& r, const RuntimeWorld& world, float alph
         const glm::quat rotation=pose.rotation;
         if (v.render.shape == SceneShape::Compound) {
             r.SetMaterialBindings(BuildRenderMaterialBindings(world.Resources(),v.render));
-            // Opaque base in the colour pass; every part in a shadow pass
-            // so translucent walls still cast shadows (M24).
+            // Opaque children need depth writes too, including between the
+            // sleeve and domes of a capsule. Translucent walls still cast.
+            if (r.IsShadowPass() && !v.render.castShadows) continue;
             for (std::size_t part = 0; part < v.compoundBoxes.size(); ++part) {
-                if (part != 0 && !r.IsShadowPass()) continue;
+                if (part != 0 && v.render.secondaryAlpha < 1.f && !r.IsShadowPass()) continue;
                 const CompoundBox& box = v.compoundBoxes[part];
-                DrawCompoundChild(r,world.Resources(),box,position,rotation,part==0?v.render.color:v.render.secondaryColor,v.render.alpha);
+                DrawCompoundChild(r, world.Resources(), box, position, rotation,
+                                  part == 0 ? v.render.color : v.render.secondaryColor,
+                                  part == 0 ? v.render.alpha : 1.f);
             }
             continue;
         }
@@ -485,14 +488,19 @@ void DrawWorldTransparents(Renderer& r, const RuntimeWorld& world, float alpha) 
 
     bool anyCompound = false;
     for (const RuntimeWorld::DynamicVisual& v : visuals) {
-        if (v.hasRender && world.RenderVisible(v.id)&&v.render.shape == SceneShape::Compound && v.compoundBoxes.size() > 1) anyCompound = true;
+        if (v.hasRender && world.RenderVisible(v.id) && v.render.shape == SceneShape::Compound &&
+            v.render.secondaryAlpha < 1.f && v.compoundBoxes.size() > 1) {
+            anyCompound = true;
+            break;
+        }
     }
     if (anyCompound) {
         r.BeginTransparentPass();
         for (std::size_t i = 0; i < bodies.size(); ++i) {
             const RuntimeWorld::DynamicVisual& v = visuals[i];
-        r.SetRenderLayer(world.RenderLayerOf(v.id));
-            if (!world.IsPublished(v.id)||!world.RenderVisible(v.id)||!v.hasRender || v.render.shape != SceneShape::Compound) continue;
+            if (!world.IsPublished(v.id) || !world.RenderVisible(v.id) || !v.hasRender ||
+                v.render.shape != SceneShape::Compound || v.render.secondaryAlpha >= 1.f) continue;
+            r.SetRenderLayer(world.RenderLayerOf(v.id));
             r.SetMaterialBindings(BuildRenderMaterialBindings(world.Resources(),v.render));
             const auto pose=PresentedBody(world,v.id,bodies[i],alpha,v.scale);
             const glm::vec3 position=pose.position;

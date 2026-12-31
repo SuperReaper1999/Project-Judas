@@ -198,14 +198,20 @@ int main() {
             auto path=fs::path(project.AssetsDir())/"Generated"/"Primitives"/(std::string(kind)+"-v1.obj");
             check(LoadObjMesh(path.string(),source,error)&&GenerateMeshTangents(source)&&
                   detail::generated(source,compact),"exact generated OBJ receives shared render-only detail");
-            verifyMesh(compact,false);
+            verifyMesh(compact,true);
             bool identical=true;
             for(size_t i=0;i<source.indices.size();++i) {
                 auto& a=source.vertices[source.indices[i]];
                 auto& b=compact.vertices[compact.indices[i]];
-                identical&=a.position==b.position&&a.normal==b.normal&&a.tangent==b.tangent&&a.uv==b.uv;
+                identical&=a.position==b.position&&a.uv==b.uv;
+                const bool cylinder=object->body->shape==SceneShape::Cylinder;
+                auto normal=b.position;
+                if(cylinder && (i<48 || i>=144))normal={0,b.position.y,0};
+                else normal.y-=cylinder?b.position.y:(b.position.y<0?-.5f:.5f);
+                identical&=glm::length(glm::normalize(normal)-b.normal)<1e-5f &&
+                           std::abs(glm::dot(glm::vec3(b.tangent),b.normal))<1e-5f;
             }
-            check(identical,"generated near geometry and attributes unchanged");
+            check(identical,"generated near positions and UVs preserved with analytic normals and perpendicular tangents");
             source.vertices[1].position.x+=.01f;
             check(!detail::generated(source,compact),"edited source keeps authored topology");
             Scene isolated;auto& physical=isolated.CreateObject("Primitive collision");physical.transform=object->transform;physical.body=object->body;
