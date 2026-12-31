@@ -193,11 +193,21 @@ struct WorldStreaming::Impl {
         std::map<SceneObjectId,Snapshot> saved;std::set<std::string> manualPins;
         std::vector<AssetId> handoffRefs;size_t next=0,navNext=0,resourceNext=0,retainedBytes=0;bool activate=false,interest=false,unload=false,scriptsEnded=false;
         size_t nonTerrainBytes=0;
+        // Live owner-thread demand includes requests made between Advances.
+        // RegionStatus keeps the last published count until the next recount.
+        size_t demands=0,directDemands=0;
         std::string suspensionError;int interestPriority=0;Clock::time_point requested{};
     };
     struct Demand {std::string region;bool preload=false;EntityId owner=0;uint64_t slot=0;};
     struct InterestSource {glm::vec3 position;float load,retain;int priority;};
-    std::map<std::string,Region> regions;std::map<uint64_t,Demand> requests;std::map<EntityId,std::string> owners;
+    using Requests=std::map<uint64_t,Demand>;
+    std::map<std::string,Region> regions;Requests requests;std::map<EntityId,std::string> owners;
+    Requests::iterator eraseRequest(Requests::iterator it){
+        auto& region=regions.at(it->second.region);
+        --region.demands;
+        if(!it->second.preload)--region.directDemands;
+        return requests.erase(it);
+    }
     std::map<std::string,std::vector<std::string>> dependents;
     std::map<std::string,InterestSource> interests;std::map<EntityId,std::string> gravityOrder;
     std::map<EntityId,std::string> identities;
@@ -207,7 +217,7 @@ struct WorldStreaming::Impl {
     void releaseHandoff(Region& r){for(auto& a:r.handoffRefs)resources.ReleaseRef(a);r.handoffRefs.clear();}
     void clearPrepared(Region& r){if(r.relocationJob.IsValid()){resources.Jobs()->Cancel(r.relocationJob);resources.Jobs()->Forget(r.relocationJob);r.relocationJob={};}r.relocation.reset();r.relocationPhase=0;r.allocationNext=r.relocationNext=r.restoreNext=0;r.originals.clear();r.localIndices.clear();r.savedReplacements.clear();r.restoreKeys.clear();releaseHandoff(r);r.product.reset();r.local=Scene{};r.flat=Scene{};for(auto& [_,id]:r.mapping)if(!owners.count(id))gravityOrder.erase(id);r.mapping.clear();r.members.clear();r.next=r.navNext=r.resourceNext=0;}
     size_t savedBytes(const std::map<SceneObjectId,Snapshot>& saved)const {size_t bytes=0;for(auto& [_,snap]:saved){bytes+=sizeof(Snapshot)+sizeof(SceneObject)*2+snap.deformable.size()+snap.animation.size()+snap.kinematic.size()+snap.wheel.size()+snap.powertrain.size()+snap.weather.size()+snap.terrain.size()+snap.particleImpacts.size();for(auto& [key,value]:ObjectProperties(snap.definition))bytes+=key.size()+value.size();for(auto& js:snap.scripts)bytes+=js.json.size();}return bytes;}
-    void recount(){stats.resourceResidentBytes=resources.Stats().bytesResident;stats.resourceCacheBudget=resources.BudgetBytes();stats.pendingBytes=stats.liveBytes=stats.retainedBytes=stats.active=stats.pending=0;for(auto& [id,r]:regions){auto& s=r.status;s.demands=0;for(auto& [_,q]:requests)if(q.region==id)++s.demands;s.retained=r.retainedBytes;stats.retainedBytes+=s.retained;
+    void recount(){stats.resourceResidentBytes=resources.Stats().bytesResident;stats.resourceCacheBudget=resources.BudgetBytes();stats.pendingBytes=stats.liveBytes=stats.retainedBytes=stats.active=stats.pending=0;for(auto& [id,r]:regions){auto& s=r.status;s.demands=r.demands;s.retained=r.retainedBytes;stats.retainedBytes+=s.retained;
         if(s.state=="active"||s.state=="unloading"){
             // Runtime excavation can change resident geometry after admission.
             // Refresh cached payload totals, not every chunk's buffers each frame.
@@ -221,9 +231,18 @@ struct WorldStreaming::Impl {
             ++stats.active;stats.liveBytes+=s.bytes;
         }else if(s.state=="preparing"||s.state=="prepared"||s.state=="installing"){++stats.pending;stats.pendingBytes+=s.bytes;if(s.state=="installing")stats.liveBytes+=s.bytes;}
     }}
-    bool wanted(const std::string& id)const{auto& r=regions.at(id);if(r.interest||!r.manualPins.empty())return true;for(auto& [_,q]:requests)if(q.region==id)return true;if(auto it=dependents.find(id);it!=dependents.end())for(auto& other:it->second)if(regions.at(other).status.state=="active"||wantsDirect(other))return true;return false;}
-    bool wantsActivation(const std::string& id)const{auto& r=regions.at(id);if(r.interest)return true;for(auto& [_,q]:requests)if(q.region==id&&!q.preload)return true;for(auto& [other,data]:manifest.regions)if(other!=id&&std::find(data.dependencies.begin(),data.dependencies.end(),id)!=data.dependencies.end()&&wanted(other)&&wantsDirect(other))return true;return false;}
-    bool wantsDirect(const std::string& id)const{auto& r=regions.at(id);if(r.interest)return true;for(auto& [_,q]:requests)if(q.region==id&&!q.preload)return true;return false;}
+    bool wanted(const std::string& id)const{
+        const auto& r=regions.at(id);
+        if(r.interest||!r.manualPins.empty()||r.demands)return true;
+        if(auto it=dependents.find(id);it!=dependents.end())
+            for(const auto& other:it->second)
+                if(regions.at(other).status.state=="active"||wantsDirect(other))return true;
+        return false;
+    }
+    bool wantsDirect(const std::string& id)const{
+        const auto& r=regions.at(id);
+        return r.interest||r.directDemands;
+    }
     struct ReferenceCache {std::string asset,properties;std::vector<EntityId> targets;};
     std::map<std::pair<EntityId,uint64_t>,ReferenceCache> referenceCache;
     std::map<std::string,bool> scriptReferencePins;bool referenceMetadataPending=false;
@@ -371,10 +390,38 @@ WorldStreaming::WorldStreaming(RuntimeWorld& w,ResourceManager& r,Project p,Worl
     },JobPriority::Low,"composed content identity");
 }
 WorldStreaming::~WorldStreaming()=default;
-uint64_t WorldStreaming::Request(const std::string& id,bool preload,std::string& error,SceneObjectId requester,uint64_t slot){if(!m->regions.count(id)){error="unknown world region "+id;return 0;}if(m->requests.size()>=1024){error="stream request limit (release finished demand)";return 0;}static std::atomic<uint64_t> nextToken{1};auto token=nextToken.fetch_add(1);m->requests[token]={id,preload,requester,slot};return token;}
-bool WorldStreaming::Activate(uint64_t id){auto it=m->requests.find(id);if(it==m->requests.end())return false;it->second.preload=false;return true;}
-bool WorldStreaming::Release(uint64_t id){return m->requests.erase(id)!=0;}
-void WorldStreaming::ReleaseRequester(SceneObjectId entity,uint64_t slot){for(auto it=m->requests.begin();it!=m->requests.end();)if(it->second.owner==entity&&it->second.slot==slot)it=m->requests.erase(it);else ++it;}
+uint64_t WorldStreaming::Request(const std::string& id,bool preload,std::string& error,SceneObjectId requester,uint64_t slot){
+    auto region=m->regions.find(id);
+    if(region==m->regions.end()){error="unknown world region "+id;return 0;}
+    if(m->requests.size()>=1024){error="stream request limit (release finished demand)";return 0;}
+    static std::atomic<uint64_t> nextToken{1};
+    auto token=nextToken.fetch_add(1);
+    if(!token||!m->requests.emplace(token,Impl::Demand{id,preload,requester,slot}).second){
+        error="stream request token exhausted";return 0;
+    }
+    ++region->second.demands;
+    if(!preload)++region->second.directDemands;
+    return token;
+}
+bool WorldStreaming::Activate(uint64_t id){
+    auto it=m->requests.find(id);
+    if(it==m->requests.end())return false;
+    if(it->second.preload){
+        ++m->regions.at(it->second.region).directDemands;
+        it->second.preload=false;
+    }
+    return true;
+}
+bool WorldStreaming::Release(uint64_t id){
+    auto it=m->requests.find(id);
+    if(it==m->requests.end())return false;
+    m->eraseRequest(it);
+    return true;
+}
+void WorldStreaming::ReleaseRequester(SceneObjectId entity,uint64_t slot){
+    for(auto it=m->requests.begin();it!=m->requests.end();)
+        if(it->second.owner==entity&&it->second.slot==slot)it=m->eraseRequest(it);else ++it;
+}
 bool WorldStreaming::Unload(const std::string& id){auto it=m->regions.find(id);if(it==m->regions.end()||m->wanted(id))return false;it->second.unload=true;it->second.activate=false;return true;}
 std::optional<RegionStatus> WorldStreaming::Status(uint64_t id)const{auto it=m->requests.find(id);if(it==m->requests.end())return {};return m->regions.at(it->second.region).status;}
 std::vector<RegionStatus> WorldStreaming::Regions()const{std::vector<RegionStatus> result;for(auto& [_,r]:m->regions)result.push_back(r.status);return result;}
@@ -426,7 +473,7 @@ void WorldStreaming::Advance(bool paused){
     if(!paused)m->world.AdvanceRuntimeTerrain();
     for(auto it=m->requests.begin();it!=m->requests.end();){auto& demand=it->second;const auto* owner=demand.owner?m->world.RuntimeDefinition(demand.owner):nullptr;
         bool gone=demand.owner&&!owner;if(owner&&demand.slot)gone=std::none_of(owner->scripts.begin(),owner->scripts.end(),[&](const auto& slot){return slot.id==demand.slot&&slot.enabled;});
-        if(gone)it=m->requests.erase(it);else ++it;
+        if(gone)it=m->eraseRequest(it);else ++it;
     }
     if(m->baselineJob.IsValid()&&m->resources.Jobs()->IsFinished(m->baselineJob)){
         if(m->resources.Jobs()->StateOf(m->baselineJob)==JobState::Completed)m->world.SetCompositionFingerprint(m->restoredBaseline.empty()?*m->baseline:m->restoredBaseline);

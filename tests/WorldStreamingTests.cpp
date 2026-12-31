@@ -134,6 +134,16 @@ int main(){namespace fs=std::filesystem;fs::path root="build/m59-unit-project";f
  check(ValidateWorldManifest(manifest,p,error),"registered scene sources");WorldStreaming stream(world,resources,p,manifest);
  auto first=stream.Request("a",false,error),duplicate=stream.Request("a",false,error),other=stream.Request("b",false,error);
  check(pump(stream,[&]{auto x=stream.Status(first),y=stream.Status(other);return x&&y&&x->state=="active"&&y->state=="active";}),"asynchronous parse/staged activation");
+ auto beforeDemand=stream.Status(first)->demands;
+ auto preload=stream.Request("a",true,error);
+ check(beforeDemand==2 && stream.Status(first)->demands==beforeDemand,
+       "new requests leave the last published count unchanged until Advance");
+ check(stream.Activate(preload)&&stream.Activate(preload),"activation is idempotent");
+ stream.Advance(false);
+ check(stream.Status(first)->demands==3 && stream.Release(preload)&&!stream.Release(preload),
+       "activation counts once and duplicate release refuses");
+ stream.Advance(false);
+ check(stream.Status(first)->demands==2,"recount retains independent demand");
  EditorRegionRequests editor;
  auto editorLease=editor.Request(stream,"a",error);
  check(editorLease&&editor.Request(stream,"a",error)==editorLease,"repeated editor Request cannot leak another demand");

@@ -187,6 +187,9 @@ void WorldPersistence::EntitiesExtended(RuntimeWorld& w,SaveArchive& a,unsigned 
  std::vector<SceneObject> objects;std::string text;uint64_t next=w.m_nextRuntimeId;double time=w.m_simulationTime;
  if(!a.reading){
   Scene scene;scene.Settings()=w.m_settings;
+  // Capture is owner-thread only. Refresh on the first joint as RuntimeJoint
+  // would, then reuse that mapping for this read-only participant traversal.
+  bool jointsReady=false;
   for(auto o:w.ScriptObjects()){
    if(!IncludesEntity(w,o.id))continue;
    if(o.deformable){std::string error;auto* deform=w.RuntimeDeformable(o.id,error);if(!deform)throw std::runtime_error(error);*o.deformable=deform->settings;}
@@ -202,7 +205,15 @@ void WorldPersistence::EntitiesExtended(RuntimeWorld& w,SaveArchive& a,unsigned 
    if(o.particleEmitter)for(auto& source:w.m_particleEmitters)if(source.id==o.id)*o.particleEmitter=source.pool.settings;
    if(o.renderCamera)for(auto& camera:w.m_renderCameras)if(camera.id==o.id)*o.renderCamera=camera.settings;
    if(o.audioEmitter)for(auto& source:w.m_audioEmitters)if(source.id==o.id)*o.audioEmitter=source.settings;
-   if(o.joint){JointState state;if(w.Physics().GetJoint(w.RuntimeJoint(o.id),state)){o.joint->settings=state.settings;if(!o.joint->bodyB){auto inverse=glm::inverse(o.transform.rotation);o.joint->settings.anchorB=inverse*(state.settings.anchorB-o.transform.position);o.joint->settings.frameB=inverse*state.settings.frameB;}o.joint->settings.bodyA={};o.joint->settings.bodyB={};}}
+   if(o.joint){
+    if(!jointsReady){w.SynchronizeJoints();jointsReady=true;}
+    auto it=w.m_runtimeJoints.find(o.id);JointState state;
+    if(it!=w.m_runtimeJoints.end()&&w.Physics().GetJoint(it->second,state)){
+     o.joint->settings=state.settings;
+     if(!o.joint->bodyB){auto inverse=glm::inverse(o.transform.rotation);o.joint->settings.anchorB=inverse*(state.settings.anchorB-o.transform.position);o.joint->settings.frameB=inverse*state.settings.frameB;}
+     o.joint->settings.bodyA={};o.joint->settings.bodyB={};
+    }
+   }
    if(!scene.InsertObject(o))throw std::runtime_error("duplicate snapshot entity");
   }
   objects=scene.Objects();
@@ -351,13 +362,20 @@ void WorldPersistence::ArticulationExtended(RuntimeWorld& w,SaveArchive& a,unsig
  // through their authored-relative scene representation is not bit reversible.
  // Version 5 retains physical settings, separately from disposable warm history.
  if(version>=5){
-  std::vector<EntityId> ordinary;for(auto owner:w.m_jointOwners)if(w.RuntimeJoint(owner).IsValid())ordinary.push_back(owner);
+  // Refresh after articulation recreation. SetJoint below cannot replace
+  // a handle or its participants, so the mapping is stable for this phase.
+  w.SynchronizeJoints();
+  std::vector<EntityId> ordinary;
+  for(auto owner:w.m_jointOwners){
+   auto it=w.m_runtimeJoints.find(owner);
+   if(it!=w.m_runtimeJoints.end()&&it->second.IsValid())ordinary.push_back(owner);
+  }
   auto joints=count(a,ordinary.size());a.Require(joints==ordinary.size(),"ordinary physical joint count differs");std::set<EntityId> seenJoints;
   for(uint32_t i=0;i<joints;++i){EntityId owner=0,bodyA=0,bodyB=0;JointSettings settings;
-   if(!a.reading){owner=ordinary[i];JointState state;a.Require(w.Physics().GetJoint(w.RuntimeJoint(owner),state),"missing ordinary physical joint");settings=state.settings;bodyA=w.EntityIdOfBody(settings.bodyA);bodyB=w.EntityIdOfBody(settings.bodyB);}
+   if(!a.reading){owner=ordinary[i];JointState state;a.Require(w.Physics().GetJoint(w.m_runtimeJoints.at(owner),state),"missing ordinary physical joint");settings=state.settings;bodyA=w.EntityIdOfBody(settings.bodyA);bodyB=w.EntityIdOfBody(settings.bodyB);}
    a(owner,bodyA,bodyB);constraint(a,settings,2);
-   a.Require(seenJoints.insert(owner).second&&std::find(ordinary.begin(),ordinary.end(),owner)!=ordinary.end(),"unknown/duplicate ordinary physical joint");
-   if(a.reading){JointState current;auto handle=w.RuntimeJoint(owner);a.Require(w.Physics().GetJoint(handle,current)&&w.EntityIdOfBody(current.settings.bodyA)==bodyA&&w.EntityIdOfBody(current.settings.bodyB)==bodyB,"ordinary physical joint participants differ");settings.bodyA=w.RuntimeBody(bodyA);settings.bodyB=w.RuntimeBody(bodyB);a.Require(w.Physics().SetJoint(handle,settings),"invalid ordinary physical joint settings");}
+   a.Require(seenJoints.insert(owner).second&&std::binary_search(ordinary.begin(),ordinary.end(),owner),"unknown/duplicate ordinary physical joint");
+   if(a.reading){JointState current;auto handle=w.m_runtimeJoints.at(owner);a.Require(w.Physics().GetJoint(handle,current)&&w.EntityIdOfBody(current.settings.bodyA)==bodyA&&w.EntityIdOfBody(current.settings.bodyB)==bodyB,"ordinary physical joint participants differ");settings.bodyA=w.RuntimeBody(bodyA);settings.bodyB=w.RuntimeBody(bodyB);a.Require(w.Physics().SetJoint(handle,settings),"invalid ordinary physical joint settings");}
   }
  }
  if(version>=4){
@@ -370,7 +388,12 @@ void WorldPersistence::ArticulationExtended(RuntimeWorld& w,SaveArchive& a,unsig
 void WorldPersistence::JointContinuation(RuntimeWorld& w,SaveArchive& a){
  struct Entry{bool articulated;EntityId owner;uint32_t index;JointHandle joint;};
  std::vector<Entry> entries;
- for(auto id:w.m_jointOwners){auto handle=w.RuntimeJoint(id);if(handle.IsValid())entries.push_back({false,id,0,handle});}
+ // Continuation can be deferred across other restore participants.
+ w.SynchronizeJoints();
+ for(auto id:w.m_jointOwners){
+  auto it=w.m_runtimeJoints.find(id);
+  if(it!=w.m_runtimeJoints.end()&&it->second.IsValid())entries.push_back({false,id,0,it->second});
+ }
  for(const auto& [id,rig]:w.m_ragdolls)for(uint32_t index=0;index<rig.joints.size();++index)entries.push_back({true,id,index,rig.joints[index]});
  uint32_t n=uint32_t(entries.size());a(n);a.Require(n<=8192&&n==entries.size(),"joint continuation mapping count differs");
  std::set<std::tuple<bool,EntityId,uint32_t>> seen;

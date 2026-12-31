@@ -76,35 +76,56 @@ bool ApplyObjectProperties(SceneObject& o,const PrefabProperties& properties,std
     parsed.prefabSource=o.prefabSource;parsed.prefabIds=o.prefabIds;parsed.prefabOverrides=o.prefabOverrides;
     o=std::move(parsed);return true;
 }
-bool ValidateHierarchy(const Scene& scene,std::string& error) {
-    std::set<SceneObjectId> done,visiting;
-    std::function<bool(const SceneObject&)> visit=[&](const SceneObject& o){
-        if(done.count(o.id))return true;
-        if(!visiting.insert(o.id).second){error="cyclic authored hierarchy";return false;}
-        if(o.socket){const auto& k=*o.socket;const auto* target=scene.Find(k.target);
-            if(!target||!target->animation||k.joint.empty()||o.body||o.characterMotor||o.ragdoll||o.deformable||o.wheel){error="invalid visual socket owner/target";return false;}
-            if(!visit(*target))return false;
+namespace {
+bool ResolveHierarchy(const Scene& scene,Scene* flattened,std::string& error) {
+    // Keep Scene::Find's first match even for duplicate IDs in an in-progress edit.
+    // The index lives only for this traversal. Finish all reads before writing an
+    // aliased destination, and never publish a partial result on failure.
+    struct Node {
+        const SceneObject* source;
+        enum { Unseen, Visiting, Done } state = Unseen;
+        SceneTransform world;
+    };
+    std::map<SceneObjectId,Node> nodes;
+    for(const auto& o:scene.Objects())nodes.emplace(o.id,Node{&o,Node::Unseen,{}});
+    std::function<bool(Node&)> visit=[&](Node& node){
+        if(node.state==Node::Done)return true;
+        if(node.state==Node::Visiting){error="cyclic authored hierarchy";return false;}
+        node.state=Node::Visiting;
+        const auto& o=*node.source;
+        if(o.socket){
+            const auto& k=*o.socket;
+            auto target=nodes.find(k.target);
+            if(target==nodes.end()||!target->second.source->animation||k.joint.empty()||o.body||o.characterMotor||o.ragdoll||o.deformable||o.wheel){error="invalid visual socket owner/target";return false;}
+            if(!visit(target->second))return false;
         }
-        if(o.parent){const auto* p=scene.Find(o.parent);if(!p){error="missing parent "+std::to_string(o.parent);return false;}if(!visit(*p))return false;}
-        visiting.erase(o.id);done.insert(o.id);return true;
+        if(o.parent){
+            auto parent=nodes.find(o.parent);
+            if(parent==nodes.end()){error="missing parent "+std::to_string(o.parent);return false;}
+            if(!visit(parent->second))return false;
+            if(flattened)node.world=Compose(parent->second.world,o.transform);
+        }else if(flattened)node.world=o.transform;
+        node.state=Node::Done;
+        return true;
     };
     for(const auto& o:scene.Objects()){
-        if(!visit(o))return false;
+        if(!visit(nodes.at(o.id)))return false;
         for(const auto& pair:o.prefabIds)if(!pair.first||!pair.second||pair.second>=scene.NextId()){
             error="prefab mapped identities must precede scene NextId";return false;
         }
     }
+    if(flattened){
+        *flattened=scene;
+        for(auto& o:flattened->Objects())o.transform=nodes.at(o.id).world;
+    }
     return true;
 }
+}
+bool ValidateHierarchy(const Scene& scene,std::string& error) {
+    return ResolveHierarchy(scene,nullptr,error);
+}
 bool FlattenHierarchy(const Scene& scene,Scene& flattened,std::string& error) {
-    if(!ValidateHierarchy(scene,error))return false;
-    flattened=scene;std::map<SceneObjectId,SceneTransform> transforms;
-    std::function<SceneTransform(const SceneObject&)> world=[&](const SceneObject& o){
-        auto it=transforms.find(o.id);if(it!=transforms.end())return it->second;
-        return transforms[o.id]=o.parent?Compose(world(*scene.Find(o.parent)),o.transform):o.transform;
-    };
-    for(auto& o:flattened.Objects())o.transform=world(*scene.Find(o.id));
-    return true;
+    return ResolveHierarchy(scene,&flattened,error);
 }
 bool ValidatePrefab(const Scene& prefab,std::string& error) {
     if(!ValidateScenePowertrains(prefab,error))return false;
