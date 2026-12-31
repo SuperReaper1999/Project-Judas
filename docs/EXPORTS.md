@@ -10,7 +10,7 @@ a C++ compiler. The exported player runs without those tools.
 
 Linux desktop packages include the standalone Release `judas` runtime. The
 editor exports the startup scene and settings saved on disk.
-With a 2.7 development player, launch `./judas --show-fps` from the package
+With a 2.7 player, launch `./judas --show-fps` from the package
 directory for an optional [frame counter](PROFILER.md#in-game-frame-rate).
 The editor's display toggle is never baked into an export.
 

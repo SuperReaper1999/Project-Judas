@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "SDK_MANIFEST.json"
@@ -283,6 +284,66 @@ def verify_compiler(directory, files):
         raise ValueError("Unexpected compiled SDK player inputs")
 
 
+# Keep this scanner self-contained: the installed verifier runs without a checkout.
+_MARKDOWN = re.compile(
+    r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?^ {0,3}(?P=fence)[ \t]*\r?$"
+    r"|<!--.*?-->|`[^`\n]+`"
+    r"|(?:!?\[[^\]]*\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)"
+    r"(?P<url><[^>\n]+>|[^\s)]+)", re.MULTILINE | re.DOTALL)
+_REPOSITORY = "https://github.com/SuperReaper1999/Project-Judas"
+
+
+def documentation_links(directory, source=None, revision=None, relocated=None):
+    """Resolve shipped files first. With no source, verify without writing."""
+    directory = directory.resolve()
+    destinations = {origin: dest for dest, origin in (relocated or {}).items()}
+    for doc in sorted(directory.rglob("*")):
+        if doc.suffix.lower() != ".md" or not doc.is_file():
+            continue
+        name = doc.relative_to(directory).as_posix()
+        original = (relocated or {}).get(name, name)
+
+        def replace(match):
+            value = match["url"]
+            if not value:
+                return match[0]
+            url = urlsplit(value.strip("<>"))
+            if url.scheme or url.netloc or not url.path:
+                return match[0]
+            path = unquote(url.path, errors="strict")
+            error = f"{name}: unresolved SDK documentation link {value}"
+            if path.startswith("/") or "\\" in path:
+                raise ValueError(error)
+            local = (doc.parent / path).resolve()
+            if not local.is_relative_to(directory):
+                raise ValueError(error)
+            if local.is_file() or local.is_dir():
+                return match[0]
+            if source is None:
+                raise ValueError(error)
+            target = (source / original).parent.joinpath(path).resolve()
+            if not target.is_relative_to(source) or not (target.is_file() or target.is_dir()):
+                raise ValueError(error)
+            relative = target.relative_to(source).as_posix()
+            if relative in destinations:
+                mapped = directory / destinations[relative]
+                if not mapped.is_file():
+                    raise ValueError(error)
+                address = quote(Path(os.path.relpath(mapped, doc.parent)).as_posix())
+            else:
+                if not revision or not re.fullmatch("[a-f0-9]{40}", revision):
+                    raise ValueError(f"{error} requires a full source revision")
+                kind = "tree" if target.is_dir() else "blob"
+                address = f"{_REPOSITORY}/{kind}/{revision}/{quote(relative)}"
+            # Retain the literal query, fragment, Markdown delimiters and title.
+            return match[0][:match.start("url") - match.start()] + value.replace(url.path, address, 1)
+
+        text = doc.read_bytes().decode("utf-8")
+        updated = _MARKDOWN.sub(replace, text)
+        if updated != text:
+            doc.write_bytes(updated.encode("utf-8"))
+
+
 def verify(directory):
     manifest = read_json(directory / MANIFEST)
     if manifest.get("schema") != 1 or manifest.get("kind") != "judas-native-sdk":
@@ -319,6 +380,7 @@ def verify(directory):
     checksums += f"{digest(directory / MANIFEST)}  {MANIFEST}\n"
     if (directory / CHECKSUMS).read_text(encoding="utf-8") != checksums:
         raise ValueError("SDK SHA256SUMS mismatch")
+    documentation_links(directory)
     return manifest
 
 
@@ -397,6 +459,8 @@ def stage(args):
                 copy(binaries / line, line)
                 copy(binaries / line, "windows-runtime/" + line)
         (prepared / "BUILD_INFO.json").write_text(json.dumps(build, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n")
+        documentation_links(prepared, source, build["source_revision"],
+                            editor_plugin_files(spec) if linux else {})
         preset = "release" if release else "development"
         manifest = {"schema": 1, "kind": "judas-native-sdk", "preset": preset, "build": build,
                     "tools": [name + suffix for name in tools], "files": file_records(prepared)}

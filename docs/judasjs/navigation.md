@@ -206,7 +206,7 @@ Both setters preserve omitted fields, return false if the component is absent,
 and reject invalid patches atomically. Call from authoritative gameplay.
 Neither setter creates components or changes the authored scene on disk.
 
-## Native Terrain V2 surfaces (Experimental)
+## Native Terrain V2 surfaces
 
 A native landscape can own a Navigation Surface with an empty `nav.surface.asset`.
 Use the landscape Inspector's **Live terrain navigation** option and configure

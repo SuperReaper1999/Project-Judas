@@ -2,7 +2,7 @@
 
 Check the version in the extracted SDK. Verify its manifest, build the [script starter](FIRST_PROJECT.md) and move the exported game before importing your own content. These checks isolate missing dependencies from project-specific errors.
 
-Linux is the supported authoring host. Use the SDK's own headers and examples. Development-only services described in the checkout can be absent in the published 2.6 kit.
+Linux is the supported authoring host. Use the SDK's own headers and examples. Check the host ABI and optional callbacks before using 2.7 plugin services with a 2.6 kit.
 
 ## Start with the installed SDK
 

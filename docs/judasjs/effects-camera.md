@@ -203,7 +203,7 @@ and acceleration is zero. Overlapping water uses greatest immersion, never summe
 buoyancy. If both a basic and particle sample exist, greatest immersion wins.
 Dry worlds and projects with swimming queries disabled return dry/zero data.
 
-The Experimental particle path restricts immersion to a connected patch's
+The 2.7 particle path restricts immersion to a connected patch's
 observed lateral wet footprint. `radius` selects motion donors; increasing it
 does not extend wetness across an external dry gap or join disconnected pools.
 Within a connected patch this remains a local convex-column approximation:

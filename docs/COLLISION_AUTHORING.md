@@ -2,7 +2,7 @@
 
 Prefer a primitive when the shape fits. Use compound children for a rigid assembly and cooked geometry where the actual surface matters. Verify scale, centre of mass and the collision outline before testing a fast impact. A visual LOD change must leave collision unchanged.
 
-## Native axial bodies on Experimental
+## Native axial bodies
 
 Create a Cylinder or Capsule from the hierarchy, then edit **Body → Collider**.
 The scene stores `body.radius` and the straight half-length in `body.half-extents.y`.

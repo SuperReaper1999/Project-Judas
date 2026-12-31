@@ -4,7 +4,7 @@ Open `Willow_Town.judasproj` in the editor. Observe the first routine before int
 
 ## Play
 
-Open **Willow_Town.judasproj** in the current Experimental editor and press Play,
+Open **Willow_Town.judasproj** in the matching editor and press Play,
 or launch it with the matching `judas` runtime. This requires the AI helpers added
 after Alpha v1.1.0; the older published Alpha runtime is not sufficient.
 

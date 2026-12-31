@@ -45,7 +45,7 @@ The sole advanced backend is [Game Water V2](ADVANCED_FLUIDS_V2.md): a coarse co
 
 With advanced simulation disabled, fluid component metadata remains editable but allocates no solver, contributes no advanced force and creates no advanced-fluid region pin. Current policy tests cover default water, dormant authored regions, save staging and export. Existing unsupported region/origin combinations still reject explicitly when enabled.
 
-Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) on Experimental for the accepted physical/presentation workflow. Basic Water remains independent. Coastal exchange is opt-in on authored grids. V2 remains on Experimental; removing the channel restriction does not promote it to main.
+Use [Water V2 Workshop](../projects/water_v2_workshop/README.md) to try the physical simulation and inspect its surface. Basic Water remains independent. Coastal exchange is opt-in on authored grids.
 
 ## Terrain V2 lake (Basic Water)
 
@@ -94,7 +94,7 @@ generated section and use **Edit selected** to change the river.
 Keep the same control count after applying. Edit through the brush
 rather than moving generated sections. Undo restores the whole revision.
 
-**Automatic beds (Experimental).** Select one landscape, choose **Draw water**
+**Automatic beds.** Select one landscape, choose **Draw water**
 and use Basic or Advanced mode. Draw over shared edges or a four-way corner. Ponds and
 rivers use a rectangle covering the starting tile, previous owners and new
 banks including the dry rim. Coast extends to the outer edges of the entire
@@ -122,7 +122,7 @@ For the four-tile Advanced pond use the desktop command below with
 Run the desktop corner check with
 `python3 tools/workspace_storage.py run -- python3 tests/desktop_terrain_block.py BUILD_DIR NEW_SCRATCH_DIR --water`.
 
-**Explicit river pair (Experimental).** To make a compatible pair, select a landscape and use
+**Explicit river pair.** To make a compatible pair, select a landscape and use
 [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape).
 Choose **Edit both tiles** or pick a neighbour under **Edit across a seam**.
 Choose **Draw river**. Both names appear above the
@@ -169,7 +169,7 @@ a quiet control, check the outlet and dry banks, then swim across the seam.
 Run `python3 tools/workspace_storage.py run -- python3 tests/test_river_pair.py BUILD_DIR NEW_SCRATCH_DIR`
 for the desktop crossing check.
 
-**Y junction (Experimental).** Before placing river points choose **River layout → Y junction
+**Y junction.** Before placing river points choose **River layout → Y junction
 (two inlets)**. Place two upstream ends, the shared join and the downstream
 end. Try X/Z coordinates (-20,20), (20,20), (0,0), (0,-24) with a 12 m width
 and 3 m bank on a centred 64 m square. Drag the third handle to move the
@@ -189,7 +189,7 @@ player. Other water retains its existing encoding.
 Run the crossing test above twice with separate scratch directories and
 `JUDAS_RIVER_INLET=-1` and `JUDAS_RIVER_INLET=1` to test both approaches.
 
-**Linked joins (Experimental).** Before placing points choose
+**Linked joins.** Before placing points choose
 **River layout → Linked joins (three inlets)**. Click in this order on the
 water plane. These example X/Z positions fit two 64 m tiles centred at
 (0,32) and (0,-32), with width 10 m, bank 2 m, depth 3 m and current 5 m/s.
@@ -281,7 +281,7 @@ solids, seeds only inside the drawn footprint and then simulates freely.
 The river current setting does not drive a grid. Scene view previews the
 initial footprint. Play shows the simulated surface at grid resolution.
 
-**Headwater release (Experimental).** Select **River → Advanced** and
+**Headwater release.** Select **River → Advanced** and
 keep **Single spline**. Draw from the inlet towards the outlet, enable
 **Headwater release** and set **Bed fall (m)**. The blue preview shows
 the initial pool along the first third of the sampled centreline. Amber
@@ -335,7 +335,7 @@ matched standalone profiles. Existing scenes with no grid footprint retain
 height-only fill and closed boundaries. Older engines cannot read new
 fluid-volume.shore records.
 
-### Connect finite tanks (Experimental)
+### Connect finite tanks
 
 Enable Advanced Fluid Dynamics and use two stationary rectangular grid volumes.
 Try two 15 × 10 × 20 grids at 0.4 m spacing with bottom centres (-3,0,0)

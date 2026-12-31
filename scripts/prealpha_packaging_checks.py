@@ -176,7 +176,14 @@ add_executable(${target} ${sources})
                 package_sdk.relative_path(name)
 
     def test_stage_verify_relocate_and_deterministic_manifest(self):
+        (self.source / "outside.md").write_text("# Source only\n")
+        guide = self.source / "docs/JUDASJS.md"
+        guide.write_text("[Inside](judasjs/entities.md) [Outside](../outside.md#source-only)\n")
         package_sdk.stage(self.args)
+        self.assertFalse((self.output / "outside.md").exists())
+        self.assertEqual((self.output / "docs/JUDASJS.md").read_text(),
+                         "[Inside](judasjs/entities.md) [Outside](https://github.com/"
+                         f"SuperReaper1999/Project-Judas/blob/{BUILD['source_revision']}/outside.md#source-only)\n")
         first = (self.output / "SDK_MANIFEST.json").read_bytes()
         package_sdk.stage(self.args)
         self.assertEqual(first, (self.output / "SDK_MANIFEST.json").read_bytes())
@@ -185,6 +192,15 @@ add_executable(${target} ${sources})
         result = package_sdk.verify(moved)
         self.assertEqual(result["build"], BUILD)
         self.assertEqual(result["tools"], ["judas"])
+
+    def test_dangling_nested_guide_refuses_replacement(self):
+        package_sdk.stage(self.args)
+        manifest = (self.output / "SDK_MANIFEST.json").read_bytes()
+        (self.source / "docs/judasjs/entities.md").write_text("[typo](missing.md)")
+        with self.assertRaisesRegex(ValueError, "missing.md"):
+            package_sdk.stage(self.args)
+        self.assertEqual((self.output / "SDK_MANIFEST.json").read_bytes(), manifest)
+        package_sdk.verify(self.output)
 
     def test_vulkan_sdk_requires_and_preserves_compiler_notices(self):
         build = json.dumps(dict(BUILD, vulkan=True))

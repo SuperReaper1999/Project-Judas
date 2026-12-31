@@ -14,8 +14,10 @@ Source identity and publication are separate. The
 Check the release page for subsequently published packages.
 <!-- judas-release-status:end -->
 
-**Choose your version.** Use the installed manual for published 2.6.
-This checkout describes Experimental 2.7. The [feature index](FEATURES.md)
+**Match your SDK.** Read the version and source revision in the SDK’s
+`BUILD_INFO.json`. This manual describes 2.7. In the SDK, links to files
+outside the package open that revision on GitHub and require network access
+and repository access. The [feature index](FEATURES.md)
 identifies version-specific entry points. A path beginning with `src/`
 or `tests/` refers to the engine checkout. The SDK includes a selection
 of projects and the [script examples](judasjs/cookbook.md).

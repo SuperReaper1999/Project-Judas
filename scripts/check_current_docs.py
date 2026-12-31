@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+[\'\"][^\n)]*)?\)')
+LINK = re.compile(r'!?\[[^\]]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+[\'\"][^\n)]*)?\)')
 REFERENCE = re.compile(r'^\s{0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)')
 
 
@@ -72,9 +72,16 @@ def heading_anchors(text: str) -> set[str]:
 
 
 def local_links(text: str):
+    lines = [''] * len(text.splitlines())
     for number, line in prose_lines(text):
-        for match in LINK.finditer(line):
-            yield number, match.group(1).strip('<>')
+        lines[number - 1] = line
+    prose = '\n'.join(lines)
+    number, previous = 1, 0
+    for match in LINK.finditer(prose):
+        number += prose.count('\n', previous, match.start())
+        previous = match.start()
+        yield number, match.group(1).strip('<>')
+    for number, line in enumerate(lines, 1):
         reference = REFERENCE.match(line)
         if reference:
             yield number, reference.group(1).strip('<>')

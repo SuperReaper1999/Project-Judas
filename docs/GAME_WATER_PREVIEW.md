@@ -22,7 +22,7 @@ B water impulse; 1 ordinary pool; 2 tilted gravity; 3 radial gravity; 4 original
 planet basin geometry; F6/F7 save/load; Escape pause; R restart. A held prop is
 released on load. All gameplay rules are in the project's JavaScript.
 
-Build the standalone player with the Experimental exporter.
+Build the standalone player with the matching SDK exporter.
 
 ```sh
 build/judas_export projects/water_v2_workshop/water_v2_workshop.judasproj /tmp/water-workshop-export

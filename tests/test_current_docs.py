@@ -24,6 +24,11 @@ class CurrentDocumentationTests(unittest.TestCase):
             (self.root / 'index.md').write_text(text)
         return docs.check(self.root, ['index.md'], tracked)
 
+    def test_wrapped_label(self):
+        self.assertEqual(list(docs.local_links('intro\n[first\nsecond](file.md#heading)')),
+                         [(2, 'file.md#heading')])
+        self.assertTrue(self.run_check('[first\nsecond](missing.md)')['errors'])
+
     def test_local_path_and_heading(self):
         self.assertTrue(self.run_check()['pass'])
 

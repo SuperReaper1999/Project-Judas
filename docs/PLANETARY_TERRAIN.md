@@ -12,7 +12,7 @@ Changing the descriptor replaces the edit preview; Play creates independent stat
 The owner must remain identity; use the descriptor centre/rotation for placement.
 Editor camera coordinates remain local to the authored chart.
 
-### Sculpt across planet (Experimental)
+### Sculpt across planet
 
 In Scene, click **Terrain**. With one planet there is no need to select
 anything first. With several, select the one you want. In orbit, the first
@@ -226,7 +226,7 @@ its local position.
   together. Undo restores all the previous meshes. A route drawn from
   another place can join a first matching entrance on the same planet.
   Both ends of a through road must share one network frame.
-- [Connect and extend roads](ROAD_SPLINES.md#connect-and-extend-roads-on-experimental)
+- [Connect and extend roads](ROAD_SPLINES.md#connect-and-extend-roads)
   in the same local construction frame. The magnetic rings also work at
   free road ends. A new T can split a level, ungraded stretch.
 - Grade the junction and keep overlapping approaches ungraded. Independent

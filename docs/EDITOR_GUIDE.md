@@ -286,15 +286,15 @@ Live values and their temporary locks remain separate during Play.
   Choose [**Add neighbouring tile...**](TERRAIN_V2.md#create-and-edit-a-landscape)
   and a side to extend the landscape. Manual placement is under **Advanced
   landscape properties → Landscape transform**. Use **Save & update** for
-  a standalone tile. On Experimental, select one landscape to sculpt or
+  a standalone tile. Select one landscape to sculpt or
   paint across a [matching block](TERRAIN_V2.md#create-and-edit-a-landscape).
   **Apply terrain** changes the touched surfaces in one scene edit.
 - **Draw road** offers **Road**, **T-junction**, **Crossroads** and
   **Roundabout**. Click once for a complete junction and drag the outer
   handle to turn or resize it. **Apply & grade** only appears when you
   explicitly choose to reshape the ground. **Draw water** offers **Pond**,
-  **River** and **Coast**. Drag a pond out from its centre. For Basic or Advanced water on
-  Experimental, start on one landscape and draw across matching neighbours.
+  **River** and **Coast**. Drag a pond out from its centre. For Basic or Advanced water,
+  start on one landscape and draw across matching neighbours.
   To limit a river to a pair, select both tiles and choose **Draw river**. The coloured preview
   shows your footprint. Check the applied result and save the scene.
   **Back to selection** restores the object Inspector. An unfinished draft

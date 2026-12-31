@@ -28,7 +28,7 @@ unrotated planar roots with collision and matching grids, base heights and
 paint layers, up to 513 samples per side. Choose a free edge without a cave
 or rock edit crossing it. Planet charts use their existing planet workflow.
 
-**Sculpt or paint across tiles (Experimental).** Select one landscape and choose
+**Sculpt or paint across tiles.** Select one landscape and choose
 **Sculpt** or **Paint**. Drag across edges or a four-way corner in Scene.
 The Inspector shows the number of connected tiles. Undo reverses a stroke in
 the preview. **Apply terrain** switches only the changed tile revisions in one
@@ -54,7 +54,7 @@ Local edits can break the edge match. Materials remain per source.
 Finish the brush draft before using
 [Draw road](ROAD_SPLINES.md#cross-a-shared-edge) or
 [Draw river](PROJECT_SETTINGS_AND_WATER.md#basic-water-river).
-Grade before shaping a river. Roads discover matching terrain automatically on Experimental.
+Grade before shaping a river. Roads discover matching terrain automatically.
 Basic and Advanced Water discover connected beds from the same draft.
 
 ### Connected authoring boundaries
@@ -66,7 +66,7 @@ transaction installs the new render and collision references together.
 A shared height does not guarantee identical lighting normals between
 independently cooked meshes.
 
-Connected authoring sequence on Experimental:
+Connected authoring sequence:
 
 1. Roads and junctions now use the connected preview. Explicit grading
    publishes changed owners together with the road.
@@ -74,7 +74,7 @@ Connected authoring sequence on Experimental:
    the old margins from dry snapshots and updates one shared recipe.
 3. Advanced Water checks the actual domain against the scene budget of
    262,144 cells independently of the number of terrain owners.
-4. [Sculpt across planet](PLANETARY_TERRAIN.md#sculpt-across-planet-experimental)
+4. [Sculpt across planet](PLANETARY_TERRAIN.md#sculpt-across-planet)
    adds hills and ridges across projected charts, including cube-face
    transitions on the underlying globe. Paint terrain crosses matching attached
    patches on one face. Paint globe spans cube faces and matching colour or textured

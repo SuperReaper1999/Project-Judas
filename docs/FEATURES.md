@@ -10,8 +10,8 @@ Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
 Recorded release [v2.6.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.6.0-alpha.1) from [`8034bc61`](https://github.com/SuperReaper1999/Project-Judas/commit/8034bc61b2a594332d0e383757cfa4b6df163a75).
-Rows link to release notes and the current guide. Experimental rows require
-a development checkout even when the source version still matches the release.
+Rows link to release notes and the current guide. Experimental means the
+catalogue has no recorded release for that entry. Check your SDK version.
 
 | Availability | Use | Task and owning guide |
 |---|---|---|

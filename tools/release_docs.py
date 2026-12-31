@@ -123,8 +123,8 @@ def summary(root, document):
             '',
             f"Recorded release [{published['tag']}]({BASE}/releases/tag/{published['tag']}) "
             f"from [`{published['source_revision'][:8]}`]({BASE}/commit/{published['source_revision']}).",
-            'Rows link to release notes and the current guide. Experimental rows require',
-            'a development checkout even when the source version still matches the release.',
+            'Rows link to release notes and the current guide. Experimental means the',
+            'catalogue has no recorded release for that entry. Check your SDK version.',
             '',
             *feature_index(root, published),
         ]

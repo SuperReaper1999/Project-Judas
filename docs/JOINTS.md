@@ -2,7 +2,7 @@
 
 Choose the free degrees of freedom first. Put both anchors at the same physical point, align the local frames and test with the motor disabled. Use a hinge for a one-axis stop. A Ball joint with rotational resistance still permits a complete turn.
 
-In this local review build, hinge stops also respond to remaining travel after contact and at chronological impacts. This candidate has a material performance regression in a dense rig pile. Do not assume this behaviour in published 2.6 or rely on an exact angle clamp. Inspect the signed hinge coordinate during impact separately from total relative rotation.
+In 2.7, hinge stops also respond to remaining travel after contact and at chronological impacts. These stops can materially increase simulation cost in dense rig piles. Do not assume this behaviour in published 2.6 or rely on an exact angle clamp. Inspect the signed hinge coordinate during impact separately from total relative rotation.
 
 Set `rotationalResistance` in N·m·s/rad to oppose motion on free axes. Zero adds no resistance. Ball uses three axes and a hinge uses its free axis. This is viscous drag without a target pose.
 

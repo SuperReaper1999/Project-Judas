@@ -4,7 +4,7 @@ Start with the wall-time display. Reproduce one slow interval with profiling and
 
 ## In-game frame rate
 
-In the 2.7 development editor, choose **Play → Show FPS and frame time**.
+In the 2.7 editor, choose **Play → Show FPS and frame time**.
 You can change it before or during Play. If the game owns the mouse, press
 **Shift+F1** first. Look in the top-right corner of **Game**. The same
 setting applies to the next **Run project** in this editor session.

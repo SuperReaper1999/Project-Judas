@@ -43,7 +43,7 @@ and origin admission rules still reject unsupported combinations explicitly.
 A physics region cannot be evicted merely because the camera looks away; current
 simulation ownership and support determine residency.
 
-## Wind from weather (Experimental)
+## Wind from weather
 
 On an Advanced body in Water Brush, tick **Wind from weather**. In
 **More water settings**, lower **Wind response** for a less exposed site.
@@ -76,7 +76,7 @@ difference on two equal pools. Run the native `water-review-wind` gate
 and the four-tile editor route `tests/desktop_terrain_block.py BUILD_DIR
 NEW_OUTPUT --wind` under the workspace guard.
 
-## Wave run-up on a beach (Experimental)
+## Wave run-up on a beach
 
 In Water Brush choose **Advanced** on a planar Coast, then enable
 **Allow wave run-up**. The default reserves two dry cells landward.

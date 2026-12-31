@@ -1,7 +1,7 @@
 # Install a trusted panel or build an editor extension
 <!-- judas-feature: 2.5.0-alpha.1 | Opt-in | Install trusted Linux editor panels and workers -->
 
-Check the SDK header against the host before enabling a bundle. This Experimental editor accepts ABI 1 through 6 with different services. A newer optional callback is usable only when the host supplies the corresponding structure size and function pointer.
+Check the SDK header against the host before enabling a bundle. The 2.7 editor accepts ABI 1 through 6 with different services. A newer optional callback is usable only when the host supplies the corresponding structure size and function pointer.
 
 For a first extension open a counter panel, change a value, close it and reopen it. Then try a selection operation with Preview. Change the selection before Apply and verify the stale proposal cannot edit the new target. Keep background work separate from panel drawing.
 
@@ -173,7 +173,7 @@ objects by name. Try this on a test scene. Undo and Redo work after unloading.
 Use the ordinary scene Save command to keep the change.
 
 Use `JUDAS_EDITOR_SELECTION_ABI` for the ABI 2 descriptor. The host accepts
-ABIs 1 through 6 on Experimental. Older hosts reject version 2. The ABI 1 callback signature stays
+ABIs 1 through 6 in 2.7. ABI 1-only hosts reject version 2. The ABI 1 callback signature stays
 the same. For version 2 only, cast the UI argument to
 `const JudasSelectionUI *`. The first member is the original UI table.
 
@@ -365,7 +365,7 @@ Run `tests/editor-plugin/worker.py` via guarded Python with the desktop
 build and a fresh evidence directory. This uses a fixture with a child
 process to check cancellation, invalid messages, hangs and lifecycle.
 
-## ABI 6 — scene authoring (Experimental)
+## ABI 6 — scene authoring
 <!-- judas-feature: Experimental | Opt-in | Preview and apply bounded scene edits from an editor plugin -->
 
 Use a development kit with `JUDAS_EDITOR_AUTHOR_ABI` and the matching editor.
@@ -439,7 +439,7 @@ python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/aut
 
 ### Component service v1 and contextual tools
 
-Use the matching Experimental kit. Start with the room above at the origin
+Use the matching 2.7 kit. Start with the room above at the origin
 in a small 3D scene with ordinary downward gravity. Keep the default six
 box names and sizes. Build a second bundle and restart the editor.
 
@@ -509,7 +509,7 @@ with a fresh directory on a Linux X11 desktop with both backends.
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/components.py build/native build/physics-room
 ```
 
-### Project service v1 (Experimental)
+### Project service v1
 
 The optional ABI 6 suffix exposes registered assets, project settings and
 material authoring. Build the example with the same paths as the room above.
@@ -580,7 +580,7 @@ cold editor process and a relocated dependency-closure export.
 python3 -B tools/workspace_storage.py run -- python3 -Bu tests/editor-plugin/palette.py build/native build/palette-check
 ```
 
-### Checked JudasJS authoring (Experimental, ABI 6)
+### Checked JudasJS authoring (ABI 6)
 
 Use the matching Linux development kit and an ordinary base project.
 Choose a saved test scene with a visible, unparented box near the origin,

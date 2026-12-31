@@ -10,7 +10,7 @@ above** frames the selected ground. Click to add points along a road or place
 a whole junction. Drag a handle to change the shape. If you opened
 **Create → Road spline** instead, choose **Draw road** to start. New routes default to
 **Follow landscape**. Select an eligible landscape before starting, or
-the tool picks the only eligible connected block for a new route on Experimental.
+the tool picks the only eligible connected block for a new route.
 For separate blocks choose a starting **Landscape**. Clicks and drags use the first visible heightfield crossing
 along the cursor ray plus clearance. Off-tile clicks and volume edits are
 rejected. Publish pending sculpting first. With no eligible landscape,
@@ -140,7 +140,7 @@ Run `tests/RoadClearanceTests.cpp` like the isolated grading test below.
 
 ### Cross a shared edge
 
-On Experimental, select **one** landscape and choose **Draw road**.
+Select **one** landscape and choose **Draw road**.
 Follow, Snap, Lift and the grading preview use the same connected terrain.
 Use **View from above** to frame it. Draw the bend, or place a T-junction,
 crossroads or roundabout. Check **Grade ground under road** only if you
@@ -177,7 +177,7 @@ Use JUDAS_TEST_ROAD_TERRAIN=1 with the Workshop test above for the graded
 drive. Run the isolated checks with
 `c++ -std=c++20 -Isrc tests/RoadGradingTests.cpp -o /tmp/road-grade && /tmp/road-grade`.
 
-## Connect and extend roads on Experimental
+## Connect and extend roads
 
 With **Snap connections** on, point at a free end ring. Green means the
 section looks compatible. Aim anywhere across the lane for a T preview. Orange indicates a blocked connection. Hover checks the actual approach and shows the

@@ -25,8 +25,8 @@ Check the release page for subsequently published packages.
 
 ## Build and test
 
-Use Linux for supported development and distribution. The published
-2.6 package and this Experimental 2.7 checkout have different interfaces.
+Use Linux for supported development and distribution. Use the manual
+that matches your SDK. The 2.6 and 2.7 interfaces differ.
 Use [platform support](docs/ALPHA_SUPPORT_MATRIX.md) before choosing a
 target. Windows source builds have no supported SDK distribution.
 

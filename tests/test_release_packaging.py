@@ -50,6 +50,54 @@ def sdk(path,platform,vulkan=True):
     (path/package_sdk.CHECKSUMS).write_text(''.join(r['sha256']+'  '+r['path']+'\n' for r in records)+package_sdk.digest(path/package_sdk.MANIFEST)+'  '+package_sdk.MANIFEST+'\n')
 
 
+class InstalledDocumentation(unittest.TestCase):
+    def test_stage_and_recheck_all_markdown(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            sdk = root / 'sdk'
+            sample = sdk / 'projects/example/README.md'
+            sample.parent.mkdir(parents=True)
+            (sdk / 'README.md').write_text('[Sample](projects/example/README.md)')
+            (sdk / 'kit').mkdir()
+            (sdk / 'kit/demo.c').touch()
+            source = root / 'source'
+            (source / 'tools').mkdir(parents=True)
+            (source / 'tools/demo.c').touch()
+            (source / 'tools/reference guide.md').touch()
+            untouched = ('[Home](../../README.md) [Here](#here) [Web](https://example.org)\n'
+                         '<!-- [skip](absent) --> `[skip](absent)`\n'
+                         '```md\n[skip](absent)\n```\n')
+            sample.write_text(untouched + '[Two\nlines](../../tools/reference%20guide.md?v=1#here "title")\n'
+                              '[dir]: <../../tools/>\n![Kit](../../tools/demo.c)\n')
+            sha = 'b' * 40
+            args = sdk, source, sha, {'kit/demo.c': 'tools/demo.c'}
+            package_sdk.documentation_links(*args)
+            repo = 'https://github.com/SuperReaper1999/Project-Judas'
+            self.assertEqual(sample.read_text(), untouched +
+                             f'[Two\nlines]({repo}/blob/{sha}/tools/reference%20guide.md?v=1#here "title")\n'
+                             f'[dir]: <{repo}/tree/{sha}/tools>\n![Kit](../../kit/demo.c)\n')
+            records = package_sdk.file_records(sdk)
+            package_sdk.documentation_links(*args)
+            package_sdk.documentation_links(sdk)
+            self.assertEqual(package_sdk.file_records(sdk), records)
+            (sdk / 'kit/demo.c').unlink()
+            with self.assertRaisesRegex(ValueError, 'kit/demo.c'):
+                package_sdk.documentation_links(sdk)
+            for bad in ('../../tools/absent', '../../../source/tools', '/tmp'):
+                sample.write_text(f'[missing]({bad})')
+                with self.assertRaisesRegex(ValueError, 'unresolved SDK'):
+                    package_sdk.documentation_links(*args)
+            sample.write_text('[dir](../../tools)')
+            with self.assertRaisesRegex(ValueError, 'full source revision'):
+                package_sdk.documentation_links(sdk, source, 'main')
+
+    def test_reduced_source_includes_linked_guides_only(self):
+        for name in package_source.REFERENCE_GUIDES:
+            self.assertTrue((ROOT / name).is_file())
+            self.assertTrue(package_source.selected(name, 'engine'))
+            self.assertFalse(package_source.selected(str(Path(name).with_name('example.judasproj')), 'engine'))
+
+
 class ReleaseNotes(unittest.TestCase):
     def test_renatus_folds_stay_out_of_the_legacy_feed(self):
         notes = (ROOT / 'docs/EDITOR_RENATUS.md').read_text(encoding='utf-8')

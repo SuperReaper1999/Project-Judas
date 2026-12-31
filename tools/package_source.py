@@ -21,6 +21,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 METADATA = {"JUDAS_SOURCE_INFO.json", "JUDAS_SOURCE_FILES.json"}
 ENGINE_ROOTS = {"cmake", "src", "tests", "tools", "scripts", "platform", "packaging", "third_party", "assets", "releases", ".github"}
+# Source-only link targets needed to stage the SDK from a reduced engine archive.
+REFERENCE_GUIDES = {f"projects/{name}/README.md" for name in (
+    "construction_crawler", "crawler_haul_course", "parcel_tug", "portal_trail",
+    "railway_turnout_workshop", "single_track_ride", "terrain_river_demo")}
 ENGINE_FILES = {"AGENTS.md", "CMakeLists.txt", "CMakePresets.json", "CTestConfig.cmake", "README.md", "LICENSE", "engine-version.json", ".gitignore", ".gitattributes"}
 # Curated current examples, including explicitly source-only qualification projects.
 # No other consumer games, saves or untracked experiments are selected.
@@ -63,7 +67,7 @@ def selected(name, profile, learning=None):
         return True
     path = PurePosixPath(name)
     projects = LEARNING_PROJECTS if learning is None else learning
-    return (name in ENGINE_FILES or name in QUALIFICATION_DOCS or path.parts[0] in ENGINE_ROOTS or
+    return (name in ENGINE_FILES or name in REFERENCE_GUIDES or name in QUALIFICATION_DOCS or path.parts[0] in ENGINE_ROOTS or
             len(path.parts)>2 and path.parts[0]=="projects" and path.parts[1] in projects and
             not ({"Saves", ".cache", "__pycache__"} & set(path.parts)) and path.suffix not in {".lock", ".judasstate"} or
             name.startswith("docs/judasjs/") or name == "docs/judas.d.ts" or

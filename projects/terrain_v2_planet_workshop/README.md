@@ -2,7 +2,7 @@
 
 Open `terrain_v2_planet_workshop.judasproj` in the editor. Visit the intact hillside first. Cut an opening, cross its boundary and return. The patch replaces the corresponding ground collision over its coverage.
 
-Open `terrain_v2_planet_workshop.judasproj` in the matching Experimental editor,
+Open `terrain_v2_planet_workshop.judasproj` in the matching editor,
 then Play. Or pass the project file to the matching `judas` executable.
 
 - WASD/mouse: walk/look; Space: jump.
