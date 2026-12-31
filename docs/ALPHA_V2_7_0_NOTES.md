@@ -1,6 +1,12 @@
 # Judas Engine Alpha v2.7.0
 
+<!-- judas-update-summary:start -->
+Judas 2.7 adds connected world editing, planetary water, native cylinders and capsules, and new editor plugin tools. Back up projects and saves before upgrading.
+<!-- judas-update-summary:end -->
+
 Changes in `2.7.0-alpha.1` since [Alpha v2.6.0](ALPHA_V2_6_0_NOTES.md).
+
+**Keep a separate 2.7 save slot if you might return to 2.6.** Full-world saves with kinematic motion use a newer format that 2.6 cannot read. Keep the original project and its 2.6 saves together.
 
 ## World and water authoring
 
