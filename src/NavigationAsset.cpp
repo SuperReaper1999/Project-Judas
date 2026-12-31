@@ -74,6 +74,14 @@ bool CollectNavigationGeometry(const Scene& scene,const SceneObject& surface,con
     if(part.type==ShapeType::Box)box(g,part.halfExtents,pose,glm::vec3(0),surface.transform);
     else if(part.type==ShapeType::ConvexHull){const auto* record=assets?assets->Find(part.assetId):nullptr;CollisionAsset cooked;if(!record||record->type!=AssetType::Collision||!CaptureSourceFile(*record,sources,error)||!LoadCollisionAsset(record->path,cooked,error)||!cooked.convex||staleCollision(cooked,*assets,error,sources)){error="navigation requires valid cooked child collision asset: "+error;return false;}for(auto& f:cooked.faces){glm::vec3 v[3];for(int k=0;k<3;++k)v[k]=glm::inverse(surface.transform.rotation)*(pose.position+pose.rotation*glm::vec3(cooked.vertices[f.vertices[k]])-surface.transform.position);triangle(g,v[0],v[1],v[2]);}}
     else if(part.type==ShapeType::Sphere){const int lat=24,lon=48;for(int j=0;j<lat;++j)for(int i=0;i<lon;++i){auto vertex=[&](int row,int col){double a=3.141592653589793*row/lat,p=6.283185307179586*col/lon;auto v=part.radius*glm::vec3(std::sin(a)*std::cos(p),std::cos(a),std::sin(a)*std::sin(p));return glm::inverse(surface.transform.rotation)*(pose.position+pose.rotation*v-surface.transform.position);};triangle(g,vertex(j,i),vertex(j,i+1),vertex(j+1,i));triangle(g,vertex(j,i+1),vertex(j+1,i+1),vertex(j+1,i));}}
+    else {
+     // Omitting one child can certify a route straight through a real collider.
+     // Reject the entire bake before publishing a partial geometry fingerprint.
+     const char* kind=part.type==ShapeType::Cylinder?"cylinder":part.type==ShapeType::Capsule?"capsule":"shape";
+     error="unsupported authoritative navigation collider: compound "+std::string(kind)+
+           " child "+std::to_string(part.key)+" on entity "+std::to_string(o.id);
+     return false;
+    }
   }}
   else if(b.shape==SceneShape::ConvexHull||b.shape==SceneShape::TriangleMesh){const auto* record=assets?assets->Find(b.collisionAsset):nullptr;CollisionAsset cooked;if(!record||record->type!=AssetType::Collision||!CaptureSourceFile(*record,sources,error)||!LoadCollisionAsset(record->path,cooked,error)||cooked.convex!=(b.shape==SceneShape::ConvexHull)||staleCollision(cooked,*assets,error,sources)){error="navigation requires valid cooked collision asset: "+error;return false;}for(auto& f:cooked.faces){glm::vec3 v[3];for(int k=0;k<3;++k)v[k]=glm::inverse(surface.transform.rotation)*(o.transform.position+o.transform.rotation*glm::vec3(cooked.vertices[f.vertices[k]])-surface.transform.position);triangle(g,v[0],v[1],v[2]);}}
   else if(b.shape==SceneShape::Sphere){MeshData mesh;

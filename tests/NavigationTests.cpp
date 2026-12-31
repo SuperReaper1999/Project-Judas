@@ -16,7 +16,70 @@
 #include <locale>
 #include <sstream>
 namespace {int failures=0,checks=0;void check(bool b,const char* n){++checks;if(!b){++failures;std::printf("FAIL %s\n",n);}}Scene fixture(){Scene s;s.SetNextId(10);SceneObject floor;floor.id=1;floor.body=SceneBodyComponent{};floor.body->halfExtents={8,.5f,8};floor.transform.position={0,-.5f,0};s.Objects().push_back(floor);SceneObject surface;surface.id=2;surface.navigationSurface=NavigationSurfaceSettings{};surface.navigationSurface->halfExtents={10,4,10};surface.navigationSurface->minRegion=1;s.Objects().push_back(surface);return s;}}
-int main(){std::string error;auto scene=fixture();auto* source=scene.Find(2);ProjectNavigation config;NavigationData data;check(BakeNavigation(scene,*source,config,data,error),"bake authoritative box floor");if(failures){std::puts(error.c_str());return 1;}check(data.layers.size()>1,"tiled bake");NavigationSystem system;check(system.LoadSurface(2,source->transform,std::make_shared<NavigationData>(data),error),"load tiled cache");auto loc=system.Sample({0,.2f,0},1);check(loc&&glm::distance(loc->position,glm::vec3(0,.1f,0))<.2f,"nearest nav surface");auto route=system.FindPath({-5,0,0},{5,0,0});check(route.status==NavigationPath::Status::Complete&&route.distance>9.8f,"complete route");check(!system.Sample({30,0,0},1),"sample outside fails");check(system.FindPath({30,0,0},{5,0,0}).status==NavigationPath::Status::Failed,"unreachable start fails");NavigationFilter excluded;excluded.exclude=CategoryBit(0);check(!system.Sample({0,0,0},1,excluded),"navigation area mask");NavigationFilter wrong;wrong.profile=1;check(!system.Sample({0,0,0},1,wrong),"incompatible profile rejected");auto ray=system.Raycast({0,0,0},{20,0,0});check(ray&&ray->position.x<8,"navigation ray stops at boundary");
+namespace {
+void compoundSourceCoverage() {
+    ProjectNavigation config;
+    std::string error;
+    Scene scene=fixture();
+    auto& obstacle=scene.CreateObject("Compound obstruction");
+    const auto id=obstacle.id;
+    obstacle.transform.position={0,1,0};
+    auto& body=obstacle.body.emplace();
+    body.shape=SceneShape::Compound;
+    body.compoundBoxes={CompoundBox{{-5,0,-5},{.1f,.1f,.1f}},CompoundBox{{0,0,0},{1,1,1}}};
+    body.compoundBoxes[0].key=3;
+    auto& child=body.compoundBoxes[1];
+    child.key=4;
+    child.radius=1;
+    for (const auto type : {ShapeType::Box,ShapeType::Sphere}) {
+        child.type=type;
+        child.localCenter.x=0;
+        NavigationGeometry first,moved;
+        const bool valid=CollectNavigationGeometry(scene,*scene.Find(2),config,first,error);
+        child.localCenter.x=3;
+        check(valid && CollectNavigationGeometry(scene,*scene.Find(2),config,moved,error) &&
+              first.fingerprint!=moved.fingerprint,"supported compound child contributes to navigation identity");
+    }
+    for (const auto type : {ShapeType::Cylinder,ShapeType::Capsule}) {
+        child.type=type;
+        child.localCenter.x=0;
+        Scene loaded;
+        std::string text;
+        if (!SaveSceneToString(scene,text) || !LoadSceneFromString(text,loaded,error)) {
+            check(false,"axial compound authoring round trip");return;
+        }
+        auto& surface=*loaded.Find(2);
+        auto& collider=*loaded.Find(id)->body;
+        const auto* shape=type==ShapeType::Cylinder?"cylinder":"capsule";
+        NavigationGeometry output;
+        output.fingerprint="prior";
+        check(!CollectNavigationGeometry(loaded,surface,config,output,error) &&
+              error.find(shape)!=std::string::npos && error.find("child 4")!=std::string::npos &&
+              output.fingerprint=="prior" && output.triangles.empty(),
+              "unsupported compound child refuses partial fingerprint with shape and key");
+        NavigationData data;
+        data.fingerprint="prior";
+        check(!BakeNavigation(loaded,surface,config,data,error) && data.fingerprint=="prior" &&
+              data.layers.empty(),"included axial compound prevents a false traversable bake");
+        collider.sensor=true;
+        check(CollectNavigationGeometry(loaded,surface,config,output,error) && output.triangles.size()==36,
+              "excluded sensor compound leaves only the floor");
+        collider.sensor=false;
+        collider.collisionLayer=1;
+        surface.navigationSurface->sources=CategoryBit(0);
+        check(CollectNavigationGeometry(loaded,surface,config,output,error) && output.triangles.size()==36,
+              "excluded layer compound leaves only the floor");
+        collider.collisionLayer=0;
+        collider.compoundBoxes.clear();
+        collider.shape=type==ShapeType::Cylinder?SceneShape::Cylinder:SceneShape::Capsule;
+        check(!CollectNavigationGeometry(loaded,surface,config,output,error),
+              "standalone axial collider remains unsupported");
+    }
+}
+}
+int main(){
+ compoundSourceCoverage();
+ std::string error;auto scene=fixture();auto* source=scene.Find(2);ProjectNavigation config;NavigationData data;check(BakeNavigation(scene,*source,config,data,error),"bake authoritative box floor");if(failures){std::puts(error.c_str());return 1;}check(data.layers.size()>1,"tiled bake");NavigationSystem system;check(system.LoadSurface(2,source->transform,std::make_shared<NavigationData>(data),error),"load tiled cache");auto loc=system.Sample({0,.2f,0},1);check(loc&&glm::distance(loc->position,glm::vec3(0,.1f,0))<.2f,"nearest nav surface");auto route=system.FindPath({-5,0,0},{5,0,0});check(route.status==NavigationPath::Status::Complete&&route.distance>9.8f,"complete route");check(!system.Sample({30,0,0},1),"sample outside fails");check(system.FindPath({30,0,0},{5,0,0}).status==NavigationPath::Status::Failed,"unreachable start fails");NavigationFilter excluded;excluded.exclude=CategoryBit(0);check(!system.Sample({0,0,0},1,excluded),"navigation area mask");NavigationFilter wrong;wrong.profile=1;check(!system.Sample({0,0,0},1,wrong),"incompatible profile rejected");auto ray=system.Raycast({0,0,0},{20,0,0});check(ray&&ray->position.x<8,"navigation ray stops at boundary");
  auto path=std::filesystem::path("/tmp/judas-m53-tests.judasnav");check(SaveNavigation(path.string(),data,error),"asset write");NavigationData loaded;check(LoadNavigation(path.string(),loaded,error)&&loaded.layers==data.layers&&loaded.fingerprint==data.fingerprint,"asset roundtrip");std::string text;check(SaveSceneToString(scene,text),"serialize navigation component");Scene roundtrip;check(LoadSceneFromString(text,roundtrip,error)&&NavigationProperties(*roundtrip.Find(2))==NavigationProperties(*source),"component roundtrip");auto registry=config.Serialize();ProjectNavigation parsed;check(ProjectNavigation::Parse(registry,parsed,error)&&parsed.Serialize()==registry,"project profile/area roundtrip");unsigned area;config.areas.Add("Costly",area);config.areas.Rename(area,"Slow");auto stable=area;config.areas.Remove(area,true);config.areas.Add("Next",area);check(area!=stable,"area deleted IDs not reused");
  auto rotated=fixture();auto rotation=glm::angleAxis(.9f,glm::normalize(glm::vec3(1,2,3)));glm::vec3 offset(40,20,-5);for(auto& o:rotated.Objects()){o.transform.position=offset+rotation*o.transform.position;o.transform.rotation=rotation;}NavigationData turned;check(BakeNavigation(rotated,*rotated.Find(2),ProjectNavigation{},turned,error),"arbitrarily oriented surface bake");NavigationSystem rotationSystem;check(rotationSystem.LoadSurface(2,rotated.Find(2)->transform,std::make_shared<NavigationData>(turned),error),"arbitrary frame load");auto p=rotationSystem.FindPath(offset+rotation*glm::vec3(-5,0,0),offset+rotation*glm::vec3(5,0,0));check(p.status==NavigationPath::Status::Complete&&std::abs(p.distance-route.distance)<.02f,"rotated path equivalent");check(rotationSystem.Sample(offset+rotation*glm::vec3(0,.2f,0),1).has_value(),"rotated sample");
  NavigationGeometry original,changed;CollectNavigationGeometry(scene,*source,ProjectNavigation{},original,error);auto altered=scene;altered.Find(1)->body->halfExtents.x=7;CollectNavigationGeometry(altered,*altered.Find(2),ProjectNavigation{},changed,error);check(original.fingerprint!=changed.fingerprint,"collision geometry change invalidates bake");altered=scene;altered.Find(1)->render=SceneRenderComponent{};CollectNavigationGeometry(altered,*altered.Find(2),ProjectNavigation{},changed,error);check(original.fingerprint==changed.fingerprint,"visual-only mesh does not affect navigation");
@@ -326,6 +389,54 @@ int main(){std::string error;auto scene=fixture();auto* source=scene.Find(2);Pro
  auto bytes=std::vector<unsigned char>{1,2,3};check(!DecodeNavigation(bytes,loaded,error),"malformed nav data fails safely");NavigationData repeat;BakeNavigation(scene,*source,ProjectNavigation{},repeat,error);check(repeat.layers==data.layers&&repeat.fingerprint==data.fingerprint,"identical bake is repeatable");
  Scene prefab;auto authored=fixture();authored.Find(1)->navigationAgent=NavigationAgentSettings{};check(CreatePrefab(authored,1,prefab,error)&&prefab.Find(1)->navigationAgent.has_value(),"generic prefab retains navigation component");std::string f1,f2;ComputeSceneFingerprint(authored,f1,error);authored.Find(1)->navigationAgent->speed=6;ComputeSceneFingerprint(authored,f2,error);check(f1!=f2,"authored navigation configuration contributes to baseline");
  {
+  // One layer settles immediately. There is no later tile-cache drain to
+  // incidentally release the blocked agent's 60-second route.
+  auto one=fixture();
+  one.Find(2)->navigationSurface->tileSize=128;
+  NavigationData single;
+  AssetRecord asset;
+  const auto file=std::filesystem::path(project.AssetsDir())/"single.judasnav";
+  check(BakeNavigation(one,*one.Find(2),ProjectNavigation{},single,error)&&single.layers.size()==1&&
+        SaveNavigation(file.string(),single,error)&&assets.Track(file.string(),asset,error),
+        "bake and register one compressed navigation layer");
+  one.Find(2)->navigationSurface->asset=asset.id;
+  RuntimeWorld gate;
+  if(!gate.Build(one,&resources,error)){std::puts(error.c_str());return 1;}
+  resources.WaitForAll();
+  gate.UpdateNavigation(.02f);
+  auto& nav=gate.Navigation();
+  SceneObject barrier;
+  barrier.transform.position={0,.3f,0};
+  barrier.navigationObstacle.emplace().halfExtents={1,1,9};
+  auto blocker=gate.CreateEntity(barrier,nullptr,&error);
+  auto courier=gate.CreateEntity(repathProbe,nullptr,&error);
+  gate.UpdateNavigation(.02f);
+  const auto initial=nav.Revision();
+  auto pose=barrier.transform;
+  pose.position.x=1;
+  check(blocker&&gate.SetRuntimeTransform(blocker,pose),"replace a live carve inside the same layer");
+  gate.UpdateNavigation(.02f);
+  check(nav.Revision()==initial+1&&nav.Statistics().obstacles==1,"carve replacement advances once");
+  const glm::vec3 destination(6,0,0);
+  check(nav.SetDestination(courier,destination),"issue one destination before the gate opens");
+  gate.UpdateNavigation(.02f);
+  auto* state=nav.Agent(courier);
+  const auto closed=nav.Revision();
+  check(state&&state->path.status==NavigationPath::Status::Partial&&state->path.revision==closed,
+        "courier starts with a partial path across a single-layer barrier");
+  pose.position={100,0,100};
+  check(gate.SetRuntimeTransform(blocker,pose),"move barrier off the surface without changing settings");
+  gate.UpdateNavigation(.02f);
+  check(nav.Revision()==closed+1&&!nav.Statistics().obstacles&&
+        nav.FindPath(repathProbe.transform.position,destination).status==NavigationPath::Status::Complete,
+        "immediate removal publishes a revision and restores the walkable route");
+  check(state&&state->path.revision==closed,"blocked route still observes the retry cooldown");
+  for(int i=0;i<20;++i)gate.UpdateNavigation(.02f);
+  check(state&&state->path.status==NavigationPath::Status::Complete&&state->steering.x>0&&
+        state->path.revision==nav.Revision()&&nav.Revision()==closed+1&&nav.Errors().empty(),
+        "blocked courier resumes without another destination or repeated outside revisions");
+ }
+ {
   RuntimeWorld capacity;
   check(capacity.Build(runtimeScene,&resources,error),"build navigation obstacle capacity fixture");
   resources.WaitForAll();
@@ -359,6 +470,17 @@ int main(){std::string error;auto scene=fixture();auto* source=scene.Find(2);Pro
   check(capacity.Navigation().Statistics().obstacles==255,"disabled obstacle frees a slot after tile-cache update");
   for(int i=0;i<12;++i)capacity.UpdateNavigation(.02f);
   check(capacity.Navigation().Statistics().obstacles==256,"unchanged pending footprint retries after a slot becomes available");
+  // Detour frees the old slot only during update, so at capacity removal
+  // succeeds but its replacement must wait until the next update.
+  const auto fullRevision=capacity.Navigation().Revision();
+  placement.position.x+=.25f;
+  check(capacity.SetRuntimeTransform(ids[1],placement),"move a carve at full capacity");
+  capacity.UpdateNavigation(.02f);
+  check(capacity.Navigation().Statistics().obstacles==255&&capacity.Navigation().Errors().count(ids[1])&&
+        capacity.Navigation().Revision()==fullRevision+1,"removed footprint counts even when re-add is queued");
+  capacity.UpdateNavigation(.02f);
+  check(capacity.Navigation().Statistics().obstacles==256&&capacity.Navigation().Revision()==fullRevision+2,
+        "successful delayed replacement advances once more");
  }
  for(int n:{1,10,100}){RuntimeWorld measure;measure.Build(runtimeScene,&resources,error);resources.WaitForAll();for(int i=0;i<n;++i){SceneObject e;e.navigationAgent=NavigationAgentSettings{};e.characterMotor=CharacterMotorSettings{};e.transform.position={-5.5f+(i%10)*1.1f,.9f,-5.5f+(i/10)*1.1f};auto id=measure.CreateEntity(e,nullptr,&error);measure.UpdateNavigation(.02f);measure.Navigation().SetDestination(id,{5,0,5});}std::vector<double> samples;for(int i=0;i<150;++i){auto t=std::chrono::steady_clock::now();measure.UpdateNavigation(.02f);samples.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count());}std::sort(samples.begin(),samples.end());double sum=0;for(auto t:samples)sum+=t;std::printf("NAV %d agents: mean %.4f ms p95 %.4f ms max %.4f ms\n",n,sum/samples.size(),samples[samples.size()*95/100],samples.back());measure.Destroy();}
  auto begin=std::chrono::steady_clock::now();for(int i=0;i<1000;++i)system.FindPath({-5,0,0},{5,0,0});std::printf("1000 paths: %.3f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());std::printf("M53 focused %d checks, %d failures\n",checks,failures);

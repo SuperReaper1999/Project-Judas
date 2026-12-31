@@ -340,9 +340,13 @@ void NavigationSystem::Update(RuntimeWorld& world,float dt){
        m->errors[o.id]="navigation obstacle exceeds Detour's eight tile layers";
        continue;
    }
-   if(it!=s->obstacles.end()){
+   const bool replacing=it!=s->obstacles.end();
+   if(replacing){
        if(dtStatusFailed(s->cache->removeObstacle(it->second.ref)))continue;
        s->obstacles.erase(it);
+       // A single layer can reopen in this update, with no later pending
+       // drain. Count removal even if the new footprint is outside or full.
+       ++m->revision;
    }
    // Detour entries with no touched tiles reserve a pool slot and can wait
    // indefinitely for a tile update to retire. Outside obstacles only need
@@ -355,7 +359,11 @@ void NavigationSystem::Update(RuntimeWorld& world,float dt){
        base.y=bounds.min.y;
        status=s->cache->addObstacle(&base.x,settings.radius,settings.height,&ref);
    }else status=s->cache->addBoxObstacle(&bounds.min.x,&bounds.max.x,&ref);
-   if(dtStatusSucceed(status)){s->obstacles[o.id]={ref,p,settings,s->frame};s->pendingFootprints.erase(o.id);++m->revision;}else m->errors[o.id]="tile cache obstacle queue/capacity exceeded";}
+   if(dtStatusSucceed(status)){
+       s->obstacles[o.id]={ref,p,settings,s->frame};
+       s->pendingFootprints.erase(o.id);
+       if(!replacing)++m->revision;
+   }else m->errors[o.id]="tile cache obstacle queue/capacity exceeded";}
   for(auto it=s->obstacles.begin();it!=s->obstacles.end();)if(!present.count(it->first)&&dtStatusSucceed(s->cache->removeObstacle(it->second.ref))){it=s->obstacles.erase(it);++m->revision;}else ++it;
   for(auto it=s->pendingFootprints.begin();it!=s->pendingFootprints.end();)
       if(!present.count(it->first))it=s->pendingFootprints.erase(it);else ++it;
