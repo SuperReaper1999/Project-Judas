@@ -1,5 +1,9 @@
 #include "EngineHost.h"
 #include "Material.h"
+#include "PhysicalMaterial.h"
+#include "ResourceManager.h"
+#include "RuntimeWorld.h"
+#include "WorldPersistence.h"
 #include "Environment.h"
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
@@ -12,7 +16,109 @@
 #include <fstream>
 #include "ReliefFixture.inl"
 #include "ReliefStreet.inl"
+namespace {
+template<class Check>
+void physicalMaterialPins(const std::filesystem::path& root, Check check) {
+    // Separate headless asset catalogue. No GL or rendered fixture inputs.
+    std::string error;
+    const auto dir=root/"Assets";
+    std::filesystem::create_directories(dir);
+    AssetDatabase assets;
+    assets.Scan(root.string(),dir.string());
+    AssetRecord stone,rubber;
+    for (auto* record : {&stone,&rubber}) {
+        const auto path=dir/(record==&stone?"stone.judasphysmat":"rubber.judasphysmat");
+        std::ofstream(path)<<SerializePhysicalMaterial({record==&stone?.5f:.85f,.12f,{}});
+        if (const auto* prior=assets.FindByRelativePath(path.lexically_relative(root).generic_string()))
+            *record=*prior;
+        else if (!assets.Track(path.string(),*record,error)) {check(false,error.c_str());return;}
+    }
+    ResourceManager resources(nullptr,&assets);
+    resources.SetHeadlessResidency(true);
+    const auto counts=[&](unsigned a,unsigned b) {
+        return resources.RefCount(stone.id)==a && resources.RefCount(rubber.id)==b;
+    };
+    Scene scene;
+    auto& floor=scene.CreateObject("Floor");
+    const auto base=floor.id;
+    floor.body.emplace().physicalMaterial=stone.id;
+    auto& box=scene.CreateObject("Parcel");
+    const auto id=box.id;
+    box.transform.position.y=3;
+    box.body.emplace().motion=SceneBodyMotion::Dynamic;
+    box.body->physicalMaterial=stone.id;
+    RuntimeWorld world;
+    if (!world.Build(scene,&resources,error)) {check(false,error.c_str());return;}
+    bool repeated=true;
+    for (int i=0;i<100;++i)
+        repeated=repeated && world.SetBodyMaterial(id,stone.id,nullptr,error);
+    check(repeated && counts(2,0),"two bodies share one physical asset with one pin each");
+    PhysicalMaterial invalid{-.1f,.2f,{}},overrideFactors{.77f,.21f,{}};
+    check(!world.SetBodyMaterial(id,rubber.id,&invalid,error) &&
+          !world.SetBodyMaterial(id,std::string(32,'f'),nullptr,error) && counts(2,0) &&
+          world.RuntimeDefinition(id)->body->physicalMaterial==stone.id,
+          "invalid factors and missing physical material preserve prior owner pin");
+    check(world.SetBodyMaterial(id,rubber.id,nullptr,error) &&
+          world.SetBodyMaterial(id,rubber.id,&overrideFactors,error) && counts(1,1),
+          "swap releases only the changing owner and equal-ID overrides keep the pin");
+    std::map<std::string,SaveChunk> chunks;
+    Scene live;
+    if (!WorldPersistence::Prepare(world,error) || !WorldPersistence::Capture(world,chunks,error) ||
+        !WorldPersistence::SceneFrom(chunks,live,error)) {check(false,error.c_str());return;}
+    check(world.SetBodyMaterial(base,{},nullptr,error) && counts(0,1) &&
+          world.DestroyEntity(id,&error) && counts(0,0),
+          "clear and entity destruction release physical references before world teardown");
+    world.Destroy();
+    RuntimeWorld restored;
+    if (!restored.Build(live,&resources,error,nullptr,nullptr,true) ||
+        !WorldPersistence::Prepare(restored,error) ||
+        !WorldPersistence::Restore(restored,chunks,error)) {check(false,error.c_str());return;}
+    WorldPersistence::Published(restored);
+    std::string material;
+    float friction=0,restitution=0;
+    check(counts(1,1) && restored.Physics().GetPhysicalMaterial(restored.RuntimeBody(id),
+          material,friction,restitution) && material==rubber.id && friction==overrideFactors.friction &&
+          restitution==overrideFactors.restitution,
+          "fresh world restores physical material identity, overrides and exact pins");
+    SceneObject staged;
+    staged.id=restored.AllocateRuntimeEntityId();
+    staged.body.emplace().physicalMaterial=stone.id;
+    staged.navigationSurface.emplace().asset=rubber.id; // wrong type after body registration
+    check(!restored.StageRegionObject(staged,staged,error) && counts(1,1),
+          "failed staging releases its own physical material");
+    staged.navigationSurface.reset();
+    staged.id=restored.AllocateRuntimeEntityId();
+    if (!restored.StageRegionObject(staged,staged,error)) {check(false,error.c_str());return;}
+    restored.PublishRegion({staged.id});
+    check(counts(2,1) && restored.SetBodyMaterial(staged.id,rubber.id,nullptr,error) && counts(1,2),
+          "published regional body replaces its own physical pin");
+    restored.HideRegion({staged.id});
+    restored.RemoveRegionObject(staged.id);
+    check(counts(1,1),"regional retirement releases replacement and leaves shared owners intact");
+    restored.Destroy();
+    check(counts(0,0),"world teardown releases remaining physical materials");
+
+    scene.Settings().fidelityPolicy=SceneFidelityPolicy::Distance;
+    box.body->managed=true;
+    box.transform.position.x=1000;
+    RuntimeWorld managed;
+    if (!managed.Build(scene,&resources,error)) {check(false,error.c_str());return;}
+    check(!managed.RuntimeBody(id).IsValid() && counts(1,0) &&
+          !managed.SetBodyMaterial(id,rubber.id,nullptr,error) && counts(1,0),
+          "initially dormant body cannot steal the static owner's reference");
+    bool woke=managed.SetEntityFidelity(id,SimulationFidelity::Full,&error) && counts(2,0) &&
+              managed.SetBodyMaterial(id,rubber.id,nullptr,error) && counts(1,1);
+    for (int i=0;i<4;++i)
+        woke=woke && managed.SetEntityFidelity(id,SimulationFidelity::Dormant,&error) &&
+             managed.SetEntityFidelity(id,SimulationFidelity::Full,&error) && counts(1,1);
+    check(woke && managed.DestroyEntity(id,&error) && counts(1,0),
+          "first wake acquires once and repeated reconstruction preserves ownership");
+    managed.Destroy();
+    check(counts(0,0),"managed physical teardown balances shared catalogue");
+}
+}
 int main(int argc,char** argv){std::string error;unsigned checks=0,failures=0;auto check=[&](bool ok,const char* message){++checks;failures+=!ok;std::printf("%s %s\n",ok?"PASS":"FAIL",message);};std::filesystem::path out=argc>1?argv[1]:"build/m57-tests";std::filesystem::create_directories(out);
+ physicalMaterialPins(std::filesystem::absolute(out)/"physical-pins",check);
  {
     MaterialDefinition wet,parsed;
     const auto dry=SerializeMaterial(wet);

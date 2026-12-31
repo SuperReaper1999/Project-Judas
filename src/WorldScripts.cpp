@@ -5,7 +5,6 @@
 #include "RuntimeWorld.h"
 #include "planet/PlanetResidency.h"
 #include "ResourceManager.h"
-#include "PhysicalMaterial.h"
 #include "InputSystem.h"
 #include "PerformanceProfiler.h"
 #include <algorithm>
@@ -371,18 +370,6 @@ bool RuntimeWorld::SetRuntimeJoint(EntityId owner,const SceneJointComponent& aut
  if(!same&&old!=m_runtimeJoints.end())m_physics.DestroyJoint(old->second);
  copy.settings.bodyA={};copy.settings.bodyB={};m_scriptDefinitions.at(owner).joint=copy;if(auto* e=FindEntity(owner))e->definition.joint=copy;if(auto* h=m_hierarchy.Find(owner))h->joint=copy;
  m_runtimeJoints[owner]=replacement;m_jointOwners.insert(owner);m_jointParticipants.insert(copy.bodyA);if(copy.bodyB)m_jointParticipants.insert(copy.bodyB);return true;
-}
-bool RuntimeWorld::SetBodyMaterial(EntityId id,const std::string& asset,const PhysicalMaterial* factors,std::string& error){
- auto* d=RuntimeDefinition(id);auto body=RuntimeBody(id);if(!d||!d->body||!body.IsValid()){error="stale entity or unavailable physical body";return false;}
- PhysicalMaterial material{d->body->friction,d->body->restitution};
- if(!asset.empty()){if(!m_assets){error="physical material needs project resources";return false;}auto loaded=m_assets->RequirePhysicalMaterial(asset,error);if(!loaded)return false;material=*loaded;}
- if(factors)material=*factors;
- if(!ValidPhysicalMaterial(material,error))return false;
- if(!m_physics.SetPhysicalMaterial(body,asset,material.friction,material.restitution)){error="physical material mutation failed";return false;}
- auto settings=*d->body;settings.physicalMaterial=asset;settings.physicalMaterialOverride=factors!=nullptr;settings.friction=material.friction;settings.restitution=material.restitution;m_scriptDefinitions.at(id).body=settings;if(auto* e=FindEntity(id))e->definition.body=settings;
- if(!asset.empty()){m_assets->AddRef(asset);m_referencedAssets.push_back(asset);}
- if(m_runtimeTerrain&&m_runtimeTerrain->IsLandscape(id))m_runtimeTerrain->Synchronize();
- return true;
 }
 
 ScriptSystem& RuntimeWorld::PrepareScriptTools(){

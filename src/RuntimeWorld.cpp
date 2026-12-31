@@ -37,6 +37,7 @@
 #include "RadicalGravity.h"
 #include "OrientedGravityVolume.h"
 #include "ResourceManager.h"
+#include "PhysicalMaterial.h"
 #include "SceneFingerprint.h"
 #include "SphericalVolume.h"
 #include "UniformGravity.h"
@@ -47,6 +48,34 @@ constexpr float kFaithfulMagnitude = 9.81f;
 // whatever supported it (CoarseMotion::Settled) rather than in free flight.
 constexpr float kSettledLinearSpeed = 0.05f;
 constexpr float kSettledAngularSpeed = 0.05f;
+
+// m_regionAssets identifies the owner's entries in the world teardown list.
+// A dormant body may have a material ID without ever having acquired its pin.
+// Never take a release from another body that happens to share that ID.
+void UpdatePhysicalMaterialPin(ResourceManager* resources, std::vector<AssetId>& worldRefs,
+                               std::map<EntityId,std::vector<AssetId>>& owners, EntityId id,
+                               const AssetId& previous, const AssetId& next) {
+    if (!resources || (previous.empty() && next.empty())) return;
+    auto& refs=owners[id];
+    if (!previous.empty()) {
+        const auto held=std::find(refs.begin(),refs.end(),previous);
+        if (held!=refs.end()) {
+            if (previous==next) return;
+            const auto entry=std::find(worldRefs.begin(),worldRefs.end(),previous);
+            if (entry!=worldRefs.end()) {
+                worldRefs.erase(entry);
+                resources->ReleaseRef(previous);
+            }
+            refs.erase(held);
+        }
+    }
+    if (!next.empty()) {
+        resources->AddRef(next);
+        worldRefs.push_back(next);
+        refs.push_back(next);
+    }
+    if (refs.empty()) owners.erase(id);
+}
 
 EntityPhysicalState StateFromDefinition(const SceneObject& o) {
     EntityPhysicalState state;
@@ -306,10 +335,45 @@ bool RuntimeWorld::InstantiateEntityBody(EntityRecord& record, const EntityPhysi
             m_physics.DestroyBody(handle);if(outError)*outError="unusable initial prescribed velocity";return false;
         }
     }
+    // Pin on the first successful instantiation, including a managed wake.
+    // Subsequent body reconstructions reuse that owner's existing reference.
+    UpdatePhysicalMaterialPin(m_assets,m_referencedAssets,m_regionAssets,record.id,
+                              b.physicalMaterial,b.physicalMaterial);
     DynamicBody& slot = m_dynamicBodies[record.slot];
     slot.Rebind(handle);
     slot.SetPoseFromState(state.position, state.rotation);
     slot.SnapPresentation();
+    return true;
+}
+
+bool RuntimeWorld::SetBodyMaterial(EntityId id,const std::string& asset,const PhysicalMaterial* factors,
+                                   std::string& error) {
+    const auto* d=RuntimeDefinition(id);
+    const auto body=RuntimeBody(id);
+    if (!d || !d->body || !body.IsValid()) {error="stale entity or unavailable physical body";return false;}
+    PhysicalMaterial material{d->body->friction,d->body->restitution};
+    if (!asset.empty()) {
+        if (!m_assets) {error="physical material needs project resources";return false;}
+        auto loaded=m_assets->RequirePhysicalMaterial(asset,error);
+        if (!loaded) return false;
+        material=*loaded;
+    }
+    if (factors) material=*factors;
+    if (!ValidPhysicalMaterial(material,error)) return false;
+    if (!m_physics.SetPhysicalMaterial(body,asset,material.friction,material.restitution)) {
+        error="physical material mutation failed";
+        return false;
+    }
+    auto settings=*d->body;
+    settings.physicalMaterial=asset;
+    settings.physicalMaterialOverride=factors!=nullptr;
+    settings.friction=material.friction;
+    settings.restitution=material.restitution;
+    UpdatePhysicalMaterialPin(m_assets,m_referencedAssets,m_regionAssets,id,
+                              d->body->physicalMaterial,settings.physicalMaterial);
+    m_scriptDefinitions.at(id).body=settings;
+    if (auto* e=FindEntity(id)) e->definition.body=settings;
+    if (m_runtimeTerrain && m_runtimeTerrain->IsLandscape(id)) m_runtimeTerrain->Synchronize();
     return true;
 }
 
@@ -670,7 +734,18 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
         }
 
         if(bodyHandle.IsValid()&&o.body){
-            if(!o.body->physicalMaterial.empty()){std::string error;auto mat=m_assets?m_assets->RequirePhysicalMaterial(o.body->physicalMaterial,error):nullptr;if(!mat)return fail(o,"physical material: "+error);m_assets->AddRef(o.body->physicalMaterial);m_referencedAssets.push_back(o.body->physicalMaterial);m_physics.SetPhysicalMaterial(bodyHandle,o.body->physicalMaterial,o.body->physicalMaterialOverride?o.body->friction:mat->friction,o.body->physicalMaterialOverride?o.body->restitution:mat->restitution);}
+            // Dynamic and kinematic bodies already bound their material in
+            // InstantiateEntityBody. Static shapes are constructed inline above.
+            if (!isDynamic && !o.body->physicalMaterial.empty()) {
+                const auto& material=o.body->physicalMaterial;
+                std::string error;
+                auto mat=m_assets?m_assets->RequirePhysicalMaterial(material,error):nullptr;
+                if (!mat) return fail(o,"physical material: "+error);
+                UpdatePhysicalMaterialPin(m_assets,m_referencedAssets,m_regionAssets,o.id,{},material);
+                m_physics.SetPhysicalMaterial(bodyHandle,material,
+                    o.body->physicalMaterialOverride?o.body->friction:mat->friction,
+                    o.body->physicalMaterialOverride?o.body->restitution:mat->restitution);
+            }
             m_physics.SetCollisionFilter(bodyHandle,o.body->collisionLayer,o.body->collisionMask);
             m_physics.SetBodySensor(bodyHandle,o.body->sensor);m_physics.SetBodyEnabled(bodyHandle,PlanetResidency::CollisionEnabled(m_planets,o,o.body->enabled));
             m_physics.SetBodyTags(bodyHandle,o.tags);m_entityCategories[o.id].body=bodyHandle;
@@ -1197,6 +1272,9 @@ bool RuntimeWorld::DestroyEntity(EntityId id, std::string* outError) {
     EntityRecord* e = FindEntity(id);
     if (e->lifecycle == EntityLifecycle::Destroyed) return true;
     const bool extra=e->slot==std::numeric_limits<std::size_t>::max();
+    if (e->definition.body)
+        UpdatePhysicalMaterialPin(m_assets,m_referencedAssets,m_regionAssets,id,
+                                  e->definition.body->physicalMaterial,{});
     if(!extra)ReleaseEntityBody(*e);
     else {
         for(auto& b:m_staticBodies)if(b.id==id)m_physics.DestroyBody(b.handle);
