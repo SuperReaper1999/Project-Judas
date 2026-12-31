@@ -271,16 +271,32 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
         }
         // Visit each identity once, handle cycles/shared roots, and retain all
         // dependencies of dynamically requested prefabs just like scene content.
-        std::set<AssetId> visited;
-        for(;;){auto next=std::find_if(included.begin(),included.end(),[&](const auto& entry){return !visited.count(entry.first);});if(next==included.end())break;auto id=next->first;visited.insert(id);std::set<AssetId> deps;std::string detail;const bool collected=CollectAssetDependencies(*assets.Find(id),deps,auxiliary,detail);Require(collected,"Dependency "+id+": "+detail);for(const auto& dep:deps)include(dep,"dependency of "+id);}
-        for(const auto& path:auxiliary){Require(fs::is_regular_file(path)&&Inside(fs::canonical(path),root),"Missing/unsafe model dependency: "+path);safeContentPath(fs::path(path).lexically_relative(root));}
+        // Bind the bytes used for dependency discovery to the later staged
+        // payload. A changing source must not publish an inconsistent package.
         std::map<AssetId,std::string> hashes;
+        std::set<AssetId> pending;
+        for (const auto& [id,_] : included) pending.insert(id);
+        while (!pending.empty()) {
+            const auto id = *pending.begin();
+            pending.erase(pending.begin());
+            const auto& record = *assets.Find(id);
+            safeContentPath(record.relativePath);
+            Require(Inside(fs::canonical(record.path), root), "Asset escapes project root: " + record.relativePath);
+            std::string detail;
+            const bool hashed = SceneFingerprintSha256File(record.path, hashes[id], detail);
+            Require(hashed, detail);
+            std::set<AssetId> deps;
+            const bool collected = CollectAssetDependencies(record, deps, auxiliary, detail);
+            Require(collected, "Dependency " + id + ": " + detail);
+            for (const auto& dep : deps) {
+                include(dep, "dependency of " + id);
+                if (!dep.empty() && !hashes.count(dep)) pending.insert(dep);
+            }
+        }
+        for(const auto& path:auxiliary){Require(fs::is_regular_file(path)&&Inside(fs::canonical(path),root),"Missing/unsafe model dependency: "+path);safeContentPath(fs::path(path).lexically_relative(root));}
         for (const auto& [id, record] : assets.Records()) {
             if(!included.count(id))continue;
             std::string detail;
-            safeContentPath(record.relativePath);
-            Require(Inside(fs::canonical(record.path), root), "Asset escapes project root: " + record.relativePath);
-            Require(SceneFingerprintSha256File(record.path,hashes[id],detail),detail);
             const bool valid = AssetDatabase::ValidateAssetFile(record.path, record.type, detail);
             Require(valid, "Invalid asset " + record.relativePath + ": " + detail);
             if(record.type==AssetType::Mesh&&fs::path(record.path).extension()==".judasmodel") {
@@ -340,10 +356,19 @@ bool ExportProject(const Project& project, const ProjectExportOptions& options,
             if(fs::path(record.path).extension()==".judasmesh"||fs::path(record.path).extension()==".judastex"){std::string freshness;Require(CookedAssetFresh(record.path,freshness),freshness);}
             const auto relative = fs::path(record.relativePath);
             Require(!relative.is_absolute() && Inside((root / relative).lexically_normal(), root), "Unsafe asset path");
-            auto bytes=fs::file_size(record.path);assetBytes+=bytes;
             const auto key=std::string(AssetTypeName(record.type))+":"+hashes.at(id);auto old=payloads.find(key);bool shared=false;
-            if(old!=payloads.end()){fs::create_directories((staging/relative).parent_path());std::error_code ec;fs::create_hard_link(old->second,staging/relative,ec);shared=!ec;if(shared)deduplicated+=bytes;}
+            if(old!=payloads.end()){fs::create_directories((staging/relative).parent_path());std::error_code ec;fs::create_hard_link(old->second,staging/relative,ec);shared=!ec;}
             if(!shared)Copy(record.path,staging/relative);
+            // A hard link reuses a payload checked on its first copy. In that
+            // case check the logical alias itself, which we did not copy.
+            std::string stagedHash, hashError;
+            const auto checked = shared ? fs::path(record.path) : staging/relative;
+            const bool hashed = SceneFingerprintSha256File(checked.string(), stagedHash, hashError);
+            Require(hashed, hashError);
+            Require(stagedHash == hashes.at(id), "Asset changed during export: " + record.relativePath);
+            const auto bytes = fs::file_size(staging/relative);
+            assetBytes += bytes;
+            if (shared) deduplicated += bytes;
             payloads.emplace(key,staging/relative);
             report["included"].push_back({{"id",id},{"path",record.relativePath},{"type",AssetTypeName(record.type)},{"bytes",bytes},{"sha256",hashes.at(id)},{"reasons",included.at(id)},{"sharedPayload",shared}});
             std::string detail;

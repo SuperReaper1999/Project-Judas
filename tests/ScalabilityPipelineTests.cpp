@@ -64,7 +64,8 @@ int main(int argc,char** argv){
   ProjectExportOptions exportOptions;
 
   exportOptions.destination=(out/"all").string();ProjectExportResult result;
-  Check(ExportProject(project,exportOptions,result,error)&&result.assetCount==5,"legacy default retains all dynamic registered assets: "+error);
+  const bool allExported=ExportProject(project,exportOptions,result,error);
+  Check(allExported&&result.assetCount==5,"legacy default retains all dynamic registered assets: "+error);
   project.Settings().exportAssetPolicy="closure";project.Settings().runtimeAssets={prefab,shared};Check(project.Save(error),error);
   ProjectSettings parsed;std::string named;Check(LegacyToNamed(Project::SerializeToString(project.Settings()),"project",named,error)&&Project::ParseFromString(named,parsed,error)&&parsed.runtimeAssets==project.Settings().runtimeAssets&&parsed.exportAssetPolicy=="closure","named/legacy export roots round trip");
   exportOptions.destination=(out/"closure").string();Check(ExportProject(project,exportOptions,result,error)&&result.assetCount==4,"explicit dynamic/save root transitive closure: "+error);
@@ -73,8 +74,23 @@ int main(int argc,char** argv){
   AssetDatabase before,after;before.Scan(project.RootDir(),project.AssetsDir());after.Scan((out/"closure").string(),(out/"closure/Assets").string());
   Check(before.Find(texture)&&after.Find(texture)&&after.Find(shared)&&after.Find(texture)->id!=after.Find(shared)->id,"dedup preserves logical identity");
   const auto acceptedReport=Read(out/"closure/DEPENDENCIES.json");
+  for (const auto& entry : acceptedReport.at("included")) {
+      const auto file=out/"closure"/entry.at("path").get<std::string>();
+      Check(entry.at("sha256")==Hash(file) && entry.at("bytes")==fs::file_size(file),
+            "each package payload matches the dependency report including deduplicated aliases");
+  }
   {std::string sourceIdentity,packageIdentity;Project packaged;
    Check(packaged.Load((out/"closure/game.judasproj").string(),error)&&ComputeSaveContentFingerprint(project,before,{"Scenes/start.judas"},sourceIdentity,error)&&ComputeSaveContentFingerprint(packaged,after,{"Scenes/start.judas"},packageIdentity,error)&&sourceIdentity==packageIdentity,"pruned closure and packaging settings preserve source save content identity: "+error);
+   auto variant=acceptedReport;
+   variant["excluded"][0]["type"]=AssetTypeName(AssetType::Terrain);
+   Write(out/"closure/DEPENDENCIES.json",variant);
+   Check(ComputeSaveContentFingerprint(packaged,after,{"Scenes/start.judas"},packageIdentity,error)
+         && packageIdentity!=sourceIdentity,"excluded terrain contributes its type to save identity");
+   variant["excluded"][0]["type"]="not-a-real-asset-type";
+   Write(out/"closure/DEPENDENCIES.json",variant);
+   Check(!ComputeSaveContentFingerprint(packaged,after,{"Scenes/start.judas"},packageIdentity,error),
+         "unknown package asset types still rejected");
+   Write(out/"closure/DEPENDENCIES.json",acceptedReport);
    auto legacySettings=project.Settings();legacySettings.saveIdentity.clear();legacySettings.exportAssetPolicy="all";legacySettings.runtimeAssets.clear();
    // New projects explicitly request no Android permissions. The pre-M68
    // settings stream had no permissions field at all, even for desktop saves.

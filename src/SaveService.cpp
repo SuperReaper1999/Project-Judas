@@ -67,7 +67,7 @@ bool ComputeSaveContentFingerprint(const Project& project,const AssetDatabase& a
    if(data.at("version")!=1||!data.at("excluded").is_array()||data.at("excluded").size()>65536)throw std::runtime_error("invalid package exclusion report");
    for(const auto& entry:data.at("excluded")){
     auto id=entry.at("id").get<std::string>(),type=entry.at("type").get<std::string>(),hash=entry.at("sha256").get<std::string>();bool known=false;
-    for(int i=0;i<=int(AssetType::SpriteSheet);++i)known|=type==AssetTypeName(AssetType(i));
+    for(int i=0;i<=int(AssetType::Terrain);++i)known|=type==AssetTypeName(AssetType(i));
     if(!IsValidAssetId(id)||!known||hash.size()!=64||hash.find_first_not_of("0123456789abcdef")!=std::string::npos||!records.emplace(id,std::make_pair(type,hash)).second)throw std::runtime_error("invalid/duplicate package excluded asset identity");
    }
   }
