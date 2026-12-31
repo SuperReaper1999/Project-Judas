@@ -1,12 +1,18 @@
 #include "EngineHost.h"
+#include "AssetCook.h"
 #include "Project.h"
+#include "ScreenshotWriter.h"
 #include "SpriteAnimation.h"
 #include "editor/AssetBrowserPanel.h"
+#include "editor/AssetCookPanelTask.h"
+#include "editor/AssetPublicationWorkflow.h"
 #include "editor/EditorDocument.h"
 #include "editor/EditorPanels.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +20,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -48,6 +55,138 @@ void Bitmap(const std::filesystem::path &path) {
     }
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+}
+
+void Recook(Project &project, EngineHost &host) {
+    namespace fs = std::filesystem;
+    auto &assets = host.Assets();
+    auto &resources = host.Resources();
+    auto &renderer = host.GetRenderer();
+    resources.WaitForAll();
+    const auto folder = fs::path(project.AssetsDir());
+    const auto input = (folder / "source.png").string();
+    const auto output = (folder / "stable.judastex").string();
+    const auto material = (folder / "linked.judasmat").string();
+    const auto sprite = (folder / "linked.judassprite").string();
+    const auto unrelated = (folder / "plain.judasmat").string();
+    std::string error;
+    auto image = [&](unsigned channel) {
+        std::vector<unsigned char> rgb(128 * 128 * 3);
+        for (size_t i = channel; i < rgb.size(); i += 3) rgb[i] = 255;
+        if (!WriteRgbPng(input, 128, 128, rgb)) throw std::runtime_error("Recook fixture image");
+    };
+    AssetCookSettings settings;
+    settings.textureMode = 1;
+    image(0);
+    AssetRecord texture, linked, sheet, plain;
+    if (!CookAssetFile(input, output, settings, error) || !assets.Track(output, texture, error))
+        throw std::runtime_error(error);
+    MaterialDefinition m;
+    m.model = MaterialModel::Unlit;
+    m.maps[0].asset = texture.id;
+    SpriteSheet s;
+    s.texture = texture.id;
+    s.width = s.height = 128;
+    s.frames.push_back({"whole", "Whole", {0, 0, 128, 128}, {.5f, .5f}});
+    if (!SaveMaterial(material, m, error) || !assets.Track(material, linked, error) ||
+        !SaveSpriteSheet(sprite, s, error) || !assets.Track(sprite, sheet, error) ||
+        !SaveMaterial(unrelated, MaterialDefinition{}, error) || !assets.Track(unrelated, plain, error))
+        throw std::runtime_error(error);
+    auto publish = [&](unsigned edge, unsigned channel) {
+        image(channel);
+        auto task = std::make_shared<AssetCookPanelTask>();
+        task->root = project.RootDir();
+        task->source = input;
+        task->destination = output;
+        settings.maxTextureSize = edge;
+        if (!PrepareAssetCook(input, output, settings, task->bytes, task->recipe, error))
+            throw std::runtime_error(error);
+        task->ready.store(true);
+        EditorPanelState state;
+        state.project = &project;
+        state.assets = &assets;
+        state.resources = &resources;
+        state.assetCookTask = task;
+        EditorRequests requests;
+        PumpEditorAssetWorkflow(state, requests);
+        Check(state.status == "Updated cooked generation; stable ID retained" &&
+                  requests.trackAssetPath.empty() && CookedAssetFresh(output, error),
+              "editor publishes a new texture generation under the same ID");
+    };
+    auto visible = [&](unsigned channel) {
+        auto handle = resources.TryGetMaterial(linked.id);
+        if (!handle.IsValid()) return false;
+        renderer.SetSceneAppearance(true, 1, {}, 1, {1, 0, 0, 0}, false);
+        renderer.BeginFrame(800, 600);
+        renderer.SetCamera(glm::lookAt(glm::vec3(0, 0, 8), glm::vec3(0), glm::vec3(0, 1, 0)),
+                           glm::ortho(-4.f, 4.f, -3.f, 3.f, .1f, 20.f));
+        renderer.SetMaterialBindings({{handle, {}}});
+        renderer.DrawBox({0, 0, 0}, {1, 0, 0, 0}, {1, 1, .2f}, {1, 1, 1});
+        renderer.SetMaterialBindings({});
+        renderer.EndFrame();
+        std::vector<unsigned char> pixels;
+        renderer.CaptureFrame(800, 600, pixels);
+        constexpr size_t center = 3 * (300 * 800 + 400);
+        return pixels.size() == 800 * 600 * 3 && pixels[center + channel] > pixels[center + 1 - channel] + 80;
+    };
+    resources.RequestMaterial(linked.id);
+    resources.RequestMaterial(plain.id);
+    resources.GetSpriteSheet(sheet.id, error);
+    host.Jobs().WaitAll();
+    resources.Pump(0);
+    const auto stale = resources.Stats().staleDiscarded;
+    Check(resources.StateOf(linked.id) == ResourceState::CpuReady &&
+              resources.StateOf(sheet.id) == ResourceState::CpuReady &&
+              resources.StateOf(plain.id) == ResourceState::CpuReady, "three decoded entries await upload");
+    publish(64, 1);
+    resources.WaitForAll();
+    const auto greenBytes = resources.BytesOf(linked.id);
+    const auto unaffected = resources.TryGetMaterialDefinition(plain.id);
+    Check(unaffected && resources.Stats().staleDiscarded == stale + 2 && greenBytes && visible(1),
+          "only dependent CPU-ready results are superseded and the refreshed material renders green");
+    Check(!resources.GetSpriteSheet(sheet.id, error) && error.find("dimensions") != std::string::npos,
+          "stale sprite dimensions fail instead of publishing the old sheet");
+    publish(128, 0);
+    resources.RequestMaterial(linked.id);
+    resources.GetSpriteSheet(sheet.id, error);
+    resources.WaitForAll();
+    Check(resources.GetSpriteSheet(sheet.id, error) && resources.BytesOf(linked.id) > greenBytes &&
+              visible(0), "ready material and failed sheet refresh after restoring original dimensions");
+
+    resources.Release(linked.id);
+    std::ofstream(output, std::ios::binary) << "bad";
+    resources.RequestMaterial(linked.id);
+    resources.WaitForAll();
+    Check(resources.StateOf(linked.id) == ResourceState::Failed &&
+              !resources.TryGetMaterialDefinition(linked.id), "invalid cooked map leaves a cached failure");
+    publish(64, 1);
+    resources.RequestMaterial(linked.id);
+    resources.WaitForAll();
+    Check(resources.BytesOf(linked.id) == greenBytes && visible(1),
+          "repairing a failed map rebuilds its material without a rescan");
+
+    // Pause after the old pixels are decoded but before the worker has finished.
+    resources.Release(linked.id);
+    auto gate = std::make_shared<std::atomic<int>>(0);
+    resources.SetTrace([gate, id = linked.id](const ResourceTraceEvent &event) {
+        if (event.asset != id || event.point != ResourceTracePoint::DecodeEnd) return;
+        gate->store(1);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (gate->load() == 1 && std::chrono::steady_clock::now() < end)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    });
+    resources.RequestMaterial(linked.id);
+    resources.SetTrace({});
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!gate->load() && std::chrono::steady_clock::now() < end)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Check(gate->load() && resources.StateOf(linked.id) == ResourceState::Loading,
+          "material worker holds an old decode across publication");
+    publish(128, 0);
+    gate->store(2);
+    resources.WaitForAll();
+    Check(visible(0) && resources.TryGetMaterialDefinition(plain.id) == unaffected,
+          "active worker cannot install stale pixels and unrelated material remains resident");
 }
 } // namespace
 
@@ -277,6 +416,7 @@ int main() try {
     ImGui::Render();
     ResetEditorAssetThumbnails(state);
     ImGui::DestroyContext();
+    Recook(project, host);
     std::printf("Asset thumbnails: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 } catch (const std::exception &error) {

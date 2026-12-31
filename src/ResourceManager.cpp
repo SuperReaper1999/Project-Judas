@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <set>
 #include <system_error>
 #include <limits>
 
@@ -130,6 +131,17 @@ struct ResourceManager::MaterialDecodes {
     std::mutex mutex;
     const std::uint64_t limit;
     std::atomic<std::size_t> used{0};
+
+    // Owner thread only. A published replacement closes this batch to new
+    // consumers. The worker's parsed bindings are inspected only after join.
+    std::set<AssetId> replacedImages;
+    bool superseded(const LoadTask& task) const {
+        if (replacedImages.empty()) return false;
+        if (task.material)
+            for (const auto& map : task.material->maps)
+                if (replacedImages.count(map.asset)) return true;
+        return task.spriteSheet && replacedImages.count(task.spriteSheet->texture);
+    }
 };
 
 // The CPU stage: file read + decode. Runs on a worker (async) or on the
@@ -292,8 +304,10 @@ ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expe
         return entry;
     }
     entry.state = ResourceState::Queued;
-    if (expected == AssetType::Material) {
-        if (!m_inFlight.empty() && m_inFlight.back()->dependencies == task->dependencies)
+    if (expected == AssetType::Material || expected == AssetType::SpriteSheet) {
+        if (!m_inFlight.empty() && m_inFlight.back()->type == expected &&
+            m_inFlight.back()->dependencies == task->dependencies &&
+            m_inFlight.back()->materialDecodes->replacedImages.empty())
             task->materialDecodes = m_inFlight.back()->materialDecodes;
         if (!task->materialDecodes)
             task->materialDecodes = std::make_shared<MaterialDecodes>(m_budgetBytes);
@@ -342,6 +356,15 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
         return;
     }
     if (!task->succeeded) {
+        // Failed loads are cached too. Keep only dependency metadata so a
+        // repaired image can invalidate the failure without retaining pixels.
+        if (task->material)
+            entry.materialDefinition = std::make_shared<MaterialDefinition>(MaterialSettings(*task->material));
+        if (task->spriteSheet) {
+            auto binding = std::make_shared<SpriteSheet>();
+            binding->texture = task->spriteSheet->texture;
+            entry.spriteSheet = std::move(binding);
+        }
         Fail(entry, task->error.empty() ? std::string("load failed") : task->error);
         return;
     }
@@ -364,6 +387,7 @@ void ResourceManager::CompleteTask(Entry& entry, const std::shared_ptr<LoadTask>
             entry.material = m_renderer->CreateMaterial(*task->material);
             if (!entry.material.IsValid()) {
                 entry.bytes = 0;
+                entry.materialDefinition = std::make_shared<MaterialDefinition>(MaterialSettings(*task->material));
                 Fail(entry, "material upload failed");
                 return;
             }
@@ -606,6 +630,21 @@ void ResourceManager::Pump(std::size_t maxUploads) {
             finished = stage == 2;
         }
         if (!finished) { ++i; continue; }
+        if (entry && entry->task == task && !task->cancelled && task->materialDecodes &&
+            task->materialDecodes->superseded(*task)) {
+            // Preserve the outstanding request (including a caller that only
+            // polls StateOf). Retire it before Begin can reallocate m_inFlight.
+            const auto stale = task;
+            ++m_stats.staleDiscarded;
+            TraceTask(*stale, ResourceTracePoint::StaleDiscarded);
+            if (m_jobs && stale->job.IsValid()) m_jobs->Forget(stale->job);
+            m_inFlight.erase(m_inFlight.begin() + static_cast<std::ptrdiff_t>(i));
+            entry->task.reset();
+            ++entry->generation;
+            entry->state = ResourceState::Unloaded;
+            Begin(stale->id, stale->type, stale->priority);
+            continue;
+        }
         if (entry && entry->task == task && task->succeeded && !task->cancelled && uploads >= maxUploads) {
             // Upload budget for this frame spent; the data waits.
             if (entry->state != ResourceState::CpuReady) {
@@ -951,7 +990,23 @@ std::shared_ptr<const NavigationData> ResourceManager::GetNavigation(const Asset
 
 std::optional<MaterialDefinition> ResourceManager::TryGetMeshMaterial(const AssetId& id,unsigned slot)const{auto it=m_entries.find(id);if(it==m_entries.end()||it->second.state!=ResourceState::Ready||slot>=it->second.meshPrimitives.size())return {};int index=it->second.meshPrimitives[slot].material;if(index<0||size_t(index)>=it->second.meshMaterials.size())return {};return it->second.meshMaterials[index];}
 
-void ResourceManager::Invalidate(const AssetId& id){m_visualBounds.erase(id);std::vector<AssetId> dependent;for(auto& [key,e]:m_entries)if(e.materialDefinition)for(auto& map:e.materialDefinition->maps)if(map.asset==id){dependent.push_back(key);break;}Release(id);for(auto& key:dependent)Release(key);}
+void ResourceManager::Invalidate(const AssetId& id) {
+    m_visualBounds.erase(id);
+    const auto* current = m_assets ? m_assets->Find(id) : nullptr;
+    for (const auto& task : m_inFlight)
+        if (task->materialDecodes &&
+            ((current && current->type == AssetType::Texture) || task->dependencies->count(id)))
+            task->materialDecodes->replacedImages.insert(id);
+    std::vector<AssetId> dependent;
+    for (const auto& [key, entry] : m_entries) {
+        if (entry.spriteSheet && entry.spriteSheet->texture == id) dependent.push_back(key);
+        if (entry.materialDefinition)
+            for (const auto& map : entry.materialDefinition->maps)
+                if (map.asset == id) { dependent.push_back(key); break; }
+    }
+    Release(id);
+    for (const auto& key : dependent) Release(key);
+}
 
 ResourceState ResourceManager::RequestFont(const AssetId& id,JobPriority p){if(id.empty())return ResourceState::Unloaded;auto& e=Begin(id,AssetType::Font,p);return TypeMismatch(e.state,e.type,AssetType::Font)?ResourceState::Failed:e.state;}
 ResourceState ResourceManager::RequestCatalog(const AssetId& id,JobPriority p){if(id.empty())return ResourceState::Unloaded;auto& e=Begin(id,AssetType::Catalog,p);return TypeMismatch(e.state,e.type,AssetType::Catalog)?ResourceState::Failed:e.state;}
