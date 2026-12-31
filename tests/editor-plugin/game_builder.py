@@ -47,7 +47,10 @@ def build():
                    kit/'examples/GameBuilder.c','-o',bundle/'plugin.so'])
     (bundle/'plugin.json').write_text(json.dumps(dict(schema=1,id='builder',version=1)))
     panels=subprocess.check_output([sys.executable,'-B',kit/'bundle.py',bundle],text=True).strip()
-    assert 'builder game saved: PASS' in editor('opengl','builder',JUDAS_EDITOR_PLUGINS=panels)
+    # Measure first-open sizing before the harness docks the panel. An earlier
+    # run may have saved the narrow hierarchy dock in the desktop profile.
+    assert 'builder game saved: PASS' in editor('opengl','builder',JUDAS_EDITOR_PLUGINS=panels,
+                                              XDG_DATA_HOME=str(work/'builder-data'))
     run('validate',[sdk/'judas_scene_author','--validate','scene',scene])
     after=sources()
     assert {k for k in before if before[k]!=after[k]}=={'Scenes/main.judas'}
