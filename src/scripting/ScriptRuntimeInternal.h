@@ -394,12 +394,21 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
     }
     template<class F> void VisitFrameSlots(const char *name, F visit, bool snapshotMembers = false) {
         const auto order = FrameSlots();
+        // Reusing the same entity/slot key does not grant a new instance the
+        // previous instance's place in this phase.
+        const auto firstNewGeneration = nextGeneration;
+        const auto resolve = [&](const FrameSlot &slot) -> Instance * {
+            if (order == frameOrder)
+                return slot.instance;
+            auto *live = FindSlot(slot.key);
+            return live && live->generation < firstNewGeneration ? live : nullptr;
+        };
         for (const auto &slot : *order) {
             // Keep phase order when an earlier callback changes the world.
             // Once invalidated, resolve by key for the rest of this snapshot.
             if (snapshotMembers && !slot.instance)
                 continue;
-            auto *i = order == frameOrder ? slot.instance : FindSlot(slot.key);
+            auto *i = resolve(slot);
             if (!i)
                 continue;
             // A started event-only slot needs no world lookup on a miss.
@@ -411,6 +420,23 @@ struct ScriptSystem::Impl : ScriptBindings::RuntimeServices {
             if (!i->started) {
                 i->started = true;
                 Callback(*i, i->loaded ? "restore" : "start");
+                // Startup can destroy this owner or an ancestor. The script
+                // map can retain the old node until the next synchronization.
+                i = resolve(slot);
+                if (!i || i->fault)
+                    continue;
+                if (world) {
+                    const auto *owner = world->RuntimeDefinition(slot.key.first);
+                    if (!owner)
+                        continue;
+                    const auto matches = [&](const auto &s) {
+                        return s.enabled && s.id == slot.key.second && s.asset == i->slot.asset &&
+                               s.properties == i->slot.properties;
+                    };
+                    if (order != frameOrder &&
+                        std::none_of(owner->scripts.begin(), owner->scripts.end(), matches))
+                        continue;
+                }
             }
             visit(*i);
         }

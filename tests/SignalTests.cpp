@@ -33,8 +33,61 @@ export default class {
  start(){this.register();} restore(){this.state.restores++;this.register();}
  onSignal(e){this.state.delivery=++delivery;this.state.received.push({n:e.payload.n,phase:e.phase,fixed:time.fixed,dt:time.delta,sender:e.senderId,slot:e.senderSlot,alive:!!e.sender});e.payload.n=-100;}
 })JS";
+void RetirementDuringStartup() {
+    Fixture f;
+    auto retiring = f.Script("retireOnStart", R"JS(export default class {
+        constructor({entity}){this.entity=entity;this.state={};}
+        start(){(this.entity.parent || this.entity).destroy();}
+        restore(){(this.entity.parent || this.entity).destroy();}
+        uiUpdate(){throw Error('uiUpdate after retirement');}
+        update(){throw Error('update after retirement');}
+        fixedUpdate(){throw Error('fixedUpdate after retirement');}
+    })JS");
+    const auto self = f.Add(retiring);
+    f.scene.Find(self)->scripts.push_back({2,retiring,true,"{}"});
+    const auto parent = f.scene.CreateObject("Parent").id;
+    f.scene.Find(parent)->render = SceneRenderComponent{};
+    const auto child = f.Add(retiring);
+    f.scene.Find(child)->parent = parent;
+    const auto peer = f.Add(f.Script("livePeer", R"JS(export default class {
+        constructor(){this.state={};}
+        start(){this.state.phase='start';}
+        restore(){this.state.phase='restore';}
+        uiUpdate(){this.state.visit='ui';}
+        update(){this.state.visit='frame';}
+        fixedUpdate(){this.state.visit='fixed';}
+    })JS"));
+    for (bool resume : {false, true}) {
+        for (const std::string phase : {"ui", "frame", "fixed"}) {
+            RuntimeWorld world;
+            if (!world.Build(f.scene, &f.resources, f.error)) {
+                Check(false, "build startup retirement scene");
+                return;
+            }
+            if (resume)
+                Check(world.RestoreScriptState({{self,1,"{}"},{self,2,"{}"},{child,1,"{}"},{peer,1,"{}"}},
+                                               f.error, true), "install resumed slots before dispatch");
+            if (phase == "ui") world.UpdateUIScripts(&f.input, .02f);
+            else if (phase == "frame") world.UpdateScripts(&f.input, .02f);
+            else world.FixedScripts(&f.input, 1.f/60);
+            Check(!world.RuntimeDefinition(self) && !world.RuntimeDefinition(parent) &&
+                  !world.RuntimeDefinition(child), "startup retires owner and child-owned hierarchy");
+            Check(world.Scripts() && world.Scripts()->Diagnostics().empty(),
+                  "no callbacks on retired owners in their first phase");
+            if (world.Scripts()) {
+                auto states = world.Scripts()->Capture();
+                Check(states.size() == 1 && states[0].entity == peer &&
+                      Json::parse(states[0].json)["phase"] == (resume ? "restore" : "start") &&
+                      Json::parse(states[0].json)["visit"] == phase,
+                      "surviving peer still starts and runs the same phase");
+            }
+            world.Destroy();
+        }
+    }
+}
 int main(){
     fs::remove_all(".cache/m73-fixture");
+    RetirementDuringStartup();
     {
         Fixture f;auto r=f.Script("receiver",receiver);auto a=f.Add(r,7);f.scene.Find(a)->scripts.push_back({3,r,true,"{}"});auto b=f.Add(r);
         auto p=f.Script("publisher",R"JS(import {signals,world} from 'judas';export default class {constructor(){this.state={};}fixedUpdate(){if(this.state.done)return;this.state.done=true;let p={n:1};this.state.a=signals.emit('pulse',p);p.n=99;this.state.b=signals.send(world.entity('2'),'pulse',{n:2});this.state.none=signals.emit('absent',{n:3});this.state.stats=signals.stats;}})JS");
