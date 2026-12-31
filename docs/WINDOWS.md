@@ -23,11 +23,7 @@ indefinitely.
 
 Windows instructions below apply to independent source builds. There is no supported Windows SDK distribution.
 
-Windows 11 Smart App Control blocked components of the tested
-[native source build](https://github.com/SuperReaper1999/Project-Judas/issues/34)
-and [unsigned exported game](https://github.com/SuperReaper1999/Project-Judas/issues/36).
-Both issues are closed as Not planned. Disabling or weakening Windows security
-is neither a supported installation requirement nor a recommendation.
+Windows 11 Smart App Control can block a [native source build](https://github.com/SuperReaper1999/Project-Judas/issues/34) or [unsigned exported game](https://github.com/SuperReaper1999/Project-Judas/issues/36). Keep Windows security protections enabled. Use the supported Linux distribution if execution is blocked.
 
 ## Build natively
 

@@ -179,7 +179,7 @@ Use the Linux APK builder above with `--abis arm64-v8a` to produce a single-ABI
 APK. The separate conversion step needs only that trusted local APK, the Python
 tools from this checkout, Java on PATH, Build Tools 36.0.0 and a local
 [Google bundletool all-in-one JAR](https://github.com/google/bundletool/releases/tag/1.18.3).
-The tested 1.18.3 JAR has SHA-256
+Verify the 1.18.3 JAR against SHA-256
 `a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29`.
 The normal APK workflow has no bundletool dependency.
 

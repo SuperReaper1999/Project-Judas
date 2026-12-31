@@ -1,7 +1,6 @@
 /** Current Alpha JudasJS public module. See JUDASJS.md and engine-version.json.
- * M98/M99 operator acceptance recorded 2026-10-17; later checks do not imply human acceptance.
- * M99 physical-phone testing used Android-to-Linux USB forwarding; Wi-Fi remains unvalidated.
- * Platform and hardware qualification are recorded separately in ALPHA_SUPPORT_MATRIX.md / WINDOWS.md.
+ * See ALPHA_SUPPORT_MATRIX.md and WINDOWS.md for platform support.
+ * Network APIs do not provide NAT traversal or guarantee LAN reachability.
  * Tooling only, no TS runtime. Ordinary returned objects are detached snapshots.
  */
 /** Queue a direct async function. Its promise must settle within this checkpoint. */
@@ -853,12 +852,12 @@ declare module "judas" {
     ignore(entities: Entity[]): boolean;
   }
   /**
-   * M70 serializable configuration tuple, not an ordinary object Vec3.
+   * Serializable configuration tuple, not an ordinary object Vec3.
    * configureIK/ikTargets and physical-mode placement require exactly three finite components.
    * Live transforms, physics/motor vectors and returned snapshots still use Vec3 objects.
    */
   export type PoseVector = [x: number, y: number, z: number];
-  /** M70 configuration quaternion tuple in x,y,z,w order, not an object Quat. */
+  /** Configuration quaternion tuple in x,y,z,w order, not an object Quat. */
   export type PoseQuaternion = [x: number, y: number, z: number, w: number];
   export type PhysicalAnimationMode = "animation" | "partial" | "active" | "passive";
   export interface PhysicalAnimationRegion {
@@ -871,7 +870,7 @@ declare module "judas" {
   export interface PhysicalAnimationSettings { enabled?: boolean; regions: PhysicalAnimationRegion[] }
   export interface PhysicalAnimationModeOptions {
     fade?: number; motorHandoff?: boolean; resumeMotor?: boolean; maxRecoveryDistance?: number;
-    /** Explicit world placement uses M70 array tuples, not object TransformPatch fields. */
+    /** Explicit world placement uses Pose array tuples, not object TransformPatch fields. */
     placement?: {position: PoseVector; rotation: PoseQuaternion};
   }
   export interface PhysicalAnimationDrive {
@@ -899,7 +898,7 @@ declare module "judas" {
     settleSeconds?: number; attemptSeconds?: number; referenceSeconds?: number; gravityCoherence?: number;
     stepTrigger?: number; stepReach?: number; stepHeight?: number; stepSeconds?: number; touchdownTolerance?: number;
     transferLoadFraction?: number; transferRadiusFraction?: number; transferSeconds?: number; maximumSteps?: number;
-    /** Numeric M39 masks; planning excludes sensors and the whole articulation. */
+    /** Numeric collision masks; planning excludes sensors and the whole articulation. */
     includeLayers?: number; excludeLayers?: number; requiredTags?: number; excludedTags?: number;
   }
   export interface BalanceOptions { stepping?: boolean; effort?: boolean; motorHandoff?: boolean }
@@ -920,7 +919,7 @@ declare module "judas" {
     leave(seconds?: number): boolean;
     /** Setter only; read is undefined. */
     set enabled(value: boolean);
-    /** Opt in to external mapped-body M42 callbacks on owner scripts. Default false; not aggregate events. */
+    /** Opt in to external mapped-body contact callbacks on owner scripts. Default false; not aggregate events. */
     receiveContactEvents: boolean;
     body(joint: string): Entity | null;
     contactImpulse(joint: string, support: Entity): number | null;
@@ -958,7 +957,7 @@ declare module "judas" {
   }
   export interface FullBodyIKTarget {
     id: string; chain: string; enabled?: boolean; space?: "model" | "world";
-    /** M70 array tuples in the selected space; orientation participates only when weighted. */
+    /** Pose array tuples in the selected space; orientation participates only when weighted. */
     position?: PoseVector; orientation?: PoseQuaternion;
     positionWeight?: number; orientationWeight?: number;
     /** Effector-local contact frame. */ offset?: PoseVector; frame?: PoseQuaternion;

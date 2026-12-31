@@ -36,16 +36,12 @@ everyone else's physical world. Stop/restart the project for a fresh round.
 
 Host on the desktop and enter its LAN **IPv4** address in the phone's Server
 field before Join. Use the same project/package content and port **27999**.
-Allow the selected port through the host firewall. This does not configure NAT,
-port forwarding or relay services. The initial demo supports one active guest
-operator; extra connected peers can observe but are not assigned more avatars.
+Use a trusted network where the phone can reach that port directly. The workshop provides no NAT traversal or relay. The host assigns the amber operator to the first connected remote peer. Other peers can observe but have no additional avatars.
 
 Touch: drag in the lower-left arena area (above the footer), touch lower-right
 to shove. Host/Join/Disconnect/address controls are normal Judas runtime UI.
 Portrait uses the same overhead camera policy; landscape is easier to play.
-The operator accepted physical Android-to-Linux play over USB forwarding on
-2026-10-17; [scope and candidate](../../docs/qualification/baseline.json).
-Test each target network independently. Windows is unsupported.
+Loopback and USB forwarding bypass the Wi-Fi route. To check a real LAN, move a crate from the phone, confirm the same result on the host, then disconnect and join again over that network. See [network limits](../../docs/NETWORKING.md) and [supported platforms](../../docs/ALPHA_SUPPORT_MATRIX.md).
 
 ## Launch configuration
 

@@ -814,7 +814,8 @@
     ],
     "projects/connected_workshop/README.md": [
       "projects/connected_workshop/connected_workshop.judasproj",
-      "projects/connected_workshop/Assets/scripts/game.js"
+      "projects/connected_workshop/Assets/scripts/game.js",
+      "projects/connected_workshop/launch_local.py"
     ],
     "projects/construction_crawler/README.md": [
       "projects/construction_crawler/Crawler_Yard.judasproj",
@@ -1218,7 +1219,9 @@
   "reviewScope": {
     "basis": "Source and fixture review against sourceRevision. Each entry names a contract or usage check. Corresponding paths are in guides. The disposition refers to the handbook correction after c307a8371.",
     "checks": "Historical narrative, usage, stated limits, local links and plain paths including generated examples. API header is generated separately.",
-    "limits": "Representative static checks, not execution of each workflow or confirmation of every sentence. Generated and user-supplied paths require the described setup. Device behavior, subjective quality and performance require separate testing. The local hinge response is a review candidate."
+    "limits": "Representative static checks, not execution of each workflow or confirmation of every sentence. Generated and user-supplied paths require the described setup. Device behavior, subjective quality and performance require separate testing. The local hinge response is a review candidate.",
+    "declarations": "Platform limits belong to the support matrix. The type declarations are tooling only. Network reachability is not an API guarantee.",
+    "disposition": "Revised means edited during either corrective review after c307a8371. Retained means inspected without edits in those reviews."
   },
   "semanticReview": {
     "README.md": {
@@ -1242,8 +1245,8 @@
       "guide": "retained"
     },
     "docs/ANDROID.md": {
-      "check": "Configure the Android SDK and orientation before packaging.",
-      "guide": "revised"
+      "guide": "revised",
+      "check": "The separate AAB step expects a trusted local bundletool JAR in addition to the APK toolchain."
     },
     "docs/ANIMATION.md": {
       "check": "Mix skeletal contributors before reading the pose.",
@@ -1494,8 +1497,8 @@
       "guide": "revised"
     },
     "docs/PERSISTENCE.md": {
-      "check": "Editor progress slots and ordinary progress slots use distinct roots.",
-      "guide": "retained"
+      "guide": "revised",
+      "check": "Persistent voices restore cursor state subject to decoder seek accuracy. Effect tails are transient."
     },
     "docs/PHYSICAL_CONSTRAINT_BATCH.md": {
       "check": "Constraint participants submit bounded work.",
@@ -1650,8 +1653,8 @@
       "guide": "retained"
     },
     "docs/WINDOWS.md": {
-      "check": "Windows packaging tools do not establish distribution support.",
-      "guide": "revised"
+      "guide": "revised",
+      "check": "Independent source builds have no supported Windows SDK or trust guarantee."
     },
     "docs/WINDOWS_CROSS_BUILD.md": {
       "check": "Cross-build export needs matching host tools.",
@@ -1878,8 +1881,8 @@
       "guide": "retained"
     },
     "projects/connected_workshop/README.md": {
-      "check": "Configure the server address before joining.",
-      "guide": "retained"
+      "check": "The launcher uses loopback. The host gives entity 101 to the first connected remote peer. LAN reachability requires a separate check.",
+      "guide": "revised"
     },
     "projects/construction_crawler/README.md": {
       "check": "Separate lever inputs drive the two sides.",

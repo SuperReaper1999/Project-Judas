@@ -168,8 +168,7 @@ rebuild. Matching one recorded route does not imply universal exact replay.
   one-shot sounds, reverb/filter memory, render targets, atlases, UI focus/cursor
   and diagnostic history deliberately reconstruct or clear.
 - Persistent authored voices use ordinary cursor seek/prefill, settings and bus
-  fade control. Stream seek accuracy is codec/backend limited; the tested FLAC
-  cursor is within 10 ms. No waveform/tail phase continuity is claimed. Machine
+  fade control. Stream seek accuracy depends on the codec and backend. Check the cursor on your target device. Waveform phase and effect tails do not resume exactly.
   output device/master gain remain current preferences; project groups are saved.
 - Save does not change region eviction policy. Required articulation families
   retain their existing pins. Changed unloaded regions remain suspended until an
