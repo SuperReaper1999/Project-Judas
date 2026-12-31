@@ -70,6 +70,11 @@ struct EditorMaterialDraft {
     bool Dirty() const { return !saved.empty() && SerializeMaterial(value) != saved; }
 };
 
+struct EditorCatalogDraft {
+    std::string id, path, sourceHash, metadataHash, error;
+    std::vector<char> buffer;
+};
+
 struct EditorAssetBrowserState {
     std::string library;
     std::set<std::string> favourites;
@@ -78,12 +83,14 @@ struct EditorAssetBrowserState {
     char query[192]{};
     int pickerFilter = 0;
     std::map<std::string, EditorMaterialDraft> drafts;
+    EditorCatalogDraft catalog;
     void BindLibrary(const std::string &root) {
         if (library == root) return;
         library = root;
         favourites.clear();
         recent.clear();
         drafts.clear();
+        catalog = {};
         collection = 0;
     }
     void Remember(const std::string &id) {

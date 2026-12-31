@@ -20,6 +20,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 
 using namespace EditorPanelWidgets;
 #include "../../third_party/nlohmann/json.hpp"
@@ -33,8 +34,79 @@ using namespace EditorPanelWidgets;
 #include "Environment.h"
 #include "ModelCook.h"
 #include "NamedAuthoring.h"
+#include "PlatformServices.h"
 #include "PoseComposition.h"
+#include "SceneFingerprint.h"
 #include "SpriteSheetEditor.h"
+
+namespace {
+bool ReadCatalogDraft(const AssetRecord &record, EditorCatalogDraft &draft) {
+    // Read one byte beyond the parser limit. Never offer a truncated prefix as
+    // an editable draft, including sources containing an embedded NUL.
+    std::error_code ec;
+    if (record.missing || !std::filesystem::is_regular_file(record.path, ec)) {
+        draft.error = "Catalog source is missing or unavailable.";
+        return false;
+    }
+    std::vector<char> bytes(2 * 1024 * 1024 + 1);
+    std::ifstream input(record.path, std::ios::binary);
+    input.read(bytes.data(), std::streamsize(bytes.size()));
+    const auto count = input.gcount();
+    if (!input.eof() || input.bad() || std::memchr(bytes.data(), 0, count)) {
+        draft.error = "Cannot read the complete catalog (2 MiB maximum, no embedded NUL).";
+        return false;
+    }
+    std::string meta;
+    if (!record.readOnly && !SceneFingerprintSha256File(record.path + kAssetMetaExtension, meta, draft.error))
+        return false;
+    draft.metadataHash = std::move(meta);
+    draft.sourceHash = SceneFingerprintSha256({bytes.data(), size_t(count)});
+    draft.buffer = std::move(bytes);
+    draft.error.clear();
+    return true;
+}
+
+bool PublishCatalog(const AssetRecord &record, EditorCatalogDraft &draft) {
+    auto &error = draft.error;
+    if (record.missing || record.readOnly || draft.buffer.empty() || record.id != draft.id ||
+        record.path != draft.path) {
+        error = "Catalog is unavailable or read-only.";
+        return false;
+    }
+    Catalog parsed;
+    const std::string text(draft.buffer.data());
+    if (!ParseCatalog(text, parsed, error)) return false;
+    namespace fs = std::filesystem;
+    std::string stage;
+    try {
+        stage = CreateImportStagingFile(record.path);
+        std::ofstream file(stage, std::ios::binary);
+        file.write(text.data(), std::streamsize(text.size()));
+        file.close();
+        if (!file) throw std::runtime_error("Cannot stage the complete catalog.");
+        // A rescan or preview refresh is not permission to replace new bytes.
+        const auto sidecar = record.path + kAssetMetaExtension;
+        std::string source, meta, id, provenance;
+        AssetType type;
+        if (!fs::is_regular_file(fs::symlink_status(record.path)) ||
+            !fs::is_regular_file(fs::symlink_status(sidecar)) ||
+            !AssetDatabase::ReadMeta(sidecar, id, type, provenance, error) ||
+            id != record.id || type != AssetType::Catalog || provenance != record.source ||
+            !SceneFingerprintSha256File(sidecar, meta, error) || meta != draft.metadataHash ||
+            !SceneFingerprintSha256File(record.path, source, error) || source != draft.sourceHash)
+            throw std::runtime_error("Catalog or metadata changed. Draft retained. Reload before saving.");
+        ReplaceStagedFile(stage, record.path);
+    } catch (const std::exception &e) {
+        std::error_code ignored;
+        if (!stage.empty()) fs::remove(stage, ignored);
+        error = e.what();
+        return false;
+    }
+    draft.sourceHash = SceneFingerprintSha256(text);
+    error.clear();
+    return true;
+}
+} // namespace
 
 void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorRequests &requests,
                       const AssetDatabase &db) {
@@ -443,31 +515,38 @@ void DrawAssetDetails(EditorDocument &doc, EditorPanelState &state, EditorReques
             }
             if (record->type == AssetType::Catalog && state.mode == EditorMode::Edit &&
                 ImGui::CollapsingHeader("Catalog UTF-8 source")) {
-                static std::string catalogPath;
-                static std::vector<char> buffer(2 * 1024 * 1024 + 1);
-                if (catalogPath != record->path) {
-                    catalogPath = record->path;
-                    std::ifstream f(catalogPath);
-                    std::string text(std::istreambuf_iterator<char>(f), {});
-                    std::snprintf(buffer.data(), buffer.size(), "%s", text.c_str());
+                if (!state.assetBrowser) state.assetBrowser = std::make_shared<EditorAssetBrowserState>();
+                state.assetBrowser->BindLibrary(db.AssetsDir());
+                auto &draft = state.assetBrowser->catalog;
+                if (draft.id != record->id || draft.path != record->path) {
+                    draft = {};
+                    draft.id = record->id;
+                    draft.path = record->path;
+                    ReadCatalogDraft(*record, draft);
                 }
-                ImGui::InputTextMultiline("ICU messages", buffer.data(), buffer.size(), {0, 220});
+                if (!draft.buffer.empty()) {
+                    ImGui::PushID(draft.id.c_str());
+                    ImGui::InputTextMultiline("ICU messages", draft.buffer.data(), draft.buffer.size(),
+                                              {0, 220}, record->readOnly ? ImGuiInputTextFlags_ReadOnly : 0);
+                    ImGui::PopID();
+                }
+                if (record->readOnly) ImGui::TextDisabled("Read-only catalog");
+                ImGui::BeginDisabled(record->readOnly || record->missing || draft.buffer.empty());
                 if (ImGui::Button("Validate and save catalog")) {
-                    Catalog parsed;
-                    std::string error;
-                    if (ParseCatalog(buffer.data(), parsed, error)) {
-                        std::ofstream f(record->path, std::ios::binary);
-                        f << buffer.data();
-                        state.status = f ? "Saved UTF-8 catalog" : "Catalog write failed";
+                    if (PublishCatalog(*record, draft)) {
+                        state.status = "Saved UTF-8 catalog";
                         state.textReload = true;
                         if (state.resources)
                             state.resources->Invalidate(record->id);
                     } else
-                        state.status = error;
+                        state.status = draft.error;
                 }
-                ImGui::SameLine();
+                ImGui::EndDisabled();
+                if (ImGui::Button("Discard edits and reload source"))
+                    state.status = ReadCatalogDraft(*record, draft) ? "Reloaded catalog source" : draft.error;
                 if (ImGui::Button("Reload preview catalog"))
                     state.textReload = true;
+                if (!draft.error.empty()) ImGui::TextWrapped("%s", draft.error.c_str());
             }
             if (record->type == AssetType::UI && state.mode == EditorMode::Edit) {
                 if (ImGui::Button("Edit UI document"))

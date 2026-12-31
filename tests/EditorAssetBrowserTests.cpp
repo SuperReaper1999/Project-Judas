@@ -157,6 +157,72 @@ int main() {
         Check(!draft.Dirty() && !doc.IsDirty(), "local undo restores dry without scene changes");
         activate("Redo draft");
         Check(draft.value.wetness == wet && draft.Dirty(), "local redo restores wet slider");
+
+        const auto path = root / "Assets/en.judasloc";
+        const std::string originalText = "JudasCatalog 1 \"en\"\n\"title\" \"Original\"\n";
+        const std::string externalText = "JudasCatalog 1 \"en\"\n\"title\" \"External\"\n";
+        const std::string localText = "JudasCatalog 1 \"en\"\n\"title\" \"Local\"\n";
+        std::ofstream(path, std::ios::binary) << originalText;
+        AssetRecord catalog;
+        Check(db.Track(path.string(), catalog, error), "register a translation source");
+        state.browserSelection = catalog.id;
+        auto press = [&](const char *label) {
+            ImGui::ActivateItemByID(child->GetID(label));
+            frame();
+            frame();
+        };
+        auto source = [&] {
+            std::ifstream file(path, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+        frame();
+        press("Catalog UTF-8 source");
+        auto &translation = state.assetBrowser->catalog;
+        Check(!translation.buffer.empty() && translation.buffer.data() == originalText,
+              "catalog panel loads the complete registered source");
+        if (!translation.buffer.empty()) {
+            auto editSource = [&](const std::string &text) {
+                std::snprintf(translation.buffer.data(), translation.buffer.size(), "%s", text.c_str());
+            };
+            editSource(localText);
+            const auto stamp = fs::last_write_time(path);
+            std::ofstream(path, std::ios::binary) << externalText;
+            fs::last_write_time(path, stamp);
+            db.Scan(root.string(), (root / "Assets").string());
+            press("Reload preview catalog");
+            state.textReload = false;
+            press("Validate and save catalog");
+            Check(source() == externalText && translation.buffer.data() == localText &&
+                      !state.textReload && state.status.find("changed") != std::string::npos,
+                  "same-size external edit survives rescan, preview reload and stale save");
+            press("Discard edits and reload source");
+            Check(translation.buffer.data() == externalText, "explicit source reload reads new bytes");
+            editSource("invalid");
+            press("Validate and save catalog");
+            Check(source() == externalText && !state.textReload, "invalid catalog cannot publish");
+            for (const auto &text : {localText, originalText}) {
+                editSource(text);
+                state.textReload = false;
+                press("Validate and save catalog");
+                Check(source() == text && state.textReload && translation.error.empty(),
+                      "successful catalog save advances the source baseline and requests preview reload");
+            }
+            editSource(localText);
+            std::ofstream(catalog.path + kAssetMetaExtension, std::ios::app) << "\n";
+            state.textReload = false;
+            press("Validate and save catalog");
+            Check(source() == originalText && !state.textReload && !translation.error.empty(),
+                  "stale metadata blocks catalog publication");
+            press("Discard edits and reload source");
+            editSource(localText);
+            catalog.readOnly = true;
+            Check(db.SetEffectiveRecords({{catalog.id, catalog}}, "", {}, error),
+                  "expose read-only catalog through the effective database");
+            press("Validate and save catalog");
+            Check(source() == originalText && !state.textReload && !doc.IsDirty(),
+                  "read-only catalog cannot publish even with a valid pending draft");
+            db.Scan(root.string(), (root / "Assets").string());
+        }
         ImGui::DestroyContext(context);
     }
     auto &edit = library.drafts[copy.id];
