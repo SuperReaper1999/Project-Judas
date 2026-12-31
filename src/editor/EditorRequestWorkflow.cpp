@@ -317,12 +317,15 @@ void EditorProjectWorkflow::HandleRequests(EditorContext &context, EditorProject
         assetsChanged = true;
     }
     if (!r.removeAssetId.empty()) {
-        context.host.Resources().Invalidate(r.removeAssetId);
-        context.panels.status = context.host.Assets().Remove(r.removeAssetId, error)
-                                    ? "Removed asset"
-                                    : "Remove failed: " + error;
-        context.panels.browserSelection.clear();
-        assetsChanged = true;
+        if (context.host.Assets().Remove(r.removeAssetId, error)) {
+            context.host.Resources().Invalidate(r.removeAssetId);
+            context.panels.status = "Removed asset";
+            if (context.panels.browserSelection == r.removeAssetId)
+                context.panels.browserSelection.clear();
+            assetsChanged = true;
+        } else {
+            context.panels.status = "Remove failed: " + error;
+        }
     }
     if (r.rescanAssets || assetsChanged) {
         if (r.rescanAssets) {

@@ -13,11 +13,16 @@
 #include "SceneSerialization.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <sstream>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <fcntl.h>
+#endif
 
 #include "MeshData.h"
 #include "AudioData.h"
@@ -89,6 +94,56 @@ bool CanCreateMetadata(const std::string& metaPath, std::string& outError) {
         return false;
     }
     return true;
+}
+
+// The editor queues IDs. Recheck their current owners when the request is
+// executed. A hot reload can legitimately change the asset bytes under one ID.
+bool AssetParentInside(const fs::path& path, const fs::path& root) {
+    if (!IsInside(path, root)) return false;
+    std::error_code ec;
+    const auto resolvedRoot = fs::canonical(root, ec);
+    if (ec) return false;
+    const auto parent = fs::weakly_canonical(path.parent_path(), ec);
+    return !ec && (parent == resolvedRoot || IsInside(parent, resolvedRoot));
+}
+
+bool ReadMetaFile(const std::string& metaPath, AssetId& outId, AssetType& outType, std::string& outSource,
+                  std::string& outError, std::string* backup);
+
+bool CurrentAssetPair(const AssetRecord& record, const std::string& root, std::string& error,
+                      std::string* backup = nullptr) {
+    const auto meta = record.path + kAssetMetaExtension;
+    std::error_code ec;
+    if (record.missing || !AssetParentInside(record.path, root) ||
+        !fs::is_regular_file(fs::symlink_status(record.path, ec)) ||
+        !fs::is_regular_file(fs::symlink_status(meta, ec))) {
+        error = "expected an asset and its regular sidecar inside Assets. Rescan " + record.path;
+        return false;
+    }
+    AssetId id;
+    AssetType type;
+    std::string source;
+    if (!ReadMetaFile(meta, id, type, source, error, backup)) return false;
+    if (id != record.id || type != record.type || source != record.source) {
+        error = "asset metadata changed. Rescan before editing " + meta;
+        return false;
+    }
+    return true;
+}
+
+// A destination can appear after preflight, including during rollback.
+bool MoveExclusive(const fs::path& from, const fs::path& to, std::error_code& ec) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
+    ec = std::error_code(errno, std::generic_category());
+#else
+    fs::create_hard_link(from, to, ec);
+    if (ec) return false;
+    if (fs::remove(from, ec)) return true;
+    std::error_code ignored;
+    if (fs::equivalent(from, to, ignored)) fs::remove(to, ignored);
+#endif
+    return false;
 }
 }  // namespace
 
@@ -205,12 +260,24 @@ bool AssetDatabase::WriteMeta(const std::string& metaPath, const AssetId& id, As
 
 bool AssetDatabase::ReadMeta(const std::string& metaPath, AssetId& outId, AssetType& outType, std::string& outSource,
                              std::string& outError) {
+    return ReadMetaFile(metaPath, outId, outType, outSource, outError, nullptr);
+}
+
+namespace {
+bool ReadMetaFile(const std::string& metaPath, AssetId& outId, AssetType& outType, std::string& outSource,
+                  std::string& outError, std::string* backup) {
     std::ifstream file(metaPath, std::ios::binary);
     if (!file) { outError = "could not open asset metadata: " + metaPath; return false; }
     std::string line;
     std::size_t lineNumber = 0;
     bool header = false, idSeen = false, typeSeen = false, sourceSeen = false;
     while (std::getline(file, line)) {
+        // Rollback must use exactly the bytes we validated, including comments,
+        // CRLF and a possibly unterminated final line.
+        if (backup) {
+            backup->append(line);
+            if (!file.eof()) backup->push_back('\n');
+        }
         ++lineNumber;
         std::vector<std::pair<std::string, bool>> tokens;
         std::string error;
@@ -261,10 +328,12 @@ bool AssetDatabase::ReadMeta(const std::string& metaPath, AssetId& outId, AssetT
             return fail("unknown key '" + key + "'");
         }
     }
+    if (file.bad()) { outError = "could not read asset metadata: " + metaPath; return false; }
     if (!header) { outError = metaPath + ": empty or missing header"; return false; }
     if (!idSeen || !typeSeen || !sourceSeen) { outError = metaPath + ": missing id, type or source"; return false; }
     return true;
 }
+}  // namespace
 
 std::shared_ptr<const AssetDatabase::DependencyPaths> AssetDatabase::CapturePaths(AssetType type) const {
     if (!m_directories) return std::make_shared<DependencyPaths>(); // moved from
@@ -426,19 +495,20 @@ bool AssetDatabase::Move(const AssetId& id, const std::string& newRelative, std:
     AssetRecord& record = it->second;
     std::error_code ec;
     fs::path destination = (fs::path(m_assetsDir) / newRelative).lexically_normal();
-    if (!IsInside(destination, m_assetsDir)) { outError = "destination must be inside the assets directory"; return false; }
+    if (!AssetParentInside(destination, m_assetsDir)) { outError = "destination must be inside the assets directory"; return false; }
     if (destination.extension() != fs::path(record.path).extension()) { outError = "moving an asset must keep its file extension"; return false; }
-    if (fs::exists(destination, ec)) { outError = "destination already exists: " + Generic(destination); return false; }
+    if (fs::exists(fs::symlink_status(destination, ec))) { outError = "destination already exists: " + Generic(destination); return false; }
     const std::string metaPath = Generic(destination) + kAssetMetaExtension;
-    if (!CanCreateMetadata(metaPath, outError)) return false;
+    if (!CanCreateMetadata(metaPath, outError) || !CurrentAssetPair(record, m_assetsDir, outError)) return false;
     fs::create_directories(destination.parent_path(), ec);
-    fs::rename(record.path, destination, ec);
-    if (ec) { outError = "could not move asset: " + ec.message(); return false; }
-    fs::rename(record.path + kAssetMetaExtension, metaPath, ec);
-    if (ec) {
-        // Keep the pair together: undo the file move.
-        fs::rename(destination, record.path, ec);
-        outError = "could not move asset metadata";
+    if (ec || !MoveExclusive(record.path, destination, ec)) {
+        outError = "could not move asset: " + ec.message();
+        return false;
+    }
+    if (!MoveExclusive(record.path + kAssetMetaExtension, metaPath, ec)) {
+        outError = "could not move asset metadata: " + ec.message();
+        if (!MoveExclusive(destination, record.path, ec))
+            outError += ". Could not restore asset from " + Generic(destination) + ": " + ec.message();
         return false;
     }
     InvalidateDirectories();
@@ -451,9 +521,25 @@ bool AssetDatabase::Remove(const AssetId& id, std::string& outError) {
     if(auto* record=Find(id);record&&record->readOnly){outError="published base/mod content is read-only; fork owned content first";return false;}
     const auto it = m_records.find(id);
     if (it == m_records.end()) { outError = "unknown asset id " + id; return false; }
+    const auto& record = it->second;
+    std::string backup;
+    if (!CurrentAssetPair(record, m_assetsDir, outError, &backup)) return false;
+    const auto meta = record.path + kAssetMetaExtension;
+    // Remove the small, recoverable sidecar first. Preserve the original
+    // bytes (including comments), and never overwrite a concurrent replacement.
     std::error_code ec;
-    fs::remove(it->second.path, ec);
-    fs::remove(it->second.path + kAssetMetaExtension, ec);
+    if (!fs::remove(meta, ec)) {
+        outError = "could not remove asset metadata: " + meta + (ec ? ": " + ec.message() : "");
+        return false;
+    }
+    if (!fs::remove(record.path, ec)) {
+        outError = "could not remove asset: " + record.path + (ec ? ": " + ec.message() : "");
+        auto* file = std::fopen(meta.c_str(), "wbx");
+        const bool written = file && std::fwrite(backup.data(), 1, backup.size(), file) == backup.size();
+        if (!file || std::fclose(file) != 0 || !written)
+            outError += ". Could not restore metadata: " + meta;
+        return false;
+    }
     InvalidateDirectories();
     m_records.erase(it);
     return true;

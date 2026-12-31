@@ -225,7 +225,64 @@ void DependencySnapshots(const fs::path& base) {
           manager.Stats().preparedBytes == 0, "shared texture still reads and rejects same-size corrupt replacement");
 }
 
+void QueuedAssetEdits(const fs::path& base) {
+    for (const std::string change : {"replacement", "missing", "folder", "symlink", "missing_meta",
+                                     "corrupt_meta", "linked_meta", "changed_type", "changed_source"}) {
+        Fixture f(base, "queued_" + change);
+        const auto original = f.Tracked();
+        const auto meta = original.path + kAssetMetaExtension;
+        const auto directory = f.db.CaptureMeshPaths();
+        std::string error;
+        if (change == "replacement") {
+            Write(original.path, std::string(kMesh) + "# newly imported object\n");
+            f.Sidecar(original.path, true);
+        } else if (change == "missing" || change == "folder" || change == "symlink") {
+            fs::rename(original.path, f.root / "backup.obj");
+            if (change == "folder") Write(fs::path(original.path) / "still_here", "keep");
+            if (change == "symlink") fs::create_symlink(f.source, original.path);
+        } else if (change == "missing_meta") {
+            fs::remove(meta);
+        } else if (change == "corrupt_meta") {
+            f.Sidecar(original.path, false);
+        } else if (change == "linked_meta") {
+            fs::rename(meta, f.root / "backup.meta");
+            fs::create_symlink(f.root / "backup.meta", meta);
+        } else if (!AssetDatabase::WriteMeta(meta, kIdA, change == "changed_type" ? AssetType::Texture : AssetType::Mesh,
+                                            change == "changed_source" ? "other" : original.source, error)) {
+            throw std::runtime_error(error);
+        }
+        f.Refusal("Queued move " + change, [&](std::string& reason) {
+            return f.db.Move(original.id, "nested/new.obj", reason);
+        });
+        f.Refusal("Queued removal " + change, [&](std::string& reason) {
+            return f.db.Remove(original.id, reason);
+        });
+        Check(f.db.CaptureMeshPaths() == directory && !fs::exists(f.assets / "nested"),
+              change + ": rejected edits preserve catalogue generation and directory layout");
+        if (change == "replacement") {
+            f.Scan();
+            Check(!f.db.Find(kIdA) && f.db.Find(kIdB) && f.db.Find(kIdB)->path == original.path,
+                  "Rescan publishes only the replacement ID");
+        }
+    }
+    Fixture f(base, "queued_live");
+    const auto original = f.Tracked();
+    fs::create_symlink(f.root / "missing", f.assets / "occupied.obj");
+    fs::create_directory_symlink(f.source.parent_path(), f.assets / "escape");
+    for (const std::string path : {"occupied.obj", "escape/out.obj"})
+        f.Refusal("Move refuses " + path, [&](std::string& reason) { return f.db.Move(kIdA, path, reason); });
+    const auto edited = std::string(kMesh) + "# hot reload, same ID\n";
+    Write(original.path, edited);
+    const auto moved = f.assets / "fresh.obj";
+    std::string error;
+    Check(f.db.Move(kIdA, "fresh.obj", error) && Read(moved) == edited, "Same-ID hot reload survives move");
+    f.Scan();
+    Check(f.db.Remove(kIdA, error) && !f.db.Find(kIdA) && !fs::exists(moved) &&
+          !fs::exists(moved.string() + kAssetMetaExtension), "Removal after rescan retires both files and ID");
+}
+
 void Run(const fs::path& base) {
+    QueuedAssetEdits(base);
     DependencySnapshots(base);
     AppearanceIdentity(base);
     for (bool absolute : {false, true}) {
