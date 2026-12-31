@@ -87,6 +87,51 @@ void CheckDisplacementOrder() {
     Check(equivalent, "nearest capacity and incident order match FIFO as recipients fill");
 }
 
+bool MatchesStream(const MeshData& expanded, const MeshData& draw) {
+    const auto count=draw.indices.empty()?draw.vertices.size():draw.indices.size();
+    if (count!=expanded.vertices.size()) return false;
+    for (std::size_t i=0;i<count;++i) {
+        const auto index=draw.indices.empty()?i:draw.indices[i];
+        if (index>=draw.vertices.size()) return false;
+        const auto& a=expanded.vertices[i];
+        const auto& b=draw.vertices[index];
+        if (a.position!=b.position || a.normal!=b.normal || a.uv!=b.uv ||
+            a.uv1!=b.uv1 || a.tangent!=b.tangent) return false;
+    }
+    return true;
+}
+
+void CheckPoolStream() {
+    using namespace JudasWater;
+    SurfaceField field;
+    field.cells={8,1,8};
+    field.intervals.assign(64,glm::vec4(0,.5f,1,0));
+    field.flow.assign(64,glm::vec2(.2f,.3f));
+    for (unsigned n : {1u,2u,4u,6u}) {
+        const auto expanded=BuildPoolSurface(field,n);
+        const auto draw=BuildPoolRenderSurface(field,n,nullptr);
+        const auto expected=64*n*n*6+32*n*6;
+        const auto saved=36*(6*n*n-(n+1)*(n+1));
+        Check(draw.vertices.size()==expected-saved && draw.indices.size()==expected &&
+              MatchesStream(expanded,draw), "pool interiors reuse samples, borders retain exact triangle stream");
+        if(n==4) {
+            const auto before=expanded.vertices.size()*sizeof(MeshVertex);
+            const auto after=draw.vertices.size()*sizeof(MeshVertex)+draw.indices.size()*sizeof(std::uint32_t);
+            std::cout << "8x8 pool, 4 subdivisions: " << expanded.vertices.size() << " -> "
+                      << draw.vertices.size() << " vertices + " << draw.indices.size() << " indices, "
+                      << before << " -> " << after << " bytes\n";
+            Check(after<before, "fine pool upload shrinks including indices");
+        }
+    }
+    field.intervals.assign(64,glm::vec4(0,0,0,1));
+    const auto empty=BuildPoolRenderSurface(field,4,nullptr);
+    Check(empty.vertices.empty() && empty.indices.empty(),"dry field emits neither stream");
+    field.intervals[20]={0,.4f,1,0};
+    const auto isolated=BuildPoolRenderSurface(field,4,nullptr);
+    Check(isolated.indices.empty() && !isolated.vertices.empty() &&
+          MatchesStream(BuildPoolSurface(field),isolated),"isolated clipped water remains an array draw");
+}
+
 void CheckJoinedWaterWork() {
     using namespace JudasWater;
     JobSystem jobs(3);
@@ -123,6 +168,9 @@ void CheckJoinedWaterWork() {
                    a.uv1 == b.uv1 && a.tangent == b.tangent;
         }
         Check(same, "ordered surface geometry, normals, flow and layer references match");
+        const auto draw=BuildPoolRenderSurface(field,lod,&jobs);
+        Check(!draw.indices.empty() && MatchesStream(expected,draw),
+              "indexed multi-layer shore matches ordered triangles with live and stopped workers");
     };
     surface(serial, 4);
     surface(serial, 1);
@@ -159,6 +207,7 @@ void CheckJoinedWaterWork() {
 }
 } // namespace
 int main() {
+    CheckPoolStream();
     CheckDisplacementOrder();
     CheckJoinedWaterWork();
     using namespace JudasWater;

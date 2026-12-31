@@ -465,9 +465,10 @@ Renderer::ScopedTerrainResources::ScopedTerrainResources(Renderer& owner)
 Renderer::ScopedTerrainResources::~ScopedTerrainResources() {
     renderer.m_render->trackShadowResources=previous;
 }
-void Renderer::TraceResourceOperation(ResourceTracePoint point, unsigned int handle, std::size_t bytes) const {
-    if(m_render->trackShadowResources)++m_shadowResourceRevision;
-    if (m_render->trackShadowResources &&
+void Renderer::TraceResourceOperation(ResourceTracePoint point, unsigned int handle, std::size_t bytes,
+                                      bool trackGeometry) const {
+    if(trackGeometry && m_render->trackShadowResources)++m_shadowResourceRevision;
+    if (trackGeometry && m_render->trackShadowResources &&
         (point == ResourceTracePoint::MeshCreated || point == ResourceTracePoint::MeshDestroyed))
         ++m_meshBoundsRevision;
     if (!m_resourceTrace) return;
@@ -925,9 +926,7 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& source) {
     // of the VAO's own state, and unbinding it while this VAO is still
     // bound would detach it from the VAO itself.
 
-    MeshHandle handle;
-    if(m_freeMeshes.empty()){handle.id=unsigned(m_meshes.size());m_meshes.push_back(std::move(mesh));}
-    else{handle.id=m_freeMeshes.back();m_freeMeshes.pop_back();mesh.generation=m_meshes[handle.id].generation;handle.generation=mesh.generation;m_meshes[handle.id]=std::move(mesh);}
+    const auto handle=InstallMesh(std::move(mesh));
     if(curved)m_render->curved[handle.id]=handle.generation;
     TraceResourceOperation(ResourceTracePoint::MeshCreated, handle.id,
                            data.vertices.size() * sizeof(MeshVertex) + (data.indices.size()+data.lodIndices.size()) * sizeof(std::uint32_t) + data.skinVertices.size()*sizeof(MeshSkinVertex));
@@ -943,6 +942,67 @@ MeshHandle Renderer::BeginMeshUpload(const MeshData& source) {
         }
     }
     return handle;
+}
+
+MeshHandle Renderer::InstallMesh(GpuMesh&& mesh) {
+    MeshHandle handle;
+    if (m_freeMeshes.empty()) {
+        handle.id=unsigned(m_meshes.size());
+        m_meshes.push_back(std::move(mesh));
+    } else {
+        handle.id=m_freeMeshes.back();
+        m_freeMeshes.pop_back();
+        handle.generation=mesh.generation=m_meshes[handle.id].generation;
+        m_meshes[handle.id]=std::move(mesh);
+    }
+    return handle;
+}
+
+// Only WorldSystem owns these handles. The water pass culls from the physical
+// grid and never casts shadows. Keep changing topology out of immutable pages
+// and retain the same optical field key through dry/wet transitions.
+bool Renderer::UpdateGridWaterMesh(MeshHandle& handle, const MeshData& data) {
+    GpuMesh fresh;
+    auto* mesh=GetMesh(handle);
+    if (!mesh) {
+        mesh=&fresh;
+        mesh->alive=mesh->gridWater=mesh->mutableVertices=true;
+        glGenVertexArrays(1,&mesh->vao);
+        glGenBuffers(1,&mesh->vbo);
+    } else if (!mesh->gridWater || mesh->geometryPage || mesh->geometryLease) {
+        return false;
+    }
+    if (!data.indices.empty() && !mesh->ebo) glGenBuffers(1,&mesh->ebo);
+    if (!mesh->vao || !mesh->vbo || (!data.indices.empty() && !mesh->ebo)) {
+        if (mesh==&fresh) {
+            glDeleteVertexArrays(1,&mesh->vao);
+            glDeleteBuffers(1,&mesh->vbo);
+            glDeleteBuffers(1,&mesh->ebo);
+        }
+        return false;
+    }
+    GLint previousVao=0, previousBuffer=0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&previousVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&previousBuffer);
+    glBindVertexArray(mesh->vao);
+    glBindBuffer(GL_ARRAY_BUFFER,mesh->vbo);
+    const auto vertexBytes=data.vertices.size()*sizeof(MeshVertex);
+    const auto indexBytes=data.indices.size()*sizeof(std::uint32_t);
+    glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(vertexBytes),data.vertices.data(),GL_DYNAMIC_DRAW);
+    if (mesh==&fresh) JudasRender::BindMeshAttributes();
+    if (mesh->ebo) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,mesh->ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,GLsizeiptr(indexBytes),data.indices.data(),GL_DYNAMIC_DRAW);
+    }
+    glBindVertexArray(GLuint(previousVao));
+    glBindBuffer(GL_ARRAY_BUFFER,GLuint(previousBuffer));
+    mesh->vertexCount=GLsizei(data.vertices.size());
+    mesh->indexCount=GLsizei(data.indices.size());
+    if (mesh==&fresh) {
+        handle=InstallMesh(std::move(fresh));
+        TraceResourceOperation(ResourceTracePoint::MeshCreated,handle.id,vertexBytes+indexBytes,false);
+    }
+    return true;
 }
 
 bool Renderer::UpdateMeshVertices(MeshHandle handle, const std::vector<MeshVertex>& vertices,
@@ -1117,9 +1177,10 @@ void Renderer::DestroyMesh(MeshHandle handle) {
     for(auto material:mesh->materials)DestroyMaterial(material);
     const std::size_t bytes = static_cast<std::size_t>(mesh->vertexCount) * sizeof(MeshVertex) +
                               static_cast<std::size_t>(mesh->indexCount) * sizeof(std::uint32_t);
+    const bool trackGeometry=!mesh->gridWater;
     auto generation=mesh->generation;*mesh=GpuMesh{};mesh->generation=generation;
     if(generation!=0xFFFFFFFFu){++mesh->generation;m_freeMeshes.push_back(handle.id);}
-    TraceResourceOperation(ResourceTracePoint::MeshDestroyed, handle.id, bytes);
+    TraceResourceOperation(ResourceTracePoint::MeshDestroyed, handle.id, bytes, trackGeometry);
 }
 
 TextureHandle Renderer::CreateTexture(const TextureData& data,bool srgb) {
@@ -2072,11 +2133,12 @@ void Renderer::DrawGridWater(MeshHandle handle,const JudasWater::SurfaceField& f
     std::string error;
     const auto key=(std::uint64_t(handle.generation)<<32)|handle.id;
     const auto before=m_render->waterPass.Draws(),underwater=m_render->waterPass.UnderwaterDraws();
-    if(!m_render->waterPass.Draw(key,revision,mesh->vao,mesh->vertexCount,field,camera,error,mesh->baseVertex))
+    const auto indices=mesh->gridWater ? mesh->indexCount : 0;
+    if(!m_render->waterPass.Draw(key,revision,mesh->vao,mesh->vertexCount,field,camera,error,mesh->baseVertex,indices))
         std::fprintf(stderr,"Grid water rendering failed: %s\n",error.c_str());
     const auto draws=m_render->waterPass.Draws()-before;
     m_stats.drawCalls+=unsigned(draws);
-    if(draws)m_stats.triangles+=unsigned(mesh->vertexCount/3)+unsigned(m_render->waterPass.UnderwaterDraws()-underwater);
+    if(draws)m_stats.triangles+=unsigned((indices?indices:mesh->vertexCount)/3)+unsigned(m_render->waterPass.UnderwaterDraws()-underwater);
     JUDAS_PROFILE_COUNTER("Grid water render GPU bytes",double(m_render->waterPass.Bytes()),ProfileCounterMode::Latest);
 }
 

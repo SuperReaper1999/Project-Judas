@@ -304,7 +304,8 @@ SurfaceField BuildSurfaceField(const Grid &grid,bool identifySheets) {
     if(identifySheets)field.IdentifySheets();
     return field;
 }
-MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSystem *jobs) {
+template<bool indexed>
+static MeshData BuildSurface(const SurfaceField &field,unsigned subdivisions, JobSystem *jobs) {
     MeshData mesh;if(field.intervals.empty())return mesh;
     const auto n=field.cells;const float h=field.spacing;
     subdivisions=std::clamp(subdivisions,1u,6u);
@@ -343,12 +344,16 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSy
     for(const auto& p:sources)
         sides+=!field.ContainsColumn(p.x-1,p.z)+!field.ContainsColumn(p.x+1,p.z)
               +!field.ContainsColumn(p.x,p.z-1)+!field.ContainsColumn(p.x,p.z+1);
-    mesh.vertices.reserve((sources.size()*subdivisions+sides)*subdivisions*6);
+    const unsigned stride=subdivisions+1;
+    const auto expanded=(sources.size()*subdivisions+sides)*subdivisions*6;
+    // A full rectangle has at most one border patch per exposed side.
+    // Sparse fields can grow the estimate for clipped and extra dry patches.
+    const auto regular=indexed && sources.size()>sides ? sources.size()-sides : 0;
+    mesh.vertices.reserve(expanded-regular*(6*subdivisions*subdivisions-stride*stride));
     struct PatchData {
         std::array<int,25> layers;
         std::array<Point,49> samples;
     };
-    const unsigned stride=subdivisions+1;
     auto prepare = [&](const Patch &patch, PatchData &data) {
         auto &layers=data.layers;
         auto &samples=data.samples;
@@ -372,11 +377,26 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSy
         // They need neither clipping nor any closing faces.
         const bool interior=x>0 && x+1<n.x && z>0 && z+1<n.z &&
             std::all_of(layers.begin(),layers.end(),[](int i){return i>=0;});
+        const auto first=std::uint32_t(mesh.vertices.size());
+        if constexpr(indexed) {
+            if(interior) {
+                // Start the stream lazily so a mesh made entirely of clipped
+                // patches still draws as arrays. Never weld across patches:
+                // coincident points may carry different layer references.
+                if(mesh.indices.empty()) {
+                    mesh.indices.reserve(expanded);
+                    for(std::uint32_t i=0;i<first;++i)mesh.indices.push_back(i);
+                }
+                for(unsigned i=0;i<stride*stride;++i)mesh.vertices.push_back(samples[i].vertex);
+            }
+        }
         for(unsigned b=0;b<subdivisions;++b)for(unsigned a=0;a<subdivisions;++a) {
             if(interior) {
                 const auto i=b*stride+a;
-                for(auto j:{i,i+stride,i+stride+1,i,i+stride+1,i+1})
-                    mesh.vertices.push_back(samples[j].vertex);
+                for(auto j:{i,i+stride,i+stride+1,i,i+stride+1,i+1}) {
+                    if constexpr(indexed)mesh.indices.push_back(first+j);
+                    else mesh.vertices.push_back(samples[j].vertex);
+                }
                 continue;
             }
             const std::array<Point,4> polygon={samples[b*stride+a],samples[(b+1)*stride+a],samples[(b+1)*stride+a+1],samples[b*stride+a+1]};
@@ -415,6 +435,10 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSy
                 for(const auto* v:{&pBottom,&qBottom,&qTop,&pBottom,&qTop,&pTop})mesh.vertices.push_back(*v);
             }
         }
+        if constexpr(indexed) {
+            if(!interior && !mesh.indices.empty())
+                for(auto i=first;i<mesh.vertices.size();++i)mesh.indices.push_back(i);
+        }
     };
     if (jobs && sources.size() >= 1024 && subdivisions >= 3 && !jobs->IsShutDown()) {
         // Parallel interpolation only. A bounded batch keeps each patch's
@@ -449,6 +473,12 @@ MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions, JobSy
             }
     }
     return mesh;
+}
+MeshData BuildPoolSurface(const SurfaceField &field,unsigned subdivisions,JobSystem *jobs) {
+    return BuildSurface<false>(field,subdivisions,jobs);
+}
+MeshData BuildPoolRenderSurface(const SurfaceField &field,unsigned subdivisions,JobSystem *jobs) {
+    return BuildSurface<true>(field,subdivisions,jobs);
 }
 MeshData BuildPoolSurface(const Grid &grid){return BuildPoolSurface(BuildSurfaceField(grid));}
 } // namespace JudasWater

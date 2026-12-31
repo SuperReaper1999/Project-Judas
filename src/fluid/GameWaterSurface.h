@@ -39,5 +39,7 @@ struct SurfaceField {
 };
 SurfaceField BuildSurfaceField(const Grid &, bool identifySheets=true);
 MeshData BuildPoolSurface(const SurfaceField &, unsigned subdivisions=4, JobSystem *jobs=nullptr);
+// Presentation only. An empty index stream denotes the ordinary expanded path.
+MeshData BuildPoolRenderSurface(const SurfaceField &, unsigned subdivisions, JobSystem *jobs);
 MeshData BuildPoolSurface(const Grid &);
 } // namespace JudasWater

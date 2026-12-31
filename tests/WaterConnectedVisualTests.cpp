@@ -161,7 +161,7 @@ bool Workshop(Renderer& renderer,const std::filesystem::path& out,std::ostringst
         std::string error;
         if(!world->Build(scene,nullptr,error) || !world->GridWater()){report << error;return false;}
         auto& water=*world->GridWater();
-        auto render=[&](glm::vec3 eye,glm::vec3 forward,const std::string& name) {
+        auto render=[&](glm::vec3 eye,glm::vec3 forward,const std::string& name,bool expanded=false) {
             renderer.BeginFrame(width,height);
             renderer.SetCamera(glm::lookAt(eye,eye+forward,{0,1,0}),
                 glm::perspective(glm::radians(70.f),float(width)/height,.05f,150.f));
@@ -173,9 +173,20 @@ bool Workshop(Renderer& renderer,const std::filesystem::path& out,std::ostringst
                 renderer.DrawBox({sign*6.2f,1.6f,0},q,{.2f,1.6f,4.4f},{.55f,.62f,.6f});
                 renderer.DrawBox({0,1.6f,sign*4.2f},q,{6,1.6f,.2f},{.55f,.62f,.6f});
             }
-            water.Draw(renderer);
+            MeshHandle oracle;
+            if(expanded) {
+                const auto owner=water.Owners().front();
+                auto field=JudasWater::BuildSurfaceField(*water.Find(owner));
+                field.PrepareMotion(nullptr,0);
+                oracle=renderer.CreateMesh(JudasWater::BuildPoolSurface(field));
+                BasicWaterSettings style;
+                style.color=scene.Find(owner)->fluidVolume->color;
+                style.opacity=scene.Find(owner)->fluidVolume->opacity;
+                renderer.DrawGridWater(oracle,field,style,world->SimulationTimeSeconds(),1);
+            } else water.Draw(renderer);
             renderer.EndFrame();
             auto image=Capture(renderer);
+            if(oracle.IsValid())renderer.DestroyMesh(oracle);
             ok &= WriteRgbPng((out/(name+".png")).string(),width,height,image);
             return image;
         };
@@ -183,7 +194,14 @@ bool Workshop(Renderer& renderer,const std::filesystem::path& out,std::ostringst
         const std::string prefix=layout==0?"single":layout==1?"chain":"branch";
         auto east=render({5.43f,2.06f,-2},forward,prefix+"-east");
         auto seam=render({-2.f,1.8f,-2},forward,prefix+"-seam");
-        if (!layout) single={east,seam};
+        if (!layout) {
+            single={east,seam};
+            const glm::vec3 above(0,6,3),down(0,-1,-.75f);
+            const auto indexed=render(above,down,"single-indexed");
+            const auto expanded=render(above,down,"single-expanded",true);
+            report << " identical indexed/expanded=" << (indexed==expanded);
+            ok &= indexed==expanded;
+        }
         if (layout==1) {
             report << " east/seam=" << Difference(single[0],east) << "/" << Difference(single[1],seam);
             ok &= Difference(single[0],east)<1. && Difference(single[1],seam)<1.;
@@ -260,8 +278,11 @@ WaterGpuControls RunConnectedWaterControls(Renderer& renderer, const std::string
                 if (kind==Tank::Wall)
                     renderer.DrawBox({0,1.5f,0},{1,0,0,0},dir*.2f+side*2.f+glm::vec3(0,1.5f,0),{.14f,.7f,.1f});
                 std::vector<MeshHandle> temporary;
-                if (!cut) water.Draw(renderer);
-                else for (auto owner : owners) {
+                if (!cut) {
+                    const auto revision=renderer.ShadowResourceRevision();
+                    water.Draw(renderer);
+                    ok &= revision==renderer.ShadowResourceRevision();
+                } else for (auto owner : owners) {
                     // Diagnostic control: remove ONLY the two seam walls while
                     // retaining the original separate optical fields and passes.
                     auto field = JudasWater::BuildSurfaceField(*water.Find(owner));
@@ -327,7 +348,9 @@ WaterGpuControls RunConnectedWaterControls(Renderer& renderer, const std::string
                 openOnly = render(-1.1f,"open-only",true);
             } else if (kind==Tank::Wall) wall = render(-1.1f,"divider");
             else dry = render(-1.1f,"dry");
+            const auto revision=renderer.ShadowResourceRevision();
             water.ReleaseGraphics(renderer);
+            ok &= revision==renderer.ShadowResourceRevision();
         }
         const auto& target = reference.front();
         report << " separate=" << Difference(target,separate) << " open-only=" << Difference(target,openOnly)

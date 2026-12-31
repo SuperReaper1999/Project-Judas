@@ -78,7 +78,9 @@ VisualBounds StaticBounds(const RuntimeWorld& world, Renderer& renderer,
 const JudasRender::StaticVisibility* RuntimeWorld::PresentationVisibility(Renderer& renderer) const {
     // Leave small worlds, remote interpolation and streaming demand unchanged.
     const auto size = m_staticRenderables.size();
-    if (size < JudasRender::StaticVisibility::kMinimumOwners || !renderer.CullingEnabled() || NetworkIfLoaded() ||
+    const auto* session = NetworkIfLoaded();
+    if (size < JudasRender::StaticVisibility::kMinimumOwners || !renderer.CullingEnabled() ||
+        (session && session->Active()) ||
         (m_assets && m_assets->VisualStreaming())) return nullptr;
     const auto* option = std::getenv("JUDAS_STATIC_VISIBILITY");
     if (option && std::strcmp(option, "0") == 0) return nullptr;

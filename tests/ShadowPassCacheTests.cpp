@@ -3,6 +3,7 @@
 #include "fixtures/M93AssetFixtures.h"
 #include <fstream>
 #include "RuntimeWorld.h"
+#include "NetworkSession.h"
 #include "ScreenshotWriter.h"
 #include "WorldPresentation.h"
 #include "WorldGraphicsState.h"
@@ -752,6 +753,10 @@ void OffscreenCaster(const std::filesystem::path& output) {
           "only the receiver visits the camera path while both owners contribute to the light");
     Check(frame(true, true) == lit && renderer.Stats().reusedShadowPasses == 3,
           "stationary indexed casters reuse all exact charts");
+    Check(!world.Network().Active(), "querying network status leaves an offline world");
+    Check(frame(true, true) == lit && renderer.Stats().reusedShadowPasses == 3 &&
+              renderer.Stats().staticCamera.visited == 1,
+          "offline session allocation retains both chart reuse and indexed visibility");
     Check(world.SetRenderVisible(id, true, false), "hide the off-camera building");
     const auto clear = frame(true, true);
     std::size_t brighter = 0;

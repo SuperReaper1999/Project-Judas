@@ -33,7 +33,7 @@
 
 namespace JudasRender {class ShadowPassCache;struct RendererInfrastructure;struct MeshInstance;}
 namespace JudasParticles {class GpuParticles;}
-namespace JudasWater {struct SurfaceField;}
+namespace JudasWater {struct SurfaceField; class WorldSystem;}
 namespace TerrainV2 {class RenderPages;}
 
 struct WeatherSample;
@@ -554,6 +554,7 @@ private:
         GLsizei indexCount = 0;   // used when ebo != 0 (glDrawElements)
         bool alive = false;
         bool mutableVertices = false;
+        bool gridWater = false; // private, non-casting, both streams may resize
         VisualBounds bounds;
         std::vector<glm::mat4> restSkin;
         std::vector<MeshSkinVertex> partOrientation;
@@ -602,11 +603,15 @@ private:
         Renderer& renderer;
         bool previous;
     };
-    void TraceResourceOperation(ResourceTracePoint point, unsigned int handle = 0, std::size_t bytes = 0) const;
+    void TraceResourceOperation(ResourceTracePoint point, unsigned int handle = 0, std::size_t bytes = 0,
+                                bool trackGeometry = true) const;
     ResourceTrace m_resourceTrace;
     mutable std::uint64_t m_shadowResourceRevision=0;
     mutable std::uint64_t m_meshBoundsRevision=0;
 
+    friend class JudasWater::WorldSystem;
+    bool UpdateGridWaterMesh(MeshHandle&, const MeshData&);
+    MeshHandle InstallMesh(GpuMesh&&);
     GpuMesh* GetMesh(MeshHandle handle);
     GLuint ResolveTexture(TextureHandle handle) const;
 

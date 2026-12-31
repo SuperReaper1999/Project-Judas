@@ -1,5 +1,6 @@
 #include "ShadowSystem.h"
 #include "../Renderer.h"
+#include "../NetworkSession.h"
 #include "../RuntimeWorld.h"
 #include "../ResourceManager.h"
 #include "../SceneSerialization.h"
@@ -96,7 +97,9 @@ std::string ShadowRenderKey(const SceneRenderComponent& render) {
 ShadowScene RuntimeShadowScene(const RuntimeWorld& world,float alpha,JudasRender::PresentedObjects* samples,
                                const std::vector<Frustum>& charts) {
     JUDAS_PROFILE_SCOPE("Lighting caster snapshot");ShadowScene result;
-    result.volatileContent=world.HasPlanets()||world.NetworkIfLoaded()||world.HasActiveRagdolls();
+    // Reading network.mode creates a session even in a purely offline world.
+    const auto* session = world.NetworkIfLoaded();
+    result.volatileContent=world.HasPlanets()||(session && session->Active())||world.HasActiveRagdolls();
     // In large ordinary worlds a moving caster can invalidate every chart.
     // Use the existing terrain path to check motion before encoding the
     // static set. A stable prefix still requires an exact full-key match.

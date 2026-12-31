@@ -100,7 +100,8 @@ bool WaterPass::Capture(bool linear,std::string &error){
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,source);return true;
 }
 bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsizei count,
-                     const JudasWater::SurfaceField& data,const View& camera,std::string& error,GLint firstVertex){
+                     const JudasWater::SurfaceField& data,const View& camera,std::string& error,GLint firstVertex,
+                     GLsizei indexCount){
     if(!mesh||!count||data.intervals.empty())return true;
     State state;
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
@@ -199,7 +200,9 @@ bool WaterPass::Draw(std::uint64_t key,std::uint64_t revision,GLuint mesh,GLsize
     glUniform1i(Location(surface_,"linearOutput"),camera.linear);glUniform1i(Location(surface_,"sceneColour"),0);glUniform1i(Location(surface_,"sceneDepth"),1);
     glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);
     glDepthFunc(GL_LEQUAL);glFrontFace(GL_CCW);
-    glBindVertexArray(mesh);glDrawArrays(GL_TRIANGLES,firstVertex,count);
+    glBindVertexArray(mesh);
+    if(indexCount)glDrawElements(GL_TRIANGLES,indexCount,GL_UNSIGNED_INT,nullptr);
+    else glDrawArrays(GL_TRIANGLES,firstVertex,count);
     ++draws_;
     // Post optics are needed only when this camera can intersect the medium.
     const auto local=glm::transpose(basis)*(eye-data.origin),extent=glm::vec3(data.cells)*data.spacing;

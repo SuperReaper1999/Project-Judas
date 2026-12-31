@@ -150,11 +150,14 @@ void WorldSystem::Draw(Renderer& renderer,float alpha) const {
         if (!handle.IsValid() || root.meshRevisions[lod]!=root.surfaceTopology) {
             JUDAS_PROFILE_SCOPE("Grid water fine surface");
             auto *jobs = world_.Resources() ? world_.Resources()->Jobs() : nullptr;
-            auto mesh = BuildPoolSurface(root.surface, subdivision, jobs);
-            if (!handle.IsValid()) handle = renderer.CreateMesh(mesh);
-            else renderer.UpdateMeshVertices(handle,mesh.vertices);
+            auto mesh = BuildPoolRenderSurface(root.surface, subdivision, jobs);
+            if (!renderer.UpdateGridWaterMesh(handle,mesh)) return;
             root.meshRevisions[lod] = root.surfaceTopology;
             JUDAS_PROFILE_COUNTER("Grid water visible surface vertices",double(mesh.vertices.size()),ProfileCounterMode::Sum);
+            JUDAS_PROFILE_COUNTER("Grid water surface indices",double(mesh.indices.size()),ProfileCounterMode::Sum);
+            JUDAS_PROFILE_COUNTER("Grid water surface upload bytes",
+                double(mesh.vertices.size()*sizeof(MeshVertex)+mesh.indices.size()*sizeof(std::uint32_t)),
+                ProfileCounterMode::Sum);
         }
         BasicWaterSettings style;
         style.color = root.authored.color;
