@@ -1,4 +1,5 @@
 #include "SaveEvolution.h"
+#include "AssetDatabase.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "NamedAuthoring.h"
@@ -26,23 +27,23 @@ void patch(J& value,const J& ops,bool projectJson=true){need(ops.is_array()&&ops
 SaveChunk& chunk(GameSnapshot& s,const std::string& name){auto i=s.participants.find(name);need(i!=s.participants.end()&&(i->second.version==1||(name=="entities"&&i->second.version==2)),"required supported participant: "+name);return i->second;}
 // Policies are parsed from JSON. Converting first would truncate a fractional
 // ID or wrap a negative one, potentially selecting a different script.
-uint64_t slotIdentity(const J &op, const char *field) {
+uint64_t sceneIdentity(const J &op, const char *field) {
     const auto &value = op.at(field);
     need(value.is_number_unsigned() && value.get<uint64_t>() != 0,
-         std::string("scriptSlot needs a positive integer for ") + field);
+         op.at("kind").get<std::string>() + " needs a positive integer for " + field);
     // SceneSerialization reads IDs through a signed 64-bit integer. A wider
     // destination would pass save validation but fail when loading the scene.
     const auto id = value.get<uint64_t>();
     need(id <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
-         std::string("scriptSlot ") + field + " exceeds the scene ID range");
+         op.at("kind").get<std::string>() + " " + field + " exceeds the scene ID range");
     return id;
 }
 
 void remapSlot(GameSnapshot &snapshot, const J &op) {
     keys(op, {"kind", "entity", "from", "to"});
-    const auto entity = slotIdentity(op, "entity");
-    const auto from = slotIdentity(op, "from");
-    const auto to = slotIdentity(op, "to");
+    const auto entity = sceneIdentity(op, "entity");
+    const auto from = sceneIdentity(op, "from");
+    const auto to = sceneIdentity(op, "to");
     need(from != to, "script slot remap requires distinct slot IDs");
 
     // The binding and captured state share an (entity, slot) key. Validate
@@ -97,10 +98,10 @@ void remapSlot(GameSnapshot &snapshot, const J &op) {
 void operation(GameSnapshot& s,const J& op){
  auto kind=op.at("kind").get<std::string>();
  if(kind=="script"){
-  keys(op,{"kind","entity","asset","slot","patch"});need(op.contains("entity")!=op.contains("asset"),"script selector requires exactly one of entity or asset");auto slot=op.at("slot").get<uint64_t>();std::set<uint64_t> selected;
-  if(op.contains("entity"))selected.insert(op.at("entity").get<uint64_t>());else{
+  keys(op,{"kind","entity","asset","slot","patch"});need(op.contains("entity")!=op.contains("asset"),"script selector requires exactly one of entity or asset");const auto slot=sceneIdentity(op,"slot");std::set<uint64_t> selected;
+  if(op.contains("entity"))selected.insert(sceneIdentity(op,"entity"));else{
    auto& entities=chunk(s,"entities");SaveArchive sceneData(entities.data);std::string text,error;sceneData(text);Scene scene;need(LoadSceneFromString(text,scene,error),error);
-   const auto asset=op.at("asset").get<std::string>();for(const auto& object:scene.Objects())for(const auto& script:object.scripts)if(script.enabled&&script.asset==asset&&script.id==slot)selected.insert(object.id);
+   const auto asset=op.at("asset").get<std::string>();need(IsValidAssetId(asset),"invalid script asset selector");for(const auto& object:scene.Objects())for(const auto& script:object.scripts)if(script.enabled&&script.asset==asset&&script.id==slot)selected.insert(object.id);
   }
   need(!selected.empty(),"script selector matched no active snapshot instance");auto& c=chunk(s,"scripts");SaveArchive in(c.data);uint32_t n=0;in(n);need(n<=4096,"script count bound");SaveArchive out;out(n);std::set<uint64_t> found;
   for(uint32_t i=0;i<n;++i){uint64_t e=0,k=0;std::string json;in(e,k,json);if(selected.count(e)&&k==slot){need(found.insert(e).second,"duplicate script identity");auto value=parse(json);patch(value,op.at("patch"));json=value.dump();}out(e,k,json);}in.Finish();need(found==selected,"migration script identity/state missing");c.data=std::move(out.bytes);
@@ -113,7 +114,10 @@ void operation(GameSnapshot& s,const J& op){
  }else if(kind=="scene"||kind=="entity"||kind=="prefab"){
   if(kind=="scene")keys(op,{"kind","patch"});else if(kind=="entity")keys(op,{"kind","entity","patch"});else keys(op,{"kind","asset","patch"});auto& c=chunk(s,"entities");SaveArchive in(c.data);std::string text,error,named;in(text);auto nativeTail=in.bytes.substr(in.position);Scene before;need(LoadSceneFromString(text,before,error),error);need(LegacyToNamed(text,"scene",named,error),error);auto j=parse(named);
   if(kind=="scene")patch(j,op.at("patch"),false);else{
-   size_t matched=0;for(size_t i=0;i<before.Objects().size();++i){const auto& object=before.Objects()[i];const bool match=kind=="entity"?object.id==op.at("entity").get<uint64_t>():object.prefabAsset==op.at("asset").get<std::string>();
+   const auto entity = kind=="entity" ? sceneIdentity(op,"entity") : 0;
+   const auto prefab = kind=="prefab" ? op.at("asset").get<std::string>() : std::string{};
+   if(kind=="prefab") need(IsValidAssetId(prefab),"invalid prefab asset selector");
+   size_t matched=0;for(size_t i=0;i<before.Objects().size();++i){const auto& object=before.Objects()[i];const bool match=kind=="entity"?object.id==entity:object.prefabAsset==prefab;
     if(match){patch(j["data"]["objects"][i],op.at("patch"),false);++matched;}
    }need(matched>0,"migration entity/prefab selector matched no active snapshot object");
   }

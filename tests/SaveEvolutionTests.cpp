@@ -1,5 +1,6 @@
 #include "SaveEvolution.h"
 #include "Simulation.h"
+#include "JobSystem.h"
 #include "WorldPersistence.h"
 #include "ScriptSystem.h"
 #include "AssetDatabase.h"
@@ -24,9 +25,9 @@
 using J=nlohmann::json;
 namespace {int checks=0,failures=0;void check(bool b,const char* s){++checks;failures+=!b;std::printf("%s %s\n",b?"PASS":"FAIL",s);}std::string h(char c){return std::string(64,c);}}
 #if defined(__linux__) && !defined(__ANDROID__)
-static void CheckLiveSlot(const std::filesystem::path &scratch) {
+static void CheckLiveSlot(const std::filesystem::path &scratch, bool sameOwner) {
     namespace fs = std::filesystem;
-    const auto dir = fs::absolute(scratch / "slot-world");
+    const auto dir = fs::absolute(scratch / (sameOwner ? "slot-wide" : "slot-world"));
     fs::create_directories(dir / "Assets");
     const auto path = dir / "Assets/counter.js";
     std::ofstream(path) << R"JS(export const properties={initial:{type:"number",default:0}};
@@ -42,9 +43,10 @@ export default class {
     ResourceManager resources(nullptr, &db);
     Scene scene;
     const auto first = scene.CreateObject("First").id;
-    const auto second = scene.CreateObject("Second").id;
+    const auto second = sameOwner ? first : scene.CreateObject("Second").id;
+    const uint64_t sibling = sameOwner ? (uint64_t{1} << 32) + 1 : 1;
     scene.Find(first)->scripts.push_back({1, record.id, true, R"({"initial":10})"});
-    scene.Find(second)->scripts.push_back({1, record.id, true, R"({"initial":70})"});
+    scene.Find(second)->scripts.push_back({sibling, record.id, true, R"({"initial":70})"});
     GameSnapshot saved;
     saved.project = "slot-test";
     saved.content = h('a');
@@ -87,6 +89,21 @@ export default class {
     };
     reject(slotData(first, 1), "saved script slot unavailable/duplicate", "duplicate script slot rejected");
     reject(slotData(second, 7), "saved script slot unavailable/duplicate", "stale script slot rejected");
+    if (sameOwner) {
+        RuntimeWorld exact;
+        if (!exact.Build(scene, &resources, error, nullptr, nullptr, true) ||
+            !WorldPersistence::Prepare(exact, error)) throw std::runtime_error(error);
+        check(WorldPersistence::Restore(exact, saved.participants, error),
+              "distinct same-owner script IDs sharing the low 32 bits restore together");
+        for (uint64_t only : {uint64_t{1}, sibling}) {
+            SaveArchive one;
+            uint32_t count = 1;
+            auto owner = first;
+            std::string json = R"({"count":12})";
+            one(count, owner, only, json);
+            reject(one.bytes, "required restored script slot missing", "low bits cannot mask missing sibling");
+        }
+    }
     auto truncated = saved.participants.at("scripts").data;
     truncated.pop_back();
     reject(truncated, "truncated save string", "truncated script participant rejected");
@@ -113,8 +130,83 @@ export default class {
             if (entry.entity == entity && entry.slot == slot) return J::parse(entry.json).at("count") == count;
         return false;
     };
-    check(records.size() == 2 && continued(first, 7, 13) && continued(second, 1, 73),
+    check(records.size() == 2 && continued(first, 7, 13) && continued(second, sibling, 73),
           "new world resumes the remapped counter and untouched sibling exactly once");
+}
+
+static void CheckRestoredLimbExit(const std::filesystem::path &scratch) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::absolute(scratch / "limb-exit");
+    const auto assets = dir / "Assets";
+    const auto fixture = fs::path(__FILE__).parent_path() / "fixtures/animation";
+    fs::create_directories(assets);
+    for (auto file : {"bend_bar.glb", "bend_bar.glb.judasmeta"})
+        fs::copy_file(fixture / "Assets" / file, assets / file);
+    const auto path = assets / "trigger.js";
+    std::ofstream(path) << R"JS(export default class {
+        constructor(){ this.state={enter:0, exit:0, joints:[]}; }
+        onTriggerEnter(){ this.state.enter++; }
+        onTriggerExit(e){ this.state.exit++; this.state.joints.push(e.selfJoint || e.otherJoint || ""); }
+    })JS";
+    AssetDatabase db;
+    db.Scan(dir.string(), assets.string());
+    std::string error;
+    auto require = [&](bool ok) { if (!ok) throw std::runtime_error(error); };
+    AssetRecord script;
+    require(db.Track(path.string(), script, error));
+    JobSystem jobs(2);
+    ResourceManager resources(nullptr, &db, &jobs);
+    Scene original, scene;
+    require(LoadSceneFromFile((fixture / "ragdoll.judas").string(), original, error));
+    auto actor = *original.Find(10);
+    actor.ragdoll->receiveContactEvents = true;
+    actor.animation->playOnStart = false;
+    actor.scripts = {{1,script.id,true,"{}"}};
+    require(scene.InsertObject(actor));
+    auto &sensor = scene.CreateObject("Trigger");
+    sensor.scripts = actor.scripts;
+    auto &body = sensor.body.emplace();
+    body.sensor = true;
+    body.halfExtents = {9,9,9};
+    resources.RequestRig(actor.render->meshAsset, JobPriority::Normal);
+    resources.WaitForAll();
+    InputSystem input;
+    auto step = [&](RuntimeWorld &w) {
+        input.BeginFixedStep();
+        StepAuthoritativeWorld(w, input, 1.f / 60);
+    };
+    RuntimeWorld warm, cold;
+    require(warm.Build(scene, &resources, error));
+    warm.StartScripts(&input);
+    warm.UpdateAnimations(0);
+    require(warm.EnterRagdoll(actor.id, error));
+    step(warm);
+    std::map<std::string,SaveChunk> chunks;
+    Scene saved;
+    require(WorldPersistence::Capture(warm, chunks, error));
+    require(WorldPersistence::SceneFrom(chunks, saved, error));
+    require(cold.Build(saved, &resources, error, nullptr, nullptr, true));
+    require(WorldPersistence::Prepare(cold, error));
+    require(WorldPersistence::Restore(cold, chunks, error));
+    WorldPersistence::Published(cold);
+    auto leave = [&](RuntimeWorld &w) {
+        require(w.LeaveRagdoll(actor.id, 0, error));
+        step(w);
+        require(w.Scripts() && w.Scripts()->Diagnostics().empty());
+        std::map<EntityId,J> states;
+        for (const auto &entry : w.Scripts()->Capture()) {
+            auto state = J::parse(entry.json);
+            check(state.at("enter")==3 && state.at("exit")==3 && state.at("joints").size()==3 &&
+                  std::all_of(state.at("joints").begin(), state.at("joints").end(),
+                              [](const J &name){ return name.is_string() && name!=""; }),
+                  "all limb exits carry joint identity on both sides");
+            states.emplace(entry.entity, state);
+        }
+        return states;
+    };
+    const auto reference = leave(warm);
+    check(reference.size()==2 && reference==leave(cold),
+          "immediate post-load ragdoll exit preserves owner and trigger callbacks");
 }
 
 static void CheckProgressModes(const std::filesystem::path& scratch){
@@ -257,6 +349,18 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  auto selector=p;selector["steps"][1]["operations"][2]={{"kind","prefab"},{"asset",std::string(32,'a')},{"patch",J::array({{{"op","replace"},{"path","/name"},{"value","Updated prefab instance"}}})}};check(EvolveSave(selector.dump(),h('b'),"",old,true,decoded,report,error),"prefab instances selected by asset identity");if(!error.empty())std::printf("SELECTOR %s\n",error.c_str());
  selector["steps"][1]["operations"][2]={{"kind","entity"},{"entity",10},{"patch",J::array({{{"op","replace"},{"path","/fields/render.color"},{"value",J::array({.2,.3,.4})}}})}};check(EvolveSave(selector.dump(),h('b'),"",old,true,decoded,report,error),"stable entity selector evolves allowed component appearance");if(!error.empty())std::printf("SELECTOR %s\n",error.c_str());
  auto multiple=old;Scene secondScene=scene;auto second=object;second.id=11;second.prefabRoot=second.prefabSource=0;second.prefabAsset.clear();second.prefabIds.clear();secondScene.Objects().push_back(second);SaveSceneToString(secondScene,text);SaveArchive multipleEntities;multipleEntities(text);multiple.participants["entities"].data=multipleEntities.bytes;SaveArchive multipleScripts;n=2;multipleScripts(n);for(uint64_t id:{10u,11u}){uint64_t k=1;auto json=J({{"coins",id==10?7:9}}).dump();multipleScripts(id,k,json);}multiple.participants["scripts"].data=multipleScripts.bytes;
+ for (int kind=0; kind<4; ++kind) {
+     auto invalid = selector;
+     auto &steps = invalid["steps"];
+     if (kind == 0) steps[0]["operations"][0]["slot"] = 1.5;
+     if (kind == 1) steps[0]["operations"][0]["entity"] = 10.5;
+     if (kind == 2) steps[1]["operations"][2]["entity"] = 10.5;
+     if (kind == 3) steps[1]["operations"][2] = {{"kind","prefab"},{"asset",""},{"patch",J::array()}};
+     GameSnapshot rejected;
+     rejected.project="sentinel";
+     check(!EvolveSave(invalid.dump(),h('b'),"",kind==3 ? multiple : old,true,rejected,report,error)
+           && rejected.project=="sentinel","invalid migration selector cannot address unrelated state");
+ }
  auto assetPolicy=p;assetPolicy["steps"][0]["operations"][0]={{"kind","script"},{"asset",std::string(32,'b')},{"slot",1},{"patch",J::array({{{"op","move"},{"from","/coins"},{"path","/credits"}}})}};check(EvolveSave(assetPolicy.dump(),h('b'),"",multiple,true,decoded,report,error),"asset-selected runtime script instances migrate together");
  {SaveArchive a(decoded.participants.at("scripts").data);a(n);bool independent=n==2;for(unsigned i=0;i<n;++i){uint64_t id=0,k=0;std::string json;a(id,k,json);independent&=J::parse(json).at("credits")==int(id==10?7:9);}a.Finish();check(independent,"per-instance progress remains independent under a shared migration");}
  auto broad=old;Scene broadScene=scene;for(uint64_t id=11;id<301;++id){auto extra=object;extra.id=id;extra.name="Ordinary repeated prop";extra.prefabRoot=extra.prefabSource=0;extra.prefabAsset.clear();extra.prefabIds.clear();extra.scripts.clear();broadScene.Objects().push_back(extra);}SaveSceneToString(broadScene,text);SaveArchive broadEntities;broadEntities(text);broad.participants["entities"].data=broadEntities.bytes;
@@ -282,7 +386,9 @@ int main(int argc,char** argv){if(argc!=2)return 2;std::string error,report;Game
  check(!EvolveSave(p.dump(),h('b'),"",futureEntities,true,output,report,error),"unknown entity participant version still fails closed");
 #if defined(__linux__) && !defined(__ANDROID__)
  CheckProgressModes(argv[1]);
- CheckLiveSlot(argv[1]);
+ CheckLiveSlot(argv[1], false);
+ CheckLiveSlot(argv[1], true);
+ CheckRestoredLimbExit(argv[1]);
 #endif
  std::printf("Migration ms=%.6f bytes=%zu checks=%d failures=%d\n",elapsed,original.size(),checks,failures);return failures?1:0;
 }
