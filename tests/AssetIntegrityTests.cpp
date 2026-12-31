@@ -206,6 +206,23 @@ void DependencySnapshots(const fs::path& base) {
     manager.RequestMaterial(kIdB);
     manager.WaitForAll();
     Check(manager.StateOf(kIdB) == ResourceState::Ready, "cancelled generation cannot replace rescanned material");
+
+    // Three jobs can finish without publication. The fourth binding is still
+    // queued with the same dependency snapshot when the source changes.
+    const AssetId shared[] = {kIdB, std::string(32,'3'), std::string(32,'4'), std::string(32,'5')};
+    for (unsigned i=1; i<4; ++i) {
+        const auto path = g.assets / ("shared"+std::to_string(i)+".judasmat");
+        fs::copy_file(g.assets / "test.judasmat", path);
+        if (!g.db.Track(path.string(), mesh, error, shared[i])) throw std::runtime_error(error);
+    }
+    manager.Invalidate(kIdB);
+    for (const auto& id : shared) manager.RequestMaterial(id);
+    jobs.WaitAll();
+    Write(g.assets / "map.png", std::string(fs::file_size(g.assets / "map.png"), 'X'));
+    manager.WaitForAll();
+    Check(manager.StateOf(shared[0]) == ResourceState::Ready && manager.StateOf(shared[1]) == ResourceState::Ready &&
+          manager.StateOf(shared[2]) == ResourceState::Ready && manager.StateOf(shared[3]) == ResourceState::Failed &&
+          manager.Stats().preparedBytes == 0, "shared texture still reads and rejects same-size corrupt replacement");
 }
 
 void Run(const fs::path& base) {

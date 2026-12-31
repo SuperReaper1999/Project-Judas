@@ -95,8 +95,45 @@ static void LimitCookedColour(TextureData& image, unsigned maxEdge) {
     image.height = image.levels.front().height;
 }
 
+// Consecutive asynchronous material requests can bind the same source image.
+// Share only successful source decodes for the lifetime of that in-flight batch.
+// Every binding still reads the file (including cancellation and error handling)
+// and owns its own upload data. Never hold the lock while decoding or wait on
+// another task: simultaneous first misses may do duplicate work.
+struct ResourceManager::MaterialDecodes {
+    explicit MaterialDecodes(std::uint64_t budget)
+        : limit(std::min<std::uint64_t>(budget / 32, 8u << 20)) {}
+
+    bool decode(std::vector<uint8_t>& bytes, const std::string& path, TextureData& out, std::string& error) {
+        if (bytes.size() > limit || (bytes.size() >= 4 && !std::memcmp(bytes.data(), "JTX1", 4)))
+            return DecodeTextureFromMemory(bytes.data(), bytes.size(), path, out, error);
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& image : images)
+                if (image.encoded == bytes) {
+                    out = image.decoded;
+                    return true;
+                }
+        }
+        if (!DecodeTextureFromMemory(bytes.data(), bytes.size(), path, out, error)) return false;
+        const auto payload = bytes.capacity() + out.pixels.size();
+        std::lock_guard lock(mutex);
+        if (images.size() < 8 && payload <= limit - used &&
+            std::none_of(images.begin(), images.end(), [&](const auto& i) { return i.encoded == bytes; })) {
+            images.push_back({std::move(bytes), out});
+            used += payload;
+        }
+        return true;
+    }
+    struct Image { std::vector<uint8_t> encoded; TextureData decoded; };
+    std::vector<Image> images;
+    std::mutex mutex;
+    const std::uint64_t limit;
+    std::atomic<std::size_t> used{0};
+};
+
 // The CPU stage: file read + decode. Runs on a worker (async) or on the
-// caller (blocking). Touches only the task — never the manager.
+// caller (blocking). A task may share batch scratch, never manager state.
 void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
     JUDAS_PROFILE_SCOPE("Resource load");
     task.stage.store(1, std::memory_order_release);
@@ -136,26 +173,32 @@ void ResourceManager::RunLoadTask(LoadTask& task, const JobContext* context) {
         if(task.succeeded&&task.mesh.materials.empty()&&task.mesh.lods.empty()&&!GenerateMeshTangents(task.mesh)){task.succeeded=false;task.error="could not generate mesh tangents";}
         if (task.succeeded) JudasRender::PrepareDrawPalette(task.mesh);
     } else if(task.type==AssetType::Material){
-        task.material=std::make_shared<MaterialDefinition>();task.succeeded=ParseMaterial(std::string(bytes.begin(),bytes.end()),*task.material,task.error);
-        for (size_t slot = 0; task.succeeded && slot < task.material->maps.size(); ++slot) {
+        // Do not publish a parsed material if a worker fails while copying
+        // or decoding a subsequent map.
+        task.material = std::make_shared<MaterialDefinition>();
+        bool complete = ParseMaterial(std::string(bytes.begin(),bytes.end()),*task.material,task.error);
+        for (size_t slot = 0; complete && slot < task.material->maps.size(); ++slot) {
             auto& map = task.material->maps[slot];
             if (map.asset.empty()) continue;
             const auto path = task.dependencies->find(map.asset);
             if (path == task.dependencies->end()) {
-                task.succeeded = false;
+                complete = false;
                 task.error = "missing/wrong-type material texture " + map.asset;
                 break;
             }
             std::vector<uint8_t> imageBytes;
             if (!ReadWholeFile(path->second, imageBytes, task.error, context, &cancelled) ||
-                !DecodeTextureFromMemory(imageBytes.data(), imageBytes.size(), path->second, map.embedded, task.error)) {
+                !(task.materialDecodes.use_count() > 1
+                      ? task.materialDecodes->decode(imageBytes, path->second, map.embedded, task.error)
+                      : DecodeTextureFromMemory(imageBytes.data(), imageBytes.size(), path->second, map.embedded, task.error))) {
                 task.cancelled = cancelled;
-                task.succeeded = false;
+                complete = false;
                 break;
             }
             if ((slot == 0 || slot == 4) && task.material->model != MaterialModel::Legacy)
                 LimitCookedColour(map.embedded, task.cookedColourMaxEdge);
         }
+        task.succeeded = complete;
     } else if(task.type==AssetType::Environment){task.succeeded=DecodeEnvironment(bytes,task.environment,task.error);
     } else if(task.type==AssetType::SpriteSheet){task.spriteSheet=std::make_shared<SpriteSheet>();task.succeeded=ParseSpriteSheet(std::string(bytes.begin(),bytes.end()),*task.spriteSheet,task.error);
         if(task.succeeded){auto image=task.dependencies->find(task.spriteSheet->texture);TextureData decoded;std::vector<uint8_t> imageBytes;
@@ -249,6 +292,12 @@ ResourceManager::Entry& ResourceManager::Begin(const AssetId& id, AssetType expe
         return entry;
     }
     entry.state = ResourceState::Queued;
+    if (expected == AssetType::Material) {
+        if (!m_inFlight.empty() && m_inFlight.back()->dependencies == task->dependencies)
+            task->materialDecodes = m_inFlight.back()->materialDecodes;
+        if (!task->materialDecodes)
+            task->materialDecodes = std::make_shared<MaterialDecodes>(m_budgetBytes);
+    }
     m_inFlight.push_back(task);
     AdmitPending();
     return entry;
@@ -1006,7 +1055,12 @@ void ResourceManager::RefreshResidentBytes() {
             if (e.refs)
                 m_stats.pinnedBytes += e.bytes;
         }
-    for (auto &task : m_inFlight)
+    const MaterialDecodes* previous = nullptr;
+    for (auto &task : m_inFlight) {
+        // Tasks sharing scratch form a contiguous run, even after erasures.
+        if (task->materialDecodes && task->materialDecodes.get() != previous)
+            m_stats.preparedBytes += task->materialDecodes->used.load(std::memory_order_relaxed);
+        previous = task->materialDecodes.get();
         if (task->stage.load(std::memory_order_acquire) == 2 && task->succeeded) {
             if (task->type == AssetType::Material && task->material)
                 for (const auto& map : task->material->maps)
@@ -1017,6 +1071,7 @@ void ResourceManager::RefreshResidentBytes() {
                                          ? TexturePayloadBytes(task->texture)
                                          : 0;
         }
+    }
     m_stats.peakBytesResident =
         std::max(m_stats.peakBytesResident, m_stats.bytesResident);
 }

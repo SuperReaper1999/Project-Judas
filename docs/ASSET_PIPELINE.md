@@ -89,6 +89,13 @@ image creation until first use. The cap does not bound file IO, peak decode
 memory, driver allocation size or total scene memory. Inspect alpha masks and
 fine patterns before choosing a limit.
 
+Overlapping asynchronous material loads using the same texture directory can
+reuse decoded source images. Each binding reads its input and compares the
+encoded bytes before reuse. A batch retains at most eight successful source
+decodes within the smaller of 8 MiB and 1/32 of the resource budget. This
+temporary storage counts toward prepared CPU bytes. Concurrent first reads
+may decode independently. Cooked mip chains bypass this cache.
+
 Run `JUDAS_COOKED_COLOUR_MAX_EDGE=32 build/judas_asset_pipeline_tests <fresh-root> --colour-720`
 for the SDK render and release checks. Use `--colour-1080` for 1920×1080 and
 set `JUDAS_GRAPHICS=vulkan` for a Vulkan-enabled build.

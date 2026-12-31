@@ -65,7 +65,8 @@ class RadialTerrain;
 // blocks: it starts the load and returns an invalid handle until Ready.
 //
 // Thread ownership: every public method is called from the thread that
-// owns the manager (the GL thread); workers touch only their own LoadTask.
+// owns the manager (the GL thread). Workers own their task output and can
+// share immutable dependency directories and locked material decode scratch.
 // Shutdown order (EngineHost): ResourceManager::Shutdown (cancel, wait for
 // its jobs, drop decoded data, destroy GPU resources) -> JobSystem
 // shutdown -> Renderer shutdown -> window/context.
@@ -244,6 +245,7 @@ public:
     std::vector<EntryView> Entries() const;
 
 private:
+    struct MaterialDecodes;
     // Everything a worker touches. Owned jointly by the entry and the job.
     struct LoadTask {
         AssetId id;
@@ -268,6 +270,7 @@ private:
         std::shared_ptr<PhysicalMaterial> physicalMaterial;
         std::shared_ptr<CollisionAsset> collision;
         std::shared_ptr<MaterialDefinition> material;EnvironmentData environment;
+        std::shared_ptr<MaterialDecodes> materialDecodes;
         std::shared_ptr<const AssetDatabase::DependencyPaths> dependencies;
         std::thread::id decodeThread;
         ResourceTrace trace;
