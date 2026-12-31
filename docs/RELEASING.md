@@ -5,11 +5,11 @@ Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
 [Source notes](ALPHA_V2_7_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
-Verified publication on **2026-12-26** is
-[`v2.6.0-alpha.1`](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.6.0-alpha.1) from
-`8034bc61b2a594332d0e383757cfa4b6df163a75`.
-[Candidate qualification](https://github.com/SuperReaper1999/Project-Judas/actions/runs/52000645111)
-and [protected publication](https://github.com/SuperReaper1999/Project-Judas/actions/runs/52008791120) passed.
+Verified publication on **2026-12-31** is
+[`v2.7.0-alpha.1`](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.7.0-alpha.1) from
+`cdac5d23fb7c8533ed992908db1ca41a8d171c23`.
+[Candidate qualification](https://github.com/SuperReaper1999/Project-Judas/actions/runs/53014615915)
+and [protected publication](https://github.com/SuperReaper1999/Project-Judas/actions/runs/53022866681) passed.
 The published packages and [Alpha feed](https://github.com/SuperReaper1999/Project-Judas/releases/download/update-manifests/Alpha.json) were verified.
 
 Source identity and publication are separate. The

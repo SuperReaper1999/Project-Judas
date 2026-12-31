@@ -9,7 +9,7 @@ Source identity is **Judas Engine Alpha v2.7.0** (`2.7.0-alpha.1`).
 [Source notes](ALPHA_V2_7_0_NOTES.md) · [Published packages](https://github.com/SuperReaper1999/Project-Judas/releases) ·
 [Support boundaries](ALPHA_SUPPORT_MATRIX.md).
 
-Recorded release [v2.6.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.6.0-alpha.1) from [`8034bc61`](https://github.com/SuperReaper1999/Project-Judas/commit/8034bc61b2a594332d0e383757cfa4b6df163a75).
+Recorded release [v2.7.0-alpha.1](https://github.com/SuperReaper1999/Project-Judas/releases/tag/v2.7.0-alpha.1) from [`cdac5d23`](https://github.com/SuperReaper1999/Project-Judas/commit/cdac5d23fb7c8533ed992908db1ca41a8d171c23).
 Rows link to release notes and the current guide. Experimental means the
 catalogue has no recorded release for that entry. Check your SDK version.
 
@@ -39,7 +39,7 @@ catalogue has no recorded release for that entry. Check your SDK version.
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Trigger supported footsteps and landing dust](judasjs/effects-camera.md#motor-footsteps-and-landing-dust) |
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Example | [Try persistent memories, conversations, promises and daily routines](GAME_AI.md) |
 | [2.6.0-alpha.1](ALPHA_V2_6_0_NOTES.md) | Opt-in | [Tune wet materials, automatic cover and drying](EDITOR_GUIDE.md#wet-surfaces) |
-| Experimental | Opt-in | [Preview and apply bounded scene edits from an editor plugin](EDITOR_PLUGINS.md) |
+| [2.7.0-alpha.1](ALPHA_V2_7_0_NOTES.md) | Opt-in | [Preview and apply bounded scene edits from an editor plugin](EDITOR_PLUGINS.md) |
 
 Source identity and publication are separate. The
 [publication record](RELEASE_STATUS.json) is a dated receipt.

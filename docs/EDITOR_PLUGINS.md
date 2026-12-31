@@ -366,7 +366,7 @@ build and a fresh evidence directory. This uses a fixture with a child
 process to check cancellation, invalid messages, hangs and lifecycle.
 
 ## ABI 6 — scene authoring
-<!-- judas-feature: Experimental | Opt-in | Preview and apply bounded scene edits from an editor plugin -->
+<!-- judas-feature: 2.7.0-alpha.1 | Opt-in | Preview and apply bounded scene edits from an editor plugin -->
 
 Use a development kit with `JUDAS_EDITOR_AUTHOR_ABI` and the matching editor.
 The published 2.6 SDK does not provide this interface. From the quick start
