@@ -151,6 +151,12 @@ bool ValidateAuthoredDocument(const std::string& t,const std::string& kind,std::
 bool WriteAuthoredDocument(const std::string& path, const std::string& legacy,
                            const std::string& kind, std::string& error,
                            bool named, bool preserveExisting) {
+    return WriteAuthoredDocument(path, legacy, kind, error, named, preserveExisting, {});
+}
+bool WriteAuthoredDocument(const std::string& path, const std::string& legacy,
+                           const std::string& kind, std::string& error,
+                           bool named, bool preserveExisting,
+                           const std::function<bool(const std::string&,std::string&)>& validateCandidate) {
     namespace fs = std::filesystem;
     std::string stage;
     auto read = [](const std::string& p) {
@@ -166,10 +172,12 @@ bool WriteAuthoredDocument(const std::string& path, const std::string& legacy,
         std::string text = legacy;
         if (named && !LegacyToNamed(legacy, kind, text, error)) return false;
         if (!ValidateAuthoredDocument(text, kind, error)) return false;
+        if (validateCandidate && !validateCandidate(text, error)) return false;
         stage = path + ".authoring-stage-" + MintAssetId();
         {
             std::ofstream f(stage, std::ios::binary);
             f.write(text.data(), std::streamsize(text.size()));
+            f.close();
             require(bool(f), "cannot write staging file " + stage);
         }
         require(fs::exists(path) == existed && (!existed || read(path) == expected),

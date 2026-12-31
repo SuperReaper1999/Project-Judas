@@ -1,13 +1,17 @@
 #include "PowertrainAuthoring.h"
 #include "ScriptSystem.h"
 #include "Prefab.h"
+#include "NamedAuthoring.h"
 #include "SceneSerialization.h"
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
+#include <filesystem>
 #include <iomanip>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace {
 void StripLink(SceneObject& o) {
@@ -69,7 +73,32 @@ bool ApplyObjectProperties(SceneObject& o,const PrefabProperties& properties,std
         }else p[pair.first]=pair.second;
     }
     std::string text="object "+std::to_string(o.id)+" "+p["_name"]+"\n";
-    for(const auto& pair:p)if(pair.first!="_name"){auto key=pair.first;for(const char* repeated:{"body.compound-box.","body.fluid-cavity."})if(key.rfind(repeated,0)==0)key=std::string(repeated).substr(0,std::string(repeated).size()-1);text+="  "+key+" "+pair.second+"\n";}
+    // Override keys are persisted as decimal indices. Map order puts .10 before
+    // .2, but legacy compound children derive their identity from row position.
+    for(auto it=p.begin();it!=p.end();){
+        const auto& key=it->first;
+        if(key=="_name"){++it;continue;}
+        const std::string_view prefix=key.rfind("body.compound-box.",0)==0 ? "body.compound-box." :
+                                     key.rfind("body.fluid-cavity.",0)==0 ? "body.fluid-cavity." : "";
+        if(prefix.empty()){
+            text+="  "+key+" "+it->second+"\n";
+            ++it;
+            continue;
+        }
+        std::map<unsigned,const std::string*> rows;
+        while(it!=p.end() && it->first.rfind(prefix,0)==0){
+            unsigned row=0;
+            const auto* end=it->first.data()+it->first.size();
+            const auto parsed=std::from_chars(it->first.data()+prefix.size(),end,row);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=end||!rows.emplace(row,&it->second).second){
+                error="invalid repeated prefab property: "+it->first;
+                return false;
+            }
+            ++it;
+        }
+        const std::string field(prefix.substr(0,prefix.size()-1));
+        for(const auto& row:rows)text+="  "+field+" "+*row.second+"\n";
+    }
     text+="end\n";auto lines=Lines(text);size_t index=0;SceneObject parsed;
     if(!ParseSceneObjectBlock(lines,index,parsed,error))return false;
     parsed.parent=o.parent;parsed.prefabAsset=o.prefabAsset;parsed.prefabRoot=o.prefabRoot;
@@ -184,8 +213,10 @@ bool InstantiatePrefab(Scene& scene,const Scene& prefab,const AssetId& asset,con
     }
     scene=std::move(result);return true;
 }
-bool ResolvePrefabs(const Scene& scene,const AssetDatabase* assets,Scene& resolved,std::string& error) {
-    Scene result=scene;std::map<AssetId,Scene> sources;
+namespace {
+bool ResolveWithSources(const Scene& scene,const AssetDatabase* assets,Scene& resolved,std::string& error,
+                        std::map<AssetId,Scene> sources) {
+    Scene result=scene;
     for(const auto& root:scene.Objects())if(!root.prefabAsset.empty()){
         if(!assets){error="prefab resolution requires a project asset database";return false;}
         if(root.prefabRoot!=root.id||!root.prefabSource){error="invalid prefab root provenance";return false;}
@@ -239,6 +270,10 @@ bool ResolvePrefabs(const Scene& scene,const AssetDatabase* assets,Scene& resolv
     if(!ValidateHierarchy(result,error))return false;
     resolved=std::move(result);return true;
 }
+}
+bool ResolvePrefabs(const Scene& scene,const AssetDatabase* assets,Scene& resolved,std::string& error) {
+    return ResolveWithSources(scene,assets,resolved,error,{});
+}
 void CapturePrefabEdits(const Scene& before,Scene& after) {
     for(auto& o:after.Objects())if(o.prefabRoot){
         const auto* previous=before.Find(o.id);if(!previous)continue;
@@ -270,24 +305,61 @@ bool RevertPrefabProperty(Scene& scene,SceneObjectId id,const std::string& key,c
 }
 bool ApplyPrefabSource(Scene& scene,SceneObjectId rootId,const AssetDatabase& assets,std::string& error) {
     const auto* root=scene.Find(rootId);if(!root||root->prefabAsset.empty()){error="select the instance root";return false;}
+    const auto* record=assets.Find(root->prefabAsset);
+    if(!record||record->missing||record->readOnly||record->type!=AssetType::Prefab){
+        error="missing, read-only or wrong-type prefab source";return false;
+    }
     Scene source;if(!CreatePrefab(scene,rootId,source,error))return false;
-    auto mapping=root->prefabIds;std::map<SceneObjectId,SceneObjectId> reverse;
-    for(const auto& pair:mapping)reverse[pair.second]=pair.first;
+    std::map<SceneObjectId,SceneObjectId> reverse;
+    for(const auto& pair:root->prefabIds)reverse[pair.second]=pair.first;
+    bool external=false;
+    const auto remap=[&](SceneObjectId id){
+        const auto found=reverse.find(id);
+        if(found!=reverse.end())return found->second;
+        external=true;
+        return SceneObjectId{};
+    };
     for(auto& o:source.Objects()){
         if(!reverse.count(o.id)){error="unmapped instance child";return false;}
-        o.id=reverse.at(o.id);if(o.parent)o.parent=reverse.at(o.parent);
-        if(o.gravitySelection&&o.gravitySelection->source)o.gravitySelection->source=reverse.at(o.gravitySelection->source);
-        if(o.socket)o.socket->target=reverse.at(o.socket->target);
-        if(o.wheel)o.wheel->chassis=reverse.at(o.wheel->chassis);
-        if(o.powertrain)RemapPowertrainReferences(*o.powertrain,[&](uint64_t id){return reverse.at(id);});
+        o.id=remap(o.id);if(o.parent)o.parent=remap(o.parent);
+        if(o.gravitySelection&&o.gravitySelection->source)o.gravitySelection->source=remap(o.gravitySelection->source);
+        if(o.socket)o.socket->target=remap(o.socket->target);
+        if(o.wheel)o.wheel->chassis=remap(o.wheel->chassis);
+        if(o.powertrain)RemapPowertrainReferences(*o.powertrain,remap);
+        if(o.joint){o.joint->bodyA=remap(o.joint->bodyA);if(o.joint->bodyB)o.joint->bodyB=remap(o.joint->bodyB);}
+        if(o.deformable)for(auto& attachment:o.deformable->attachments)
+            if(attachment.target)attachment.target=remap(attachment.target);
         for(auto& slot:o.scripts)slot.properties=ScriptSystem::RemapPropertyEntities(slot.properties,reverse);
-        if(o.render&&o.render->textureCamera)o.render->textureCamera=reverse.at(o.render->textureCamera);
+        if(o.render&&o.render->textureCamera)o.render->textureCamera=remap(o.render->textureCamera);
+        if(external){error="instance reference outside prefab source";return false;}
     }
     source.SetNextId(1);
-    const auto* record=assets.Find(root->prefabAsset);
-    if(!record||record->missing){error="missing prefab source";return false;}
-    if(!ValidatePrefab(source,error)||!SaveSceneToFile(source,record->path,error))return false;
-    Scene temp=scene;for(auto& o:temp.Objects())if(o.prefabRoot==rootId)o.prefabOverrides.clear();
-    Scene resolved;if(!ResolvePrefabs(temp,&assets,resolved,error))return false;
+    std::string text;
+    if(!SaveSceneToString(source,text)){error="cannot serialize prefab source";return false;}
+    Scene resolved;
+    auto validate=[&](const std::string& candidate,std::string& reason){
+        // Resolve every instance (including siblings' overrides) before writing.
+        // The editor must also be able to commit the resulting scene as a whole.
+        std::map<AssetId,Scene> sources;
+        if(!LoadSceneFromString(candidate,sources[root->prefabAsset],reason))return false;
+        Scene temp=scene;
+        for(auto& o:temp.Objects())if(o.prefabRoot==rootId)o.prefabOverrides.clear();
+        if(!ResolveWithSources(temp,&assets,resolved,reason,std::move(sources)))return false;
+        std::string sceneText;
+        if(!SaveSceneToString(resolved,sceneText)){reason="cannot serialize resolved scene";return false;}
+        if(!ValidateAuthoredDocument(sceneText,"scene",reason))return false;
+        AssetId id;
+        AssetType type;
+        std::string provenance;
+        const auto meta=record->path+kAssetMetaExtension;
+        if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(record->path))||
+           !std::filesystem::is_regular_file(std::filesystem::symlink_status(meta))||
+           !AssetDatabase::ReadMeta(meta,id,type,provenance,reason)||
+           id!=record->id||type!=AssetType::Prefab||provenance!=record->source){
+            reason="prefab source missing or registration changed";return false;
+        }
+        return true;
+    };
+    if(!WriteAuthoredDocument(record->path,text,"prefab",error,false,true,validate))return false;
     scene=std::move(resolved);return true;
 }

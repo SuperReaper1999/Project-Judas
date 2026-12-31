@@ -4,13 +4,112 @@
 #include "ResourceManager.h"
 #include "SceneSerialization.h"
 #include "SceneFingerprint.h"
+#include "NamedAuthoring.h"
 #include "editor/EditorDocument.h"
 #include <chrono>
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <cstdio>
 
 namespace {int checks=0,failures=0;void Check(bool b,const char* s){++checks;if(!b)++failures;std::printf("%s %s\n",b?"PASS":"FAIL",s);}}
+namespace {
+void CompoundPublication(AssetDatabase& assets,bool named) {
+    const auto file=(std::filesystem::path(assets.AssetsDir())/(named?"named.judasprefab":"bucket.judasprefab")).string();
+    auto bytes=[&]{
+        std::ifstream input(file,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input),{});
+    };
+    Scene bucket;
+    bucket.SetNextId(14);
+    auto& body=bucket.CreateObject("Bucket").body.emplace();
+    body.shape=SceneShape::Compound;
+    for(int i=0;i<5;++i)body.compoundBoxes.emplace_back(glm::vec3(i,0,0),glm::vec3(.2f));
+    AssetRecord asset;
+    EditorDocument doc;
+    Scene& scene=doc.GetScene();
+    SceneObjectId a=0,b=0;
+    std::string text,error;
+    SceneTransform placement;
+    placement.position.x=20;
+    const bool ready=SaveSceneToString(bucket,text)&&WriteAuthoredDocument(file,text,"prefab",error,named)&&
+        assets.Track(file,asset,error)&&InstantiatePrefab(scene,bucket,asset.id,{},a,error)&&
+        InstantiatePrefab(scene,bucket,asset.id,placement,b,error);
+    Check(ready,"register two linked compound instances");
+    if(!ready)return;
+    const auto original=bytes();
+    doc.BeginEdit();
+    auto& parts=scene.Find(a)->body->compoundBoxes;
+    for(int i=5;i<11;++i)parts.emplace_back(glm::vec3(i,0,0),glm::vec3(.2f));
+    parts.back().key=11;
+    parts.back().type=ShapeType::Cylinder;
+    parts.back().radius=.2f;
+    doc.CommitEdit();
+    Check(doc.ValidationError().empty()&&scene.Find(a)->prefabOverrides.count("body.compound-box.10"),
+          "editing the eleventh child captures its decimal override");
+    if(!doc.ValidationError().empty())return;
+    // Valid with the old five-child source, incompatible with the proposed source.
+    doc.BeginEdit();
+    scene.Find(b)->body->compoundBoxes[2].key=11;
+    doc.CommitEdit();
+    const auto conflict=scene;
+    Scene checked;
+    Check(ResolvePrefabs(scene,&assets,checked,error),"both edits resolve before publication");
+    doc.BeginEdit();
+    const bool refused=!ApplyPrefabSource(scene,a,assets,error);
+    doc.CommitEdit(false);
+    Check(refused&&error.find("duplicate compound child key")!=std::string::npos&&
+          bytes()==original&&ScenesEqual(scene,conflict),"sibling override conflict leaves source and scene intact");
+    doc.Undo();
+    Check(scene.Find(b)->body->compoundBoxes[2].key==0&&scene.Find(a)->body->compoundBoxes.size()==11,
+          "failed Apply does not consume an undo entry");
+    const auto before=scene;
+    doc.BeginEdit();
+    const bool applied=ApplyPrefabSource(scene,a,assets,error);
+    doc.CommitEdit(false);
+    Check(applied&&doc.ValidationError().empty()&&IsNamedDocument(bytes())==named&&bytes()!=original,
+          "Apply commits a valid candidate in the existing document format");
+    if(!applied)return;
+    const auto ordered=[](const SceneObject& object){
+        const auto& rows=object.body->compoundBoxes;
+        if(rows.size()!=11||rows.back().type!=ShapeType::Cylinder)return false;
+        for(size_t i=0;i<rows.size();++i)
+            if(rows[i].localCenter.x!=float(i)||rows[i].key!=(i==10?11u:0u))return false;
+        return true;
+    };
+    Scene disk,reopened;
+    Check(LoadPrefab(assets,asset.id,disk,error)&&disk.Find(14)&&ordered(*disk.Find(14))&&
+          ordered(*scene.Find(a))&&ordered(*scene.Find(b))&&scene.Find(a)->prefabOverrides.empty()&&
+          scene.Find(b)->transform.position.x==20&&ResolvePrefabs(scene,&assets,reopened,error)&&
+          ScenesEqual(scene,reopened),"source and instances retain positions, keys, placement and axial child on reload");
+    doc.Undo();
+    Check(ScenesEqual(scene,before),"one undo restores pre-Apply scene and overrides");
+    doc.Redo();
+    Check(ScenesEqual(scene,reopened),"redo restores published instances");
+    doc.Select(a);doc.CopyComponent("body");doc.Select(b);
+    Check(doc.PasteComponent(error)&&ordered(*scene.Find(b)),"component paste uses numeric child order");
+    const auto published=bytes();
+    doc.BeginEdit();
+    scene.Find(a)->audioListener.emplace().enabled=true;
+    doc.CommitEdit();
+    const auto single=scene;
+    Check(!ApplyPrefabSource(scene,a,assets,error)&&error.find("audio listener")!=std::string::npos&&
+          bytes()==published&&ScenesEqual(scene,single),
+          "propagating a second listener fails whole-scene validation before disk publication");
+
+    // Equal types and valid keys can hide a permutation even when the parser accepts it.
+    SceneObject many=*scene.Find(b);
+    auto& children=many.body->compoundBoxes;
+    children.clear();
+    for(unsigned i=0;i<64;++i){
+        children.emplace_back(glm::vec3(i,0,0),glm::vec3(.2f));
+        if(named)children.back().key=64-i;
+    }
+    const auto expected=ObjectProperties(many);
+    Check(ApplyObjectProperties(many,{},error)&&ObjectProperties(many)==expected,
+          named?"explicit child order independent of keys":"implicit child order across all decimal indices");
+}
+} // namespace
 int main(){
     namespace fs=std::filesystem;
     const fs::path directory=fs::temp_directory_path()/"judas-m36-prefab-tests";
@@ -97,6 +196,9 @@ int main(){
         for(int i=0;i<count;++i){SceneObjectId id;InstantiatePrefab(batch,prefab,asset.id,placement,id,error);}
         std::printf("PERFORMANCE instantiate_count %d total_us %.3f\n",count,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-begin).count());
     }
-    resources.Shutdown();fs::remove_all(directory);
+    resources.Shutdown();
+    CompoundPublication(assets,false);
+    CompoundPublication(assets,true);
+    fs::remove_all(directory);
     std::printf("SUMMARY %d checks %d failures\n",checks,failures);return failures?1:0;
 }
