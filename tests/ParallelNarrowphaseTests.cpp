@@ -257,6 +257,29 @@ void ReusedInitialSlots(JobSystem &jobs) {
               "separated slots discard old points and retain contacts within speculative margin");
     }
 }
+void CapsuleInitial(JobSystem& jobs, unsigned lanes) {
+    PhysicsWorld serial, parallel;
+    for (auto* world : {&serial, &parallel}) {
+        world->Init();
+        for (unsigned i = 0; i < 300; ++i) {
+            const glm::vec3 p{float(i%20)*2, 0, float(i/20)*2};
+            const auto support = i%3 == 0 ? Shape::Sphere(.25f) :
+                                 i%3 == 1 ? Shape::Box(glm::vec3(.25f)) : Shape::Capsule(.15f,.1f);
+            world->CreateShape(support,{p,{1,0,0,0}},false,0,.6f,0);
+            world->CreateShape(Shape::Capsule(.15f,.1f),{p+glm::vec3(0,.499f,0),{1,0,0,0}},true,1,.6f,0);
+        }
+    }
+    parallel.SetJobSystem(&jobs, lanes);
+    for (int i=0; i<4; ++i) {
+        Measured([&]{GravityStep(serial);});
+        Measured([&]{GravityStep(parallel);});
+        Check(Counter("Physics parallel initial manifolds")==300 &&
+              Counter("Physics initial geometry worker lanes")==lanes,
+              "native capsule contacts reach the requested lane count");
+        Check(!serial.LastStepContacts().empty() && PhysicalState(serial)==PhysicalState(parallel) &&
+              SameGeometryDiagnostics(serial,parallel), "capsule contacts and ordered events match serial");
+    }
+}
 void ScratchBound(JobSystem& jobs,unsigned count,bool expectedParallel){
     PhysicsWorld serial,parallel;serial.Init();parallel.Init();parallel.SetJobSystem(&jobs,4);
     for(unsigned i=0;i<count;++i){const glm::vec3 p{float(i%6)*.01f,float((i/6)%6)*.01f,float(i/36)*.01f};serial.CreateDynamicSphere(p,.0005f,1,0,0);parallel.CreateDynamicSphere(p,.0005f,1,0,0);}
@@ -268,6 +291,18 @@ void ScratchBound(JobSystem& jobs,unsigned count,bool expectedParallel){
     // counters below are per-phase maxima; their 16384-pair cap is unchanged.
     Check(parallel.LastStepStats().candidatePairs==4*pairs&&parallel.LastStepContacts().empty()&&PhysicalState(serial)==PhysicalState(parallel),"large candidate-only negative control retains real separation and exact physical state");
     Check(expectedParallel?Counter("Physics parallel initial manifolds")==double(pairs)&&Counter("Physics initial geometry scratch bytes")>0:Counter("Physics parallel initial manifolds")==0&&Counter("Physics initial geometry scratch bytes")==0,"16384-pair prefetch cap bounds storage and selects ordinary serial fallback above the cap");
+}
+void CapsuleBudget(JobSystem& jobs) {
+    PhysicsWorld world; world.Init(); world.SetJobSystem(&jobs,4);
+    for (unsigned i=0; i<184; ++i) {
+        const glm::vec3 p{float(i%6)*.01f,float((i/6)%6)*.01f,float(i/36)*.01f};
+        if (i<180) world.CreateDynamicSphere(p,.0005f,1,0,0);
+        else world.CreateShape(Shape::Capsule(.0005f,.0005f),{p,{1,0,0,0}},true,1,0,0);
+    }
+    Measured([&]{world.Step(dt);});
+    Check(world.LastStepStats().candidatePairs==4*184*183/2 && world.LastStepContacts().empty() &&
+          Counter("Physics parallel initial manifolds")==180*179/2,
+          "overflowing capsule work preserves the admitted sphere batch");
 }
 Scene SaveScene(){Scene scene;scene.Settings().name="parallel geometry persistence";
     auto& ground=scene.CreateObject("support");ground.body=SceneBodyComponent{};ground.body->halfExtents={32,.25f,32};ground.body->restitution=0;ground.transform.position={0,-.25f,0};
@@ -367,7 +402,7 @@ void PersistenceAndRuntimeWiring(JobSystem& jobs,bool mesh=false){
 }
 int main(){
     auto& profiler=PerformanceProfiler::Get();profiler.Enable(true);profiler.Clear();
-    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ReusedInitialSlots(jobs);ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);PersistenceAndRuntimeWiring(jobs,true);
+    try{JobSystem jobs(3);ExactParallel(jobs,2,false);ExactParallel(jobs,4,false);ExactParallel(jobs,2,true);ExactParallel(jobs,4,true);Sleeping(jobs);ServiceBoundaries();ResidentMeshBatches();BusyPool();ConcurrentShutdown();ReusedInitialSlots(jobs);CapsuleInitial(jobs,2);CapsuleInitial(jobs,4);CapsuleBudget(jobs);ScratchBound(jobs,180,true);ScratchBound(jobs,184,false);PersistenceAndRuntimeWiring(jobs);PersistenceAndRuntimeWiring(jobs,true);
         Check(profiler.Diagnostics().droppedEvents==0&&profiler.Diagnostics().truncatedFrames==0,"bounded batch profiling does not emit per-pair scope floods");}
     catch(const std::exception& error){Check(false,error.what());}
     profiler.Enable(false);std::printf("Parallel narrowphase: %u checks, %u failures\n",checks,failures);return failures?1:0;

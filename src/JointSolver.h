@@ -50,7 +50,9 @@ private:
   std::vector<const void*> slots;
   std::size_t used=0;
  };
- struct Row {RigidBody* a;RigidBody* b;glm::vec3 linearA,linearB,angularA,angularB;glm::mat3 inertiaA,inertiaB;
+ // Both angular Jacobians and inverse inertias are frozen at preparation.
+ // Keep their products for Apply; the original Jacobians still measure velocity and reaction.
+ struct Row {RigidBody* a;RigidBody* b;glm::vec3 linearA,linearB,angularA,angularB,responseA,responseB;
   float mass,bias,gamma,low,high,impulse;float* cache=nullptr;float* motor=nullptr;JointState* observation=nullptr;bool positional=false;};
  void Apply(Row& r,float impulse);
  std::vector<Row> m_rows;std::vector<RigidBody*> m_bodies;

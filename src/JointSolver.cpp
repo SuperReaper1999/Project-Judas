@@ -29,7 +29,7 @@ bool JointSolver::PointerMembership::Insert(const void* pointer){
  slots[bucket]=pointer;++used;return true;
 }
 void JointSolver::Apply(Row& r,float p){r.a->linearVelocity+=(r.a->IsPlanar()?r.a->LinearResponse(r.linearA*p):r.linearA*(p*r.a->inverseMass));r.b->linearVelocity+=(r.b->IsPlanar()?r.b->LinearResponse(r.linearB*p):r.linearB*(p*r.b->inverseMass));
- r.a->angularVelocity+=r.inertiaA*r.angularA*p;r.b->angularVelocity+=r.inertiaB*r.angularB*p;}
+ r.a->angularVelocity+=r.responseA*p;r.b->angularVelocity+=r.responseB*p;}
 void JointSolver::Prepare(const std::vector<JointInput>& inputs,float dt,bool warm,bool impact,bool append,float positionalRate,bool warmEqualityOnly,bool projection,float speculativeRate){
  if(projection)warm=false;
  if(!append){m_rows.clear();m_bodies.clear();m_bodyMembership.Clear();m_preparedMembership.Clear();}const float inf=std::numeric_limits<float>::infinity();
@@ -50,11 +50,12 @@ void JointSolver::Prepare(const std::vector<JointInput>& inputs,float dt,bool wa
    if(soft){float denominator=dt*(s.damping+dt*s.stiffness);if(denominator<=0)return;gamma=1/denominator;bias=error*dt*s.stiffness*gamma;}
    if(resistance){gamma=1/(dt*s.rotationalResistance);bias=0;}
    if(motor)bias=-s.speed;
-   float k=(a.IsPlanar()||b.IsPlanar()?glm::dot(la,a.LinearResponse(la))+glm::dot(lb,b.LinearResponse(lb)):a.inverseMass*glm::dot(la,la)+b.inverseMass*glm::dot(lb,lb))+glm::dot(aa,ia*aa)+glm::dot(ab,ib*ab);
+   const auto responseA=ia*aa,responseB=ib*ab;
+   float k=(a.IsPlanar()||b.IsPlanar()?glm::dot(la,a.LinearResponse(la))+glm::dot(lb,b.LinearResponse(lb)):a.inverseMass*glm::dot(la,la)+b.inverseMass*glm::dot(lb,lb))+glm::dot(aa,responseA)+glm::dot(ab,responseB);
    if(k+gamma<=0)return;
    const bool equality=!soft&&!motor&&!resistance&&std::isinf(low)&&std::isinf(high);
    float* cache=impact||projection?nullptr:&(*input.warm)[index];float lambda=warm&&(!warmEqualityOnly||equality)&&cache?std::clamp(*cache,low,high):0;
-   m_rows.push_back({&a,&b,la,lb,aa,ab,ia,ib,1/(k+gamma),bias,gamma,low,high,lambda,cache,motor&&!projection?&input.state->motorImpulse:nullptr,projection?nullptr:input.state,!soft&&!motor&&!resistance});++index;
+   m_rows.push_back({&a,&b,la,lb,aa,ab,responseA,responseB,1/(k+gamma),bias,gamma,low,high,lambda,cache,motor&&!projection?&input.state->motorImpulse:nullptr,projection?nullptr:input.state,!soft&&!motor&&!resistance});++index;
    if(lambda!=0){if(!input.impulsesApplied)Apply(m_rows.back(),lambda);input.state->reactionImpulse+=la*lambda;input.state->reactionAngularImpulse+=aa*lambda;}
   };
   auto linear=[&](glm::vec3 n,float error,float low=-std::numeric_limits<float>::infinity(),float high=std::numeric_limits<float>::infinity(),bool soft=false,bool motor=false){row(-n,n,-glm::cross(ra,n)+glm::cross(n,delta),glm::cross(rb,n),error,low,high,soft,motor);};
@@ -97,9 +98,10 @@ void JointSolver::Prepare(const std::vector<JointInput>& inputs,float dt,bool wa
     auto la=angularAxis?glm::vec3(0):-n,lb=angularAxis?glm::vec3(0):n;
     auto aa=angularAxis?-n:-glm::cross(ra,n)+glm::cross(n,delta),ab=angularAxis?n:glm::cross(rb,n);
     float gamma=1/(dt*(damping+dt*k)),bias=error*dt*k*gamma;
-    float effective=(a.IsPlanar()||b.IsPlanar()?glm::dot(la,a.LinearResponse(la))+glm::dot(lb,b.LinearResponse(lb)):a.inverseMass*glm::dot(la,la)+b.inverseMass*glm::dot(lb,lb))+glm::dot(aa,ia*aa)+glm::dot(ab,ib*ab);
+    const auto responseA=ia*aa,responseB=ib*ab;
+    float effective=(a.IsPlanar()||b.IsPlanar()?glm::dot(la,a.LinearResponse(la))+glm::dot(lb,b.LinearResponse(lb)):a.inverseMass*glm::dot(la,la)+b.inverseMass*glm::dot(lb,lb))+glm::dot(aa,responseA)+glm::dot(ab,responseB);
     auto* cache=&(*input.warm)[index++];float lambda=warm&&!warmEqualityOnly?*cache:0;
-    m_rows.push_back({&a,&b,la,lb,aa,ab,ia,ib,1/(effective+gamma),bias,gamma,-inf,inf,lambda,cache,nullptr,input.state});
+    m_rows.push_back({&a,&b,la,lb,aa,ab,responseA,responseB,1/(effective+gamma),bias,gamma,-inf,inf,lambda,cache,nullptr,input.state});
     if(lambda!=0){if(!input.impulsesApplied)Apply(m_rows.back(),lambda);input.state->reactionImpulse+=la*lambda;input.state->reactionAngularImpulse+=aa*lambda;}
    };
    for(int k=0;k<3;++k)materialRow(basis[k],local[k]-constitutive.translation[k],m.stiffness,m.damping,false);
@@ -173,7 +175,7 @@ void JointSolver::Prepare(const std::vector<JointInput>& inputs,float dt,bool wa
    for(int k=0;k<axes;++k){auto n=basis[k];float stiffnessBias=(glm::dot(rotationError,n)*dt*drive.stiffness-glm::dot(drive.relativeAngularVelocity,n)*dt*drive.damping)*gamma;
     float effective=glm::dot(n,(ia+ib)*n);if(effective+gamma<=0)continue;
     auto* cache=&input.state->angularDrive.impulses[k];float lambda=warm&&!warmEqualityOnly?std::clamp(*cache,-cap,cap):0;
-    m_rows.push_back({&a,&b,{0,0,0},{0,0,0},-n,n,ia,ib,1/(effective+gamma),stiffnessBias,gamma,-cap,cap,lambda,cache,nullptr,input.state});
+    m_rows.push_back({&a,&b,{0,0,0},{0,0,0},-n,n,ia*(-n),ib*n,1/(effective+gamma),stiffnessBias,gamma,-cap,cap,lambda,cache,nullptr,input.state});
     if(lambda!=0){if(!input.impulsesApplied)Apply(m_rows.back(),lambda);input.state->reactionAngularImpulse-=n*lambda;}
    }
   }

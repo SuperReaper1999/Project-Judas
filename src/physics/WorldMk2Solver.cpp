@@ -1814,21 +1814,64 @@ void PhysicsWorld::Impl::Mk2Solve(float dt, const PhysicsWorld::VelocityCoupling
     // additional supports. Coalesce only parallel normals and nearby anchors
     // of the same primitive pair. Preserve every impulse and its pressure
     // centre, without changing the warm-start cache or clipping query output.
+    //
+    // For many impacts, index the observations by slot pair. Forward links
+    // retain the first nearest match on ties. They address the live rows by
+    // index so vector growth and changes to a pressure centre are harmless.
+    // Collisions in this index still go through the complete key checks below.
+    constexpr auto none = std::numeric_limits<std::size_t>::max();
+    struct Chain { std::size_t first, last; };
+    std::vector<Chain> chains;
+    std::vector<std::size_t> next;
+    const auto chainFor = [&](const ContactKey &key) -> Chain & {
+        const auto hash = (key.slotA * 0x9e3779b1u) ^ (key.slotB * 0x85ebca77u);
+        return chains[hash % chains.size()];
+    };
+    const auto appendIndex = [&](std::size_t i) {
+        auto &chain = chainFor(observed[i].key);
+        if (chain.first == none)
+            chain.first = i;
+        else
+            next[chain.last] = i;
+        chain.last = i;
+        next.push_back(none);
+    };
+    // Avoid allocating an index for a handful of scans or unloaded impacts.
+    if (mk2ImpactObservations.size() >= 16) {
+        const std::size_t loaded = std::count_if(mk2ImpactObservations.begin(), mk2ImpactObservations.end(),
+                                                  [](const auto &c) { return c.normalImpulse > 0; });
+        if (loaded >= 16 && observed.size() + loaded >= 64) {
+            chains.resize((observed.size() + loaded) / 2, Chain{none, none});
+            next.reserve(observed.size() + loaded);
+            for (std::size_t i = 0; i < observed.size(); ++i)
+                appendIndex(i);
+        }
+    }
     for (const auto& impact : mk2ImpactObservations) {
         if (!(impact.normalImpulse > 0)) continue;
         auto best = observed.end();
         double distance = kWarmStartAnchorDistance;
-        for (auto it = observed.begin(); it != observed.end(); ++it) {
+        const auto consider = [&](auto it) {
             if (!it->key.SameBodies(impact.key) ||
                 it->observationRevisionA != impact.observationRevisionA ||
                 it->observationRevisionB != impact.observationRevisionB ||
                 glm::dot(it->normal, impact.normal) < 1-8*std::numeric_limits<float>::epsilon())
-                continue;
+                return;
             const double candidate = glm::length(it->localAnchorA-impact.localAnchorA);
             if (candidate < distance) { best=it;distance=candidate; }
+        };
+        if (chains.empty()) {
+            for (auto it = observed.begin(); it != observed.end(); ++it)
+                consider(it);
+        } else {
+            for (auto i = chainFor(impact.key).first; i != none; i = next[i])
+                consider(observed.begin() + i);
         }
-        if (best == observed.end()) observed.push_back(impact);
-        else {
+        if (best == observed.end()) {
+            observed.push_back(impact);
+            if (!chains.empty())
+                appendIndex(observed.size() - 1);
+        } else {
             const double total = double(best->normalImpulse)+impact.normalImpulse;
             best->localAnchorA = (best->localAnchorA*double(best->normalImpulse) +
                 impact.localAnchorA*double(impact.normalImpulse))/total;

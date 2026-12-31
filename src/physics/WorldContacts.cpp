@@ -213,7 +213,7 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
         initialContactGeometry.clear();
         return;
     }
-    enum class Kind { Skip, Primitive, Mesh };
+    enum class Kind { Skip, Primitive, Mesh, Capsule };
     const auto classify = [&](const std::pair<unsigned, unsigned> &pair) {
         const auto &a = bodies[pair.first];
         const auto &b = bodies[pair.second];
@@ -226,26 +226,37 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
         };
         if (simple(a.shape) && simple(b.shape))
             return Kind::Primitive;
+        const auto capsule = [](const Shape &shape) {
+            return !shape.asset && shape.type == ShapeType::Capsule;
+        };
+        if ((capsule(a.shape) && (simple(b.shape) || capsule(b.shape))) ||
+            (simple(a.shape) && capsule(b.shape)))
+            return Kind::Capsule;
         return ResidentMeshBox(a.shape, b.shape) ? Kind::Mesh : Kind::Skip;
     };
-    std::size_t primitives = 0, meshes = 0;
+    std::size_t primitives = 0, meshes = 0, capsules = 0;
     for (const auto &pair : candidatePairs) {
         const auto kind = classify(pair);
         primitives += kind == Kind::Primitive;
         meshes += kind == Kind::Mesh;
+        capsules += kind == Kind::Capsule;
     }
     if (primitives < 256 || primitives > kMaxInitialContactPairs)
         primitives = 0;
     if (meshes < kMeshBatchMinimum || meshes > kMaxInitialContactPairs - primitives)
         meshes = 0;
-    const auto count = primitives + meshes;
+    // Capsule work can use spare slots, never displace either established batch.
+    if (capsules < 256 || capsules > kMaxInitialContactPairs - primitives - meshes)
+        capsules = 0;
+    const auto count = primitives + meshes + capsules;
     if (!count) {
         initialContactGeometry.clear();
         return;
     }
     const auto eligible = [&](const auto &pair) {
         const auto kind = classify(pair);
-        return (primitives && kind == Kind::Primitive) || (meshes && kind == Kind::Mesh);
+        return (primitives && kind == Kind::Primitive) || (meshes && kind == Kind::Mesh) ||
+               (capsules && kind == Kind::Capsule);
     };
     const auto capacity = initialContactGeometry.capacity();
     // Reuse large manifold slots. The producer resets readiness each pass.
@@ -279,14 +290,15 @@ auto PhysicsWorld::Impl::PrepareInitialContactGeometry(float dt) -> void {
     // clear it. The borrowed pool bounds execution; unused queued jobs are
     // cancelled below after the owner exhausts the range cursor.
     const unsigned lanes =
-        unsigned(std::min(std::size_t(contactJobLanes), primitives / 64 + meshes / 8));
+        unsigned(std::min(std::size_t(contactJobLanes), (primitives + capsules) / 64 + meshes / 8));
     std::array<InitialGeometryDiagnostics, JobSystem::kMaxWorkers + 1> diagnostics{};
     std::atomic<std::size_t> next{0};
     const auto compute = [&](InitialContactGeometry &output) {
         const auto &a = bodies[output.a];
         const auto &b = bodies[output.b];
         const auto contacts = [&](float margin, bool preferFaces) {
-            if (a.shape.asset || b.shape.asset)
+            if (a.shape.asset || b.shape.asset || a.shape.type == ShapeType::Capsule ||
+                b.shape.type == ShapeType::Capsule)
                 return ComputeContacts(PrimitiveAt(a.shape, a.rigidBody, 0, output.orientationA),
                                        PrimitiveAt(b.shape, b.rigidBody, 0, output.orientationB),
                                        margin, output.orientationA, output.orientationB, preferFaces);

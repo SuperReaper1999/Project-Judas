@@ -4,7 +4,13 @@ Run [the same stress scene](../tools/benchmarks/stress/README.md) at equal fixed
 
 ## Initial contact jobs
 
-With a live pool and multiple lanes, initial geometry can batch at least 256 eligible box or sphere pairs. An independent class can batch at least 32 resident triangle mesh and simple box pairs. A page acquisition callback excludes the mesh from that path. Sensors, query observers and pairs with both endpoints asleep or static are excluded. Scratch limits and worker availability can leave work on the owner.
+With a live pool and multiple lanes, the owner admits complete groups in this order, up to 16,384 output slots per native interval.
+
+1. At least 256 simple box or sphere pairs.
+2. At least 32 resident triangle mesh and simple box pairs. A page acquisition callback excludes the mesh.
+3. At least 256 native capsule pairs with a simple box, sphere or capsule. Compound children and cooked hulls stay on the owner.
+
+A group that exceeds the remaining capacity stays serial. It cannot displace an earlier group. Sensors, query observers and pairs with both endpoints asleep or static are excluded. The owner can claim work while helpers are busy. Check [worker counters](PROFILER.md) to distinguish admission from actual helper execution.
 
 ## Chronological collision
 

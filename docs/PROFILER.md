@@ -190,7 +190,7 @@ Use these bounded observations to investigate a live slowdown.
 `Physics initial geometry worker batch` scopes run on the participating thread
 lanes. Their summed durations are aggregate CPU work; they overlap the owner's
 joined initial-contact phase. The normal batch limit is four contexts including
-the caller, with 256–16,384 eligible primitive pairs; fallback is serial. These
+the caller. Eligible groups share a 16,384-pair limit and fall back to serial work. These
 measurements do not imply parallel event scheduling or contact/constraint solving.
 
 These diagnostics do not change solver iterations, physical thresholds, wake
