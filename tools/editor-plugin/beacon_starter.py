@@ -13,7 +13,12 @@ def create(sdk, root):
     assets.mkdir()
     scene.parent.mkdir()
     subprocess.run([sdk/'judas_scene_author', '--create', 'scene', scene], check=True)
-    assert json.loads(scene.read_text())['data']['objects'] == []
+    document = json.loads(scene.read_text())
+    assert document['data']['objects'] == []
+    # The empty starter faces the light towards the -Z side of the board,
+    # shared by the initial editor view and the game camera.
+    document['data']['settings']['sun-direction'] = [-.4, .7, -.35]
+    scene.write_text(json.dumps(document, indent=2) + '\n')
     for name in ('DejaVuSans.ttf', 'DejaVuSans.ttf.judasmeta', 'DejaVuSans-LICENSE.txt'):
         shutil.copyfile(sdk/'assets/fonts'/name, assets/name)
     shutil.copyfile(Path(__file__).with_name('status.judasui'), assets/'status.judasui')

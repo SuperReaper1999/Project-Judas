@@ -97,7 +97,8 @@ ACTION reset 1 270 272
             assert events==['ready','lost','ready','armed','delivered','ready'],(label,events)
             poses={int(s[0]):(float(s[2]),float(s[3])) for line in text.splitlines()
                    if (s:=line.split(','))[0].isdigit() and len(s)>=19}
-            assert poses[74][0]<0 and poses[255][0]>4 and poses[314]==(-5,0),poses.get(255)
+            # From -Z, screen right is decreasing world X.
+            assert poses[74][0]>0 and poses[255][0]<-4 and poses[314]==(5,0),poses.get(255)
             print(label,events,poses[255],flush=True)
 
 
