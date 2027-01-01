@@ -652,8 +652,12 @@ bool GameSettings::AdvanceBackendSwitch(RuntimeWorld& world, const char* title, 
                                      glm::vec3(glm::inverse(view)[3]),interpolation,0,
                                      WorldRenderPurpose::GraphicsWarmup);
                     for (const auto& camera : world.PresentationCameras()) {
-                        if (camera.settings.enabled && world.RuntimeDefinition(camera.id) && world.IsPublished(camera.id) &&
-                            (!camera.target.IsValid() || !camera.error.empty())) {
+                        if (!camera.settings.enabled || !world.RuntimeDefinition(camera.id)) continue;
+                        // Dormant entities remain published. RenderWorldFrame
+                        // recreates their targets on the first due active frame.
+                        if (const auto* owner = world.FindEntity(camera.id);
+                            owner && owner->lifecycle != EntityLifecycle::Active) continue;
+                        if (!camera.target.IsValid() || !camera.error.empty()) {
                             diagnostic = "Camera " + std::to_string(camera.id) + " could not restore: " + camera.error;
                             return false;
                         }

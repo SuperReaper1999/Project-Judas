@@ -24,6 +24,7 @@
 namespace {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+constexpr EntityId ManagedCamera = 5;
 
 void Require(bool ok, const std::string& message) {
     if (!ok) throw std::runtime_error(message);
@@ -272,6 +273,15 @@ export default class {
     point.light->range = 12;
     point.transform.position = {1, 1, -3};
     scene.CreateObject("Settings Script").scripts.push_back({1, record.id, true, "{}"});
+    auto& managed = scene.CreateObject("Intermittent render target");
+    Require(managed.id == ManagedCamera, "Unexpected managed camera fixture ID");
+    managed.renderCamera = SceneRenderCameraComponent{};
+    managed.renderCamera->width = managed.renderCamera->height = 64;
+    managed.renderCamera->shadows = false;
+    managed.body = SceneBodyComponent{};
+    managed.body->motion = SceneBodyMotion::Dynamic;
+    managed.body->managed = true;
+    managed.transform.position = {4, 0, -5};
     const bool saved = SaveSceneToFile(scene, project.StartupScenePath(), error);
     Require(saved, error);
 }
@@ -334,6 +344,8 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
     if (terminalPhase == "live") {
         control.worldReady = [&](EngineHost&, RuntimeWorld& world, InteractivePlay&) {
             world.view = RuntimeWorld::RuntimeView{};
+            Require(world.ForceEntityFidelity(ManagedCamera, SimulationFidelity::Full),
+                    "Managed camera could not start active");
             UIDocument document;
             UIElement canvas, text, mark;
             canvas.id = "canvas";
@@ -369,6 +381,12 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
             Require(play.FrameRate().Label().empty(), "Graphics rebuild retained the old FPS reading");
             Require(world.UI().Find("live-hud") == hud && world.CameraTexture(2).IsValid(),
                     "HUD ownership or camera target was lost on a rebuilt backend");
+            const auto* owner = world.FindEntity(ManagedCamera);
+            Require(owner && owner->lifecycle == EntityLifecycle::Unloaded && world.RuntimeDefinition(ManagedCamera) &&
+                    !world.CameraTexture(ManagedCamera).IsValid(),
+                    "Dormant camera should remain published without a target during graphics warmup");
+            Require(world.ForceEntityFidelity(ManagedCamera, SimulationFidelity::Full),
+                    "Managed camera could not wake on the rebuilt backend");
             Require(world.SimulationTimeSeconds() == *transitionSimulationTime,
                     "Simulation advanced during graphics transition");
             Require(host.GetRenderer().Quality() == *transitionQuality,
@@ -402,7 +420,9 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
                     camera.nearPlane,camera.farPlane,camera.lens,output.x,output.y);
                 Require(renderer.ProjectionMatrix()==native.projection,
                         "Scaled raster changed the native mouse-ray projection");
-                Require(renderer.RenderTargetDiagnostics().liveTargets<=(scale<1.f?2u:1u),
+                Require(world.CameraTexture(ManagedCamera).IsValid(),
+                        "Managed camera did not acquire its target on the first active frame");
+                Require(renderer.RenderTargetDiagnostics().liveTargets <= 2u + (scale < 1.f ? 1u : 0u),
                         "Repeated quality changes left old scaled targets live");
             }
             if (phase == "live-vulkan" || phase == "live-opengl" || phase == "live-fail") {
@@ -411,6 +431,8 @@ int RunChild(const std::string& project, const std::string& terminalPhase) {
                 Require(world.PresentationCameras().front().targetSize==glm::ivec2(64),
                         "Main resolution changed the secondary camera target");
                 CheckComposedPixels(renderer,world,hud);
+                Require(world.ForceEntityFidelity(ManagedCamera, SimulationFidelity::Dormant),
+                        "Managed camera could not go dormant before graphics transition");
                 if (phase == "live-fail") SDL_setenv("JUDAS_VULKAN_DEVICE","impossible-fixture-device-name",1);
             }
             if (phase != terminalPhase || frames < 3) continue;
