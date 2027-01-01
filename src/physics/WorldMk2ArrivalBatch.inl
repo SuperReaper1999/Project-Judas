@@ -357,6 +357,68 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
             return RowNormalSpeed(participants, row) < -kMk2ImpactApproach;
         });
     };
+    // A compression pass fixes geometry, material and target velocities. A block
+    // that left both bodies, every accumulated impulse and its preferred mask
+    // bit-identical will do so again until another block writes either body.
+    // Rows belong to exactly one block. Support callbacks can write outside
+    // SolveBlock, so keep those trials and debugger inspection on full sweeps.
+    struct Stamp { std::uint32_t a, b; };
+    std::vector<Stamp> unchanged;
+    std::vector<std::uint32_t> revision;
+    // Save bookkeeping on short chains and bound scratch. At most two solves,
+    // two passes each and max(64, 4*n) sweeps per pass fit below UINT32_MAX
+    // even if every block writes a single shared endpoint on every sweep.
+    if (!hullTrial && !debugObserver && blocks.size() >= 12 && blocks.size() <= 4096) {
+        unchanged.resize(blocks.size());
+        revision.resize(participants.size());
+    }
+    const auto sweepBlocks = [&](std::size_t iteration) {
+        // Start each compression (also after rebound or retry) unconditionally.
+        // Delay tracking through the first few usually active sweeps.
+        if (unchanged.empty() || iteration < 3) {
+            for (auto &block : blocks)
+                SolveBlock(participants, rows, block, 1, false, true);
+            return;
+        }
+        const auto velocity = [](const RigidBody &body) {
+            const auto &v = body.linearVelocity, &w = body.angularVelocity;
+            return std::array<float, 6>{v.x, v.y, v.z, w.x, w.y, w.z};
+        };
+        const auto impulses = [](const Row &row) {
+            return std::array<float, 4>{row.normalImpulse, row.tangent1, row.tangent2,
+                                        row.maxNormalImpulse};
+        };
+        const auto differs = [](const auto &before, const auto &after) {
+            return std::memcmp(before.data(), after.data(), before.size() * sizeof(float)) != 0;
+        };
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            auto &block = blocks[i];
+            const auto &first = rows[block.first];
+            auto &va = revision[first.a], &vb = revision[first.b];
+            auto &stamp = unchanged[i];
+            if (iteration > 3 && stamp.a == va && stamp.b == vb)
+                continue;
+
+            const auto &a = *participants[first.a].rb, &b = *participants[first.b].rb;
+            const auto a0 = velocity(a), b0 = velocity(b);
+            const auto preferred = block.preferred;
+            std::array<float, 4> old[4];
+            for (std::size_t k = 0; k < block.count; ++k)
+                old[k] = impulses(rows[block.first + k]);
+
+            SolveBlock(participants, rows, block, 1, false, true);
+            stamp = {va, vb};
+            if (differs(a0, velocity(a))) ++va;
+            if (differs(b0, velocity(b))) ++vb;
+            if (stamp.a != va || stamp.b != vb)
+                continue;
+            bool changed = preferred != block.preferred;
+            for (std::size_t k = 0; !changed && k < block.count; ++k)
+                changed = differs(old[k], impulses(rows[block.first + k]));
+            if (changed)
+                stamp.a = std::numeric_limits<std::uint32_t>::max();
+        }
+    };
     const auto solve = [&](bool frictionless) {
         if (hullTrial) ++hullTrial->solves;
         std::copy(initial.begin(), initial.end(), copies.begin());
@@ -372,8 +434,7 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
              ++iteration) {
             if (work.active)
                 ++work.arrivalSweeps;
-            for (auto &block : blocks)
-                SolveBlock(participants, rows, block, 1, false, true);
+            sweepBlocks(iteration);
             const float supportChange = sweepSupports();
             if (iteration + 1 >= kMk2ImpactSweeps && supportChange <= kMk2ImpactApproach &&
                 !hasClosingRow())
@@ -404,8 +465,7 @@ bool PhysicsWorld::Impl::Mk2ResolveArrivalBatch(unsigned fast, unsigned other, i
                  iteration < std::max<std::size_t>(64, blocks.size() * 4); ++iteration) {
                 if (work.active)
                     ++work.arrivalSweeps;
-                for (auto &block : blocks)
-                    SolveBlock(participants, rows, block, 1, false, true);
+                sweepBlocks(iteration);
                 finalSupportChange=sweepSupports();
                 if (iteration + 1 >= kMk2ImpactSweeps && finalSupportChange <= kMk2ImpactApproach &&
                     !hasClosingRow())

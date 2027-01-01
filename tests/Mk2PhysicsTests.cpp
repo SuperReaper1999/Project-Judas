@@ -946,7 +946,66 @@ void TestRotatingContactSupport() {
           "stationary frictionless support does not create mechanical energy");
 }
 
+// Repeated arrivals in a touching chain. Inspection takes the full-sweep
+// path and provides an independent reference for exact no-op elimination.
+void TestCompressionPropagation() {
+    for (bool boxes : {false, true}) {
+        PhysicsWorld inspected, normal;
+        inspected.Init();
+        normal.Init();
+        std::size_t largest = 0;
+        inspected.SetDebugObserver([&](const PhysicsWorld::DebugBoundary& boundary) {
+            if (boundary.phase == PhysicsWorld::DebugPhase::ResponsePrepared && boundary.coupled)
+                largest = std::max(largest, boundary.participants);
+        });
+        const auto populate = [&](PhysicsWorld& w) {
+            std::vector<BodyHandle> bodies;
+            for (int i = 0; i < 20; ++i) {
+                const glm::vec3 p(i == 0 ? -.03125f : float(i), 0, 0);
+                const float mass = float(1 + i % 3);
+                bodies.push_back(boxes ? w.CreateDynamicBox(p, glm::vec3(.5f), mass, .4f, .2f)
+                                       : w.CreateDynamicSphere(p, .5f, mass, .4f, .2f));
+            }
+            w.SetLinearVelocity(bodies.front(), {12, 1, 0});
+            w.SetLinearVelocity(bodies.back(), {-1, 0, 0});
+            return bodies;
+        };
+        const auto a = populate(inspected), b = populate(normal);
+        bool same = true;
+        const auto equal = [](float x, float y) { return std::memcmp(&x, &y, sizeof(float)) == 0; };
+        const auto vectorEqual = [&](glm::vec3 x, glm::vec3 y) {
+            return equal(x.x, y.x) && equal(x.y, y.y) && equal(x.z, y.z);
+        };
+        for (int step = 0; step < 3; ++step) {
+            inspected.Step(kDt);
+            normal.Step(kDt);
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                const auto x = inspected.GetTransform(a[i]), y = normal.GetTransform(b[i]);
+                same &= vectorEqual(x.position, y.position) && equal(x.rotation.w, y.rotation.w) &&
+                        equal(x.rotation.x, y.rotation.x) && equal(x.rotation.y, y.rotation.y) &&
+                        equal(x.rotation.z, y.rotation.z) &&
+                        vectorEqual(inspected.GetLinearVelocity(a[i]), normal.GetLinearVelocity(b[i])) &&
+                        vectorEqual(inspected.GetAngularVelocity(a[i]), normal.GetAngularVelocity(b[i]));
+            }
+            const auto& lhs = inspected.LastStepTouchEvents();
+            const auto& rhs = normal.LastStepTouchEvents();
+            same &= lhs.size() == rhs.size();
+            for (std::size_t i = 0; i < std::min(lhs.size(), rhs.size()); ++i) {
+                const auto& x = lhs[i];
+                const auto& y = rhs[i];
+                same &= x.a.id == y.a.id && x.b.id == y.b.id && x.phase == y.phase &&
+                        x.impulseAvailable == y.impulseAvailable && equal(x.normalImpulse, y.normalImpulse) &&
+                        vectorEqual(x.relativeVelocity, y.relativeVelocity) && vectorEqual(x.normal, y.normal) &&
+                        vectorEqual(x.point, y.point);
+            }
+        }
+        Check(largest >= 13 && same, boxes ? "coupled boxes match ordered full sweeps"
+                                           : "coupled spheres match ordered full sweeps");
+    }
+}
+
 int main() {
+    TestCompressionPropagation();
     TestInitializationLifecycle();
     TestColumns();
     TestRotatedStack();
