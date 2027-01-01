@@ -368,19 +368,70 @@ void RuntimeWorld::PresentationScripts(const InputSystem* input,float dt,float a
 LocalizationSession& RuntimeWorld::Localization(){if(auto scenes=SceneControl())return scenes->Localization(m_assets);if(!m_localization)m_localization=std::make_unique<LocalizationSession>();m_localization->Bind(m_assets);return *m_localization;}
 
 bool RuntimeWorld::SetRuntimeJoint(EntityId owner,const SceneJointComponent& authored,bool remove,std::string& error){
- auto* def=RuntimeDefinition(owner);if(!def){error="stale joint owner";return false;}
- auto old=m_runtimeJoints.find(owner);
- if(remove){if(old!=m_runtimeJoints.end()){m_physics.DestroyJoint(old->second);m_runtimeJoints.erase(old);}m_scriptDefinitions.at(owner).joint.reset();if(auto* e=FindEntity(owner))e->definition.joint.reset();if(auto* h=m_hierarchy.Find(owner))h->joint.reset();m_jointOwners.erase(owner);return true;}
- auto copy=authored;auto& s=copy.settings;s.bodyA=RuntimeBody(copy.bodyA);s.bodyB=RuntimeBody(copy.bodyB);
- auto* a=RuntimeDefinition(copy.bodyA);auto* b=RuntimeDefinition(copy.bodyB);
- if(!a||!a->body||(copy.bodyB&&(!b||!b->body))||!ValidJointSettings(s)||!s.bodyA.IsValid()||(copy.bodyB&&!s.bodyB.IsValid())||copy.bodyA==copy.bodyB||(!m_physics.IsDynamicBody(s.bodyA)&&(!copy.bodyB||!m_physics.IsDynamicBody(s.bodyB)))){error="joint requires valid body references/settings and a dynamic participant";return false;}
- if(!copy.bodyB){s.anchorB=def->transform.position+def->transform.rotation*s.anchorB;s.frameB=glm::normalize(def->transform.rotation*s.frameB);}
- // Scripts run outside the physics solver; validate and allocate before replacing.
- JointHandle replacement;JointState previous;bool same=old!=m_runtimeJoints.end()&&m_physics.GetJoint(old->second,previous)&&previous.settings.bodyA.id==s.bodyA.id&&previous.settings.bodyB.id==s.bodyB.id;
- if(same){replacement=old->second;if(!m_physics.SetJoint(replacement,s)){error="invalid joint configuration";return false;}}else replacement=m_physics.CreateJoint(s);if(!replacement.IsValid()){error="joint allocation failed";return false;}
- if(!same&&old!=m_runtimeJoints.end())m_physics.DestroyJoint(old->second);
- copy.settings.bodyA={};copy.settings.bodyB={};m_scriptDefinitions.at(owner).joint=copy;if(auto* e=FindEntity(owner))e->definition.joint=copy;if(auto* h=m_hierarchy.Find(owner))h->joint=copy;
- m_runtimeJoints[owner]=replacement;m_jointOwners.insert(owner);m_jointParticipants.insert(copy.bodyA);if(copy.bodyB)m_jointParticipants.insert(copy.bodyB);return true;
+    const auto* def=RuntimeDefinition(owner);
+    if(!def){error="stale joint owner";return false;}
+    const auto prior=def->joint;
+    auto old=m_runtimeJoints.find(owner);
+    std::optional<SceneJointComponent> next;
+    if(remove){
+        if(old!=m_runtimeJoints.end()){
+            m_physics.DestroyJoint(old->second);
+            m_runtimeJoints.erase(old);
+        }
+        m_jointOwners.erase(owner);
+    }else{
+        // The stored definition always uses entity IDs and local frames. Resolve
+        // physics handles and the owner's world-side pose in a separate value.
+        auto s=authored.settings;
+        s.bodyA=RuntimeBody(authored.bodyA);
+        s.bodyB=RuntimeBody(authored.bodyB);
+        const auto* a=RuntimeDefinition(authored.bodyA);
+        const auto* b=RuntimeDefinition(authored.bodyB);
+        if(!a||!a->body||(authored.bodyB&&(!b||!b->body))||!ValidJointSettings(s)||
+           !s.bodyA.IsValid()||(authored.bodyB&&!s.bodyB.IsValid())||authored.bodyA==authored.bodyB||
+           (!m_physics.IsDynamicBody(s.bodyA)&&(!authored.bodyB||!m_physics.IsDynamicBody(s.bodyB)))){
+            error="joint requires valid body references/settings and a dynamic participant";return false;
+        }
+        if(!authored.bodyB){
+            s.anchorB=def->transform.position+def->transform.rotation*s.anchorB;
+            s.frameB=glm::normalize(def->transform.rotation*s.frameB);
+        }
+        // Validate and allocate before replacing any prior relationship.
+        JointHandle replacement;
+        JointState previous;
+        if(old!=m_runtimeJoints.end()&&m_physics.GetJoint(old->second,previous)&&
+           previous.settings.bodyA.id==s.bodyA.id&&previous.settings.bodyB.id==s.bodyB.id){
+            replacement=old->second;
+            if(!m_physics.SetJoint(replacement,s)){error="invalid joint configuration";return false;}
+        }else{
+            replacement=m_physics.CreateJoint(s);
+            if(!replacement.IsValid()){error="joint allocation failed";return false;}
+            if(old!=m_runtimeJoints.end())m_physics.DestroyJoint(old->second);
+        }
+        next=authored;
+        next->settings.bodyA={};next->settings.bodyB={};
+        m_runtimeJoints[owner]=replacement;
+        m_jointOwners.insert(owner);
+        m_jointParticipants.insert(next->bodyA);
+        if(next->bodyB)m_jointParticipants.insert(next->bodyB);
+    }
+    m_scriptDefinitions.at(owner).joint=next;
+    if(auto* e=FindEntity(owner))e->definition.joint=next;
+    if(auto* h=m_hierarchy.Find(owner))h->joint=next;
+
+    // Only removed endpoints need a membership check. Other owners, including
+    // disabled joints, still require a live body for later reconfiguration.
+    if(prior)for(auto id:{prior->bodyA,prior->bodyB}){
+        if(!id||(next&&(next->bodyA==id||next->bodyB==id)))continue;
+        const bool retained=std::any_of(m_jointOwners.begin(),m_jointOwners.end(),[&](EntityId other){
+            const auto it=m_scriptDefinitions.find(other);
+            if(it==m_scriptDefinitions.end()||!it->second.joint)return false;
+            const auto& joint=*it->second.joint;
+            return joint.bodyA==id||joint.bodyB==id;
+        });
+        if(!retained)m_jointParticipants.erase(id);
+    }
+    return true;
 }
 
 ScriptSystem& RuntimeWorld::PrepareScriptTools(){

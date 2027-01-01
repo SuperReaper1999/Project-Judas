@@ -411,10 +411,10 @@ bool RuntimeWorld::AppendEntitySlot(const SceneObject& o, bool authored, const E
     record.definition = o;
     record.authored = authored;
     record.managed = b.managed;
-    record.requiresFull = EntityRequiresFull(o)||m_jointParticipants.count(o.id);
+    record.requiresFull = EntityRequiresFull(o);
     record.state = state;
     record.slot = m_dynamicBodies.size();
-    if (record.requiresFull||m_wheelParticipants.count(o.id)||m_powertrainParticipants.count(o.id)) fidelity = SimulationFidelity::Full;
+    if (record.requiresFull||m_jointParticipants.count(o.id)||m_wheelParticipants.count(o.id)||m_powertrainParticipants.count(o.id)) fidelity = SimulationFidelity::Full;
     record.fidelity = fidelity;
     record.lifecycle = fidelity == SimulationFidelity::Dormant ? EntityLifecycle::Unloaded : EntityLifecycle::Active;
     if (fidelity == SimulationFidelity::Dormant) record.dormantSinceSeconds = m_simulationTime;
@@ -717,7 +717,7 @@ bool RuntimeWorld::AppendSceneObjects(const Scene& scene, bool authored,
                 isDynamic = true;
                 const EntityPhysicalState state = StateFromDefinition(o);
                 SimulationFidelity fidelity = SimulationFidelity::Full;
-                if (m_policy && b.managed && !EntityRequiresFull(o)&&!m_wheelParticipants.count(o.id)&&!m_powertrainParticipants.count(o.id)) {
+                if (m_policy && b.managed && !EntityRequiresFull(o)&&!m_jointParticipants.count(o.id)&&!m_wheelParticipants.count(o.id)&&!m_powertrainParticipants.count(o.id)) {
                     FidelityPolicyEntity view;
                     view.id = o.id;
                     view.current = SimulationFidelity::Dormant;  // nothing exists yet
@@ -1171,7 +1171,7 @@ bool RuntimeWorld::SetEntityFidelity(EntityId id, SimulationFidelity fidelity, s
         if (outError) *outError = "entity " + std::to_string(id) + " is destroyed";
         return false;
     }
-    if (fidelity != SimulationFidelity::Full && (e->requiresFull||m_wheelParticipants.count(id)||m_powertrainParticipants.count(id))) {
+    if (fidelity != SimulationFidelity::Full && (e->requiresFull||m_jointParticipants.count(id)||m_wheelParticipants.count(id)||m_powertrainParticipants.count(id))) {
         if (outError) *outError = "entity " + std::to_string(id) + " (" + e->name + ") has no reduced representation";
         return false;
     }
@@ -1260,6 +1260,16 @@ bool RuntimeWorld::ValidateEntityDestruction(EntityId id, std::string& error) co
 bool RuntimeWorld::DestroyEntity(EntityId id, std::string* outError) {
     std::string error;
     if (!ValidateEntityDestruction(id, error)) { if (outError) *outError = error; return false; }
+    // Retire incident joints while their owners and both handles are still
+    // resolvable. A surviving owner must not save a reference to a dead body.
+    if(m_jointOwners.count(id)||m_jointParticipants.count(id)){
+        for(auto it=m_jointOwners.begin();it!=m_jointOwners.end();){
+            const auto owner=*it++;
+            const auto* definition=RuntimeDefinition(owner);
+            if(definition&&definition->joint&&(owner==id||definition->joint->bodyA==id||definition->joint->bodyB==id))
+                SetRuntimeJoint(owner,{},true,error);
+        }
+    }
     if(m_runtimeTerrain)m_runtimeTerrain->Remove(id);
     m_planets.erase(id);m_weather.erase(id);m_weatherResponses.erase(id);
     m_spawnedPrefabs.erase(id);
@@ -1599,7 +1609,7 @@ void RuntimeWorld::EvaluateFidelityPolicy(const FidelityPolicyContext& context, 
     m_transitionsThisStep = 0;
     if (!m_policy) return;
     for (EntityRecord& e : m_entities) {
-        if (e.lifecycle == EntityLifecycle::Destroyed || !e.managed || e.requiresFull || m_wheelParticipants.count(e.id) || m_powertrainParticipants.count(e.id) || e.forcedFidelity) continue;
+        if (e.lifecycle == EntityLifecycle::Destroyed || !e.managed || e.requiresFull || m_jointParticipants.count(e.id) || m_wheelParticipants.count(e.id) || m_powertrainParticipants.count(e.id) || e.forcedFidelity) continue;
         if (std::find(pinned.begin(), pinned.end(), e.id) != pinned.end()) {
             if (e.fidelity != SimulationFidelity::Full) SetEntityFidelity(e.id, SimulationFidelity::Full);
             continue;

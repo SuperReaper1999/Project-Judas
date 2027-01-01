@@ -76,7 +76,7 @@ void RuntimeWorld::PublishRegion(const std::vector<EntityId>& ids) {
     auto all=ids;for(auto id:ids)if(auto r=m_deformables.find(id);r!=m_deformables.end()&&r->second.simulation.asset->fracture&&r->second.simulation.asset->fracture->HasMaterials())for(auto child:r->second.rigid.parts)if(child&&FindEntity(child))all.push_back(child);
     for(auto id:all){
         m_regionPending.erase(id);
-        if(auto* e=FindEntity(id))e->requiresFull|=EntityRequiresFull(e->definition)||m_jointParticipants.count(id);
+        if(auto* e=FindEntity(id))e->requiresFull|=EntityRequiresFull(e->definition);
         if(auto* d=RuntimeDefinition(id))if(d->body){
             const auto body=RuntimeBody(id);m_physics.SetBodySimulationSuspended(body,false);m_physics.SetBodyEnabled(body,d->body->enabled);
             if(auto pending=m_regionKinematicCommands.find(id);pending!=m_regionKinematicCommands.end()){

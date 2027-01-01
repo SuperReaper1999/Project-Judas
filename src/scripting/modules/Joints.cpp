@@ -31,11 +31,22 @@ JSValue HandleJoints(BindingContext &context, const std::string &op, int argc, J
             EntityId owner = id;
             SceneJointComponent definition;
             if (op != "jointCreate") {
+                JointState live;
+                if (!world.Physics().GetJoint(JointHandle{id}, live))
+                    return JS_ThrowReferenceError(c, "stale or unowned joint");
                 owner = 0;
                 for (const auto &o : world.ScriptObjects())
                     if (o.joint && world.RuntimeJoint(o.id).id == id) {
                         owner = o.id;
                         definition = *o.joint;
+                        // Scalar setters and restored state live in physics.
+                        // Keep the authored owner-local geometry for the world
+                        // side until SetRuntimeJoint resolves it exactly once.
+                        definition.settings = live.settings;
+                        if (!definition.bodyB) {
+                            definition.settings.anchorB = o.joint->settings.anchorB;
+                            definition.settings.frameB = o.joint->settings.frameB;
+                        }
                         break;
                     }
                 if (!owner)
