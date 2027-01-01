@@ -1190,6 +1190,11 @@ bool RuntimeWorld::SetEntityFidelity(EntityId id, SimulationFidelity fidelity, s
     } else if (fidelity == SimulationFidelity::Full) {
         // Reconstruction from the retained state.
         if (!InstantiateEntityBody(*e, e->state, outError)) return false;
+        // SetColliderEnabled changes runtime intent. The entity record still
+        // owns the authored flag for Stop, not the current visit's override.
+        if (const auto* live=RuntimeDefinition(id); live && live->body &&
+            live->body->enabled!=e->definition.body->enabled)
+            m_physics.SetBodyEnabled(m_dynamicBodies[e->slot].Handle(),live->body->enabled);
         ++e->reconstructions;
     }
     e->fidelity = fidelity;

@@ -2,6 +2,7 @@
 // world-state deltas, and the reduced-work measurement — headless: a
 // RuntimeWorld built without a ResourceManager creates no GPU state; a
 // Window in test-input mode never touches SDL.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include "FidelityPolicy.h"
 #include "ReferenceFrame.h"
 #include "RuntimeWorld.h"
+#include "WorldPersistence.h"
 #include "Scene.h"
 #include "SceneSerialization.h"
 #include "Simulation.h"
@@ -164,6 +166,53 @@ void SectionIdentity() {
           "the reconstructed body has a fresh, valid handle");
     Check(w.world.EntityIdOfBody(secondHandle) == id && w.world.EntityIdOfBody(firstHandle) == kInvalidSceneObjectId,
           "body -> entity lookup follows the live incarnation only");
+}
+
+void SectionColliderIntent() {
+    for (bool authored : {true,false}) {
+        Scene scene;
+        const glm::vec3 position{2,.5f,0};
+        auto& crate=AddCrate(scene,"Managed collider",position,true);
+        const auto id=crate.id;
+        crate.body->enabled=authored;
+        RuntimeWorld world;
+        std::string error;
+        if (!world.Build(scene,nullptr,error)) {Check(false,error);return;}
+        const auto matches=[&](RuntimeWorld& current,bool expected) {
+            const auto handle=current.RuntimeBody(id);
+            bool truncated=false;
+            const auto hits=current.Physics().OverlapShape(Shape::Sphere(.15f),
+                {position,{1,0,0,0}}, {},8,truncated);
+            const bool visible=std::any_of(hits.begin(),hits.end(),[&](auto h){return h.id==handle.id;});
+            return handle.IsValid() && !truncated && visible==expected &&
+                current.Physics().IsBodyEnabled(handle)==expected &&
+                current.RuntimeDefinition(id)->body->enabled==expected;
+        };
+        Check(matches(world,authored) && world.SetColliderEnabled(id,!authored) &&
+              matches(world,!authored),"live collider intent changes actual overlap eligibility");
+        const auto original=world.RuntimeBody(id);
+        Check(world.SetEntityFidelity(id,SimulationFidelity::Coarse,&error) &&
+              world.SetEntityFidelity(id,SimulationFidelity::Dormant,&error) &&
+              !world.RuntimeBody(id).IsValid(),"no proxy in dormant representation");
+        std::map<std::string,SaveChunk> chunks;
+        Scene saved;
+        RuntimeWorld cold;
+        if (!WorldPersistence::Capture(world,chunks,error) ||
+            !WorldPersistence::SceneFrom(chunks,saved,error) ||
+            !cold.Build(saved,nullptr,error,nullptr,nullptr,true) ||
+            !WorldPersistence::Prepare(cold,error) || !WorldPersistence::Restore(cold,chunks,error)) {
+            Check(false,"save/restore dormant collider: "+error);return;
+        }
+        WorldPersistence::Published(cold);
+        Check(!cold.RuntimeBody(id).IsValid(),"cold dormant collider has no hidden proxy");
+        for (auto* visit : {&world,&cold})
+            Check(visit->SetEntityFidelity(id,SimulationFidelity::Coarse,&error) &&
+                  visit->SetEntityFidelity(id,SimulationFidelity::Full,&error) &&
+                  matches(*visit,!authored),"warm and restored proxy obey current collider intent");
+        Check(world.RuntimeBody(id).id!=original.id,"warm visit allocated a new body");
+        world.RestoreAuthoredState();
+        Check(matches(world,authored),"Stop retains the original authored enabled flag");
+    }
 }
 
 void SectionPhysicalState() {
@@ -506,6 +555,7 @@ void SectionReducedWork() {
 
 int main() {
     SectionIdentity();
+    SectionColliderIntent();
     SectionPhysicalState();
     SectionLifecycle();
     SectionRequiresFull();
