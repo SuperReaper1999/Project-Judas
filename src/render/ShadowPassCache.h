@@ -33,12 +33,13 @@ class ShadowPassCache {
     bool Matches(const ShadowPassKey &key) const { return Inspect(key)==Match::Hit; }
     // Publish only after a real completed shadow pass, never after a cache hit.
     bool Remember(const ShadowPassKey &);
-    // Exact interning for large caster sets. Tokens never alias while a chart
-    // can refer to them. Oversized snapshots fall back to redraw.
-    // Reports when at least one requested directional chart can recur.
-    bool ObserveDirectionalCharts(const std::array<glm::mat4, kDirectionalShadowCascades>&, unsigned count);
+    // Reports whether to observe caster content for these directional charts.
+    bool ObserveDirectionalCharts(const std::array<glm::mat4, kDirectionalShadowCascades>&,
+                                  unsigned count, bool requireConsecutiveChanges);
     bool ObserveMovingCasters(unsigned slot, const std::string& content);
     void BeginCasterSnapshot();
+    // Exact interning for large caster sets. Tokens never alias while a chart
+    // can refer to them. Oversized snapshots fall back to redraw.
     std::uint64_t CasterToken(const std::string &);
     void Clear();
     void Forget(unsigned slot);
@@ -53,6 +54,7 @@ class ShadowPassCache {
     std::uint64_t casterObservation = 0;
     std::array<glm::mat4, kDirectionalShadowCascades> lastDirectionalCharts{};
     unsigned lastDirectionalCount=0;
+    bool directionalChartsChanged=false;
     std::array<std::string, kDirectionalShadowCascades> lastMovingCasters;
     std::uint64_t nextCasterToken = 1;
     std::size_t casterTokenBytes = 0;

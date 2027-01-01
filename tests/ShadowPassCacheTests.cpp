@@ -753,6 +753,26 @@ void OffscreenCaster(const std::filesystem::path& output) {
           "only the receiver visits the camera path while both owners contribute to the light");
     Check(frame(true, true) == lit && renderer.Stats().reusedShadowPasses == 3,
           "stationary indexed casters reuse all exact charts");
+    target.x = 1.f;
+    const auto stepped = frame(true, true);
+    Check(renderer.Stats().shadowPasses == 3 && renderer.Stats().staticCasters.inputs == 302,
+          "an isolated projection change still records keys for the next duplicate presentation");
+    Check(frame(true, true) == stepped && renderer.Stats().reusedShadowPasses == 3,
+          "a duplicate presentation after a fixed-step view update immediately reuses depth");
+    target.x = 2.f;
+    frame(true, true);
+    target.x = 3.f;
+    const auto moving = frame(true, true);
+    Check(renderer.Stats().shadowPasses == 3 && renderer.Stats().staticCasters.inputs == 0,
+          "continued motion of all directional projections skips caster snapshot work in the dense runtime scene");
+    const auto settled = frame(true, true);
+    Check(settled == moving && renderer.Stats().shadowPasses == 3 && renderer.Stats().staticCasters.inputs == 302,
+          "the first settled draw publishes full caster keys with the same pixels");
+    Check(frame(true, true) == settled && renderer.Stats().reusedShadowPasses == 3,
+          "exact chart reuse resumes after recording the settled keys");
+    Check(settled == frame(false, false), "the moving and settled shadow charts match full redraw pixels");
+    target.x = 0;
+    Check(frame(true, true) == lit, "returning to a previous projection redraws overwritten depth");
     Check(!world.Network().Active(), "querying network status leaves an offline world");
     Check(frame(true, true) == lit && renderer.Stats().reusedShadowPasses == 3 &&
               renderer.Stats().staticCamera.visited == 1,

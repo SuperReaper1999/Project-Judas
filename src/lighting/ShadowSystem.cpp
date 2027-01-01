@@ -166,10 +166,11 @@ ShadowScene AuthoredShadowScene(const Scene& scene,ResourceManager& resources){
 }
 void PrepareShadows(Renderer& renderer,const SceneSettings& settings,const std::vector<DynamicLight>& lights,
                     const ShadowScene& scene,const std::function<void()>& draw) {
-    PrepareRuntimeShadows(renderer, settings, lights, false, [&](const auto&) -> const ShadowScene& {return scene;},draw);
+    PrepareRuntimeShadows(renderer, settings, lights, DirectionalSnapshot::Always,
+        [&](const auto&) -> const ShadowScene& {return scene;},draw);
 }
 void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,const std::vector<DynamicLight>& lights,
-                          bool terrain,const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
+                          DirectionalSnapshot directionalSnapshot,const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
                           const std::function<void()>& draw){
     JUDAS_PROFILE_SCOPE("Lighting shadow planning");
     const auto view=renderer.ViewMatrix(),projection=renderer.ProjectionMatrix();
@@ -208,11 +209,13 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
     }
     auto &cache=renderer.ShadowCache();
     const auto* reuse=std::getenv("JUDAS_SHADOW_REUSE");
-    const bool unchangedProjection=!terrain||cache.ObserveDirectionalCharts(directional,cascades);
+    const bool mayReuseDirectional=directionalSnapshot==DirectionalSnapshot::Always||
+        cache.ObserveDirectionalCharts(directional,cascades,directionalSnapshot==DirectionalSnapshot::SkipOnContinuedChange);
     const bool observeContent=renderer.ShadowsEnabled()&&(chosen||cascades)&&
-        (chosen||unchangedProjection)&&!(reuse&&std::strcmp(reuse,"0")==0);
-    // When every projection must redraw, avoid serializing a large terrain
-    // scene. After motion stops, observe a new exact key before enabling reuse.
+        (chosen||mayReuseDirectional)&&!(reuse&&std::strcmp(reuse,"0")==0);
+    // A changed projection cannot reuse the previous chart. For large
+    // directional-only scenes, defer the caster snapshot until a chart can
+    // match again. The first settled draw then records a new exact key.
     // Plan the exact projections once. The caster snapshot must cover every
     // light frustum, including point faces looking away from the camera.
     struct Chart { int slot; std::uint64_t source; glm::mat4 matrix; };
@@ -302,7 +305,7 @@ void PrepareRuntimeShadows(Renderer& renderer,const SceneSettings& settings,cons
             }
         }
         if(scene&&scene->volatileContent)JUDAS_PROFILE_COUNTER("Shadow redraw conservative owner",1,ProfileCounterMode::Sum);
-        if(!unchangedProjection&&!chosen)JUDAS_PROFILE_COUNTER("Shadow redraw changing directional projection",1,ProfileCounterMode::Sum);
+        if(!mayReuseDirectional&&!chosen)JUDAS_PROFILE_COUNTER("Shadow redraw changing directional projection",1,ProfileCounterMode::Sum);
         {
         JUDAS_PROFILE_SCOPE("Shadow draw submission");
         renderer.BeginShadowPass(slot,matrix);draw();renderer.EndShadowPass();

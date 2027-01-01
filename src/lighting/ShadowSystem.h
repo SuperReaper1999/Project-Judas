@@ -41,7 +41,8 @@ ShadowScene AuthoredShadowScene(const Scene&,ResourceManager&);
 // Every selected dirty chart is rendered before the consuming colour pass.
 void PrepareShadows(Renderer&,const SceneSettings&,const std::vector<DynamicLight>&,
                     const ShadowScene&,const std::function<void()>& draw);
+enum class DirectionalSnapshot { Always, SkipOnChange, SkipOnContinuedChange };
 void PrepareRuntimeShadows(Renderer&,const SceneSettings&,const std::vector<DynamicLight>&,
-                          bool terrain, const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
+                          DirectionalSnapshot, const std::function<const ShadowScene&(const std::vector<Frustum>&)>& snapshot,
                           const std::function<void()>& draw);
 }

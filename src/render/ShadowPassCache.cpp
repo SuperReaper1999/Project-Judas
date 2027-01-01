@@ -62,12 +62,16 @@ void ShadowPassCache::AssignLocalSlots(std::vector<DynamicLight>& selected){
 }
 void ShadowPassCache::Forget(unsigned slot){if(slot<slots.size())slots[slot].reset();}
 bool ShadowPassCache::ObserveDirectionalCharts(
-    const std::array<glm::mat4, kDirectionalShadowCascades>& charts, unsigned count) {
+    const std::array<glm::mat4, kDirectionalShadowCascades>& charts, unsigned count, bool requireConsecutiveChanges) {
     bool possible=lastDirectionalCount!=count;
     for(unsigned i=0;i<count&&!possible;++i)possible=Equal(charts[i],lastDirectionalCharts[i]);
+    // A single fixed-step camera or sun change can be followed by a repeated
+    // presentation. Publish its key so the duplicate can reuse depth directly.
+    const bool defer = !possible && (!requireConsecutiveChanges || directionalChartsChanged);
+    directionalChartsChanged = !possible;
     lastDirectionalCharts=charts;
     lastDirectionalCount=count;
-    return possible;
+    return !defer;
 }
 bool ShadowPassCache::ObserveMovingCasters(unsigned slot, const std::string& content) {
     auto& last=lastMovingCasters[slot];
@@ -112,6 +116,7 @@ void ShadowPassCache::Clear() {
     casterTokenBytes = 0;
     casterObservation = 0;
     lastDirectionalCount = 0;
+    directionalChartsChanged = false;
     for(auto& moving:lastMovingCasters)moving.clear();
     reclaimedCasters = false;
     sourceIds.fill(0);lastUse.fill(0);useClock=0;

@@ -702,6 +702,17 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
     // directional coverage or stale spotlight assignment.
     presentedObjects.visibility = world.PresentationVisibility(renderer);
     presentedObjects.casterStats = &renderer.StaticCasterStats();
+    // Directional history belongs to the renderer. Keep the ordinary snapshot
+    // path when split, auxiliary or editor views may take turns.
+    const auto* localPlayers = world.PlayersIfLoaded();
+    const bool singleView = purpose == WorldRenderPurpose::Runtime && !destination &&
+        world.PresentationCameras().empty() &&
+        (!localPlayers || !localPlayers->HasViews());
+    auto directionalSnapshot = JudasLighting::DirectionalSnapshot::Always;
+    if (world.HasRuntimeLandscapes())
+        directionalSnapshot = JudasLighting::DirectionalSnapshot::SkipOnChange;
+    else if (singleView && world.StaticRenderables().size() >= JudasRender::StaticVisibility::kMinimumOwners)
+        directionalSnapshot = JudasLighting::DirectionalSnapshot::SkipOnContinuedChange;
     std::optional<JudasLighting::ShadowScene> shadowScene;
     MeshPreparation prepared;
     auto preparedMeshes = [&]() { return prepared.objects.empty() ? nullptr : &prepared; };
@@ -717,7 +728,7 @@ void RenderWorldFrame(Renderer& renderer, int width, int height, const RuntimeWo
         const bool reuse = settings.sunEnabled && world.Resources();
         // This sample's views borrow the same immutable inputs. Each view
         // still resolves camera textures, frustum membership and mesh LOD.
-        JudasLighting::PrepareRuntimeShadows(renderer,settings,lights,world.HasRuntimeLandscapes(),
+        JudasLighting::PrepareRuntimeShadows(renderer,settings,lights,directionalSnapshot,
             [&](const std::vector<Frustum>& charts) -> const JudasLighting::ShadowScene& {
                 // An indexed snapshot covers only this view's charts. The
                 // unfiltered snapshot remains shareable across all cameras.
