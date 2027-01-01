@@ -85,7 +85,47 @@ JSValue ScriptUtilityAI::Dispatch(const std::string& op, int argc, JSValueConst*
             if (op == "aiDue") return JS_NewBool(c, agent.Due(dt));
             if (!JS_IsString(arg(3))) throw std::invalid_argument("AI candidates JSON required");
             JUDAS_PROFILE_SCOPE("Utility AI decision");
-            return parsed(agent.Tick(dt, String(c, arg(3))));
+            const auto candidates = String(c, arg(3));
+            if (candidates == "[]") {
+                if (const auto state = agent.TryAdvanceOrdinaryTick(dt)) try {
+                    const auto selection = [&]() -> JSValue {
+                        if (!state->selected) return JS_NULL;
+                        auto value = c->make();
+                        value.ptr->properties.reserve(2);
+                        c->define(value, "action", JSValue(std::string(state->selected->action)));
+                        c->define(value, "target", JSValue(std::string(state->selected->target)));
+                        return value;
+                    };
+                    auto cooldowns = c->make();
+                    cooldowns.ptr->properties.reserve(state->cooldowns.size());
+                    for (const auto& [action, time] : state->cooldowns)
+                        c->define(cooldowns, action, JSValue(time));
+
+                    // Match the JSON reply's order and own data descriptors.
+                    // AdvanceTime sets previous to the current selection. The
+                    // reply still owns two independent selection records.
+                    auto result = c->make();
+                    result.ptr->properties.reserve(11);
+                    c->define(result, "changed", JSValue(false));
+                    c->define(result, "commitmentRemaining", JSValue(state->commitmentRemaining));
+                    c->define(result, "cooldowns", std::move(cooldowns));
+                    c->define(result, "elapsed", JSValue(state->elapsed));
+                    c->define(result, "evaluated", JSValue(false));
+                    c->define(result, "name", JSValue(std::string(state->name)));
+                    c->define(result, "previous", selection());
+                    c->define(result, "reason", JSValue(std::string(state->reason)));
+                    c->define(result, "selected", selection());
+                    c->define(result, "status", JSValue(std::string(state->status)));
+                    c->define(result, "untilEvaluation", JSValue(state->untilEvaluation));
+                    return result;
+                } catch (const std::exception& error) {
+                    // Match the compiled JSON reader's exception channel, even
+                    // if the context cannot allocate another error object.
+                    c->error = JSValue(error.what());
+                    return JS_EXCEPTION;
+                }
+            }
+            return parsed(agent.Tick(dt, candidates));
         }
         if (op == "aiInspect") return parsed(agent.Inspect());
         if (op == "aiSnapshot") {

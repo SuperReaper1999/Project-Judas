@@ -25,6 +25,41 @@ import {UtilityAgent,console} from 'judas';
 const definition={version:1,name:'script-test',interval:.1,actions:[
  {id:'eat',considerations:[{fact:'hunger'}]},
  {id:'hide',considerations:[{fact:'danger'}]}]};
+function checkOrdinaryTick(){
+ const spec={name:'Routine 🧭',interval:2,actions:[{id:'search',minCommitment:.75,cooldown:1.5},{id:'__proto__'}]};
+ const fast=new UtilityAgent(spec),reference=new UtilityAgent(spec);
+ const choices=[{action:'search',target:'A\\B\n🌿',facts:{}}];
+ fast.tick(.025,choices);reference.tick(.025,choices);
+ const stringify=JSON.stringify;
+ let oldProvider=0,roundTrips=0,setterCalls=0,first,second,expected;
+ const provider=()=>{oldProvider++;return choices;};
+ try {
+  Object.defineProperty(Object.prototype,'commitmentRemaining',{configurable:true,set:()=>setterCalls++});
+  first=fast.tick(.137,provider);
+  JSON.stringify=value=>{
+   if(Array.isArray(value)&&value.length===0){roundTrips++;return ' [ ] ';}
+   return stringify(value);
+  };
+  expected=reference.tick(.137,provider);
+ } finally {
+  JSON.stringify=stringify;
+  delete Object.prototype.commitmentRemaining;
+ }
+ const field=Object.getOwnPropertyDescriptor(first,'commitmentRemaining');
+ const own=Object.getOwnPropertyDescriptor(first.cooldowns,'__proto__');
+ const equal=stringify(first)===stringify(expected)&&!first.evaluated&&!first.changed
+    &&roundTrips===1&&oldProvider===0&&setterCalls===0&&first.selected!==first.previous
+    &&field.writable&&field.enumerable&&field.configurable&&own.value===0&&own.writable;
+ first.previous.target='edited';first.selected.action='edited';first.cooldowns.search=99;
+ second=fast.tick(.113,provider);
+ const fresh=stringify(second)===stringify(reference.tick(.113,provider))&&oldProvider===0;
+ fast.finish('failure');reference.finish('failure');
+ const reaction=fast.tick(.017,provider),control=reference.tick(.017,provider);
+ const immediate=reaction.evaluated&&oldProvider===2&&reaction.cooldowns.search>1
+    &&stringify(reaction)===stringify(control);
+ fast.dispose();reference.dispose();
+ return equal&&fresh&&immediate;
+}
 export default class {
  constructor(){this.state={starts:0,stops:0,updates:0,sensors:0,chosen:null};}
  make(){this.brain=new UtilityAgent(definition,{
@@ -61,6 +96,7 @@ export default class {
   const disposing=new UtilityAgent(definition,{eat:{start:()=>disposing.dispose()}});
   const disposed=disposing.tick(.02,[{action:'eat',target:'meal',facts:{hunger:1}}]);
   this.state.disposed=disposed.selected===null&&disposed.status==='disposed';
+  this.state.ordinaryReply=checkOrdinaryTick();
  }
  restore(){this.make();this.brain.restore(this.state.saved);}
  fixedUpdate(dt){this.brain.tick(dt,()=>{this.state.sensors++;return [
@@ -110,6 +146,7 @@ export default class {
     Check(values.value("disposed",false),"disposal from action start leaves no running result or dangling owner");
     Check(values.value("completed",false),"update-to-finish returns the actual completed outcome");
     Check(values.value("snapshotIsolation",false),"AI snapshots preserve own key order and return independent mutable data");
+    Check(values.value("ordinaryReply",false),"ordinary replies match the JSON route, preserve own data and react on the next tick");
     Check(values.value("coercions",-1)==0&&values.value("rejected",0)==2,"coercion cannot dispose a native agent during a borrowed call");
     Check(values.at("chosen").at("action")=="eat"&&values.at("chosen").at("target")=="meal","real native choice retains target identity");
     Check(values.at("sensors").get<int>()==2,"lazy sensing cadence survives ordinary and restored ticks");
@@ -118,7 +155,11 @@ export default class {
           std::abs(continuation.at("activeAge").get<double>()-(read?.12:.10))<1e-6,
           "actual native decision clock and commitment continue rather than restarting");
     Check(values.at("starts").get<int>()==(read?2:1),"restored action reenters exactly once; ordinary action remains committed");
+    Check(values.at("updates").get<int>()==(read?7:6),"action updates still execute on every fixed tick, including cold restore");
     const auto inspection=scripts->AIInspections();Check(inspection.size()==1&&inspection[0].entity==id&&inspection[0].slot==1,"editor sees owning entity/slot and live native decision");
+    Check(inspection.size()==1&&inspection[0].stamp.tick==(read?1:6)&&
+          (read?inspection[0].stamp.evaluationTick==0:inspection[0].stamp.evaluationTick>0),
+          "ordinary ticks advance the observation stamp without recording a decision");
     if(!read){
         GameSnapshot snapshot;snapshot.project="utility-ai-test";snapshot.scene="Scenes/main.judas";snapshot.content=std::string(64,'a');
         Check(WorldPersistence::Capture(world,snapshot.participants,error),"native AI snapshot travels in ordinary modern project state");

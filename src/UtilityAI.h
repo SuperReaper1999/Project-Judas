@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 // Editor observation only. A restore starts a new observation lifetime.
 // Counts successful agent ticks, independent of world frames and elapsed time.
@@ -36,6 +39,18 @@ public:
     UtilityDecisionStamp DecisionStamp() const { return stamp; }
 
 private:
+    friend class ScriptUtilityAI;
+    struct SelectionView { std::string_view action, target; };
+    struct OrdinaryTick {
+        double elapsed, untilEvaluation, commitmentRemaining;
+        std::string_view name, reason, status;
+        std::optional<SelectionView> selected;
+        const std::map<std::string, double>& cooldowns;
+    };
+    // Only for validated empty candidate input. The bridge consumes this view
+    // immediately, without invoking project code or keeping references.
+    std::optional<OrdinaryTick> TryAdvanceOrdinaryTick(double dt);
+
     UtilityDecisionStamp stamp;
     struct Impl;
     std::unique_ptr<Impl> m;

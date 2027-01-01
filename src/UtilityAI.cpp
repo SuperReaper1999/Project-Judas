@@ -207,11 +207,15 @@ struct UtilityAgent::Impl {
                     {"status", status}, {"cooldowns", cooldowns}};
     }
 
+    double CommitmentRemaining() const {
+        if (selected.is_null()) return 0;
+        const auto& id = selected.at("action").get_ref<const std::string&>();
+        return std::max(0., Action(id).at("minCommitment").get<double>() - age);
+    }
+
     Json Inspect(bool detailed = true) const {
-        double commitment = 0;
-        if (!selected.is_null()) commitment = std::max(0., Action(selected.at("action").get<std::string>()).at("minCommitment").get<double>() - age);
         Json result = {{"name", definition->data.at("name")}, {"elapsed", elapsed}, {"untilEvaluation", until},
-            {"commitmentRemaining", commitment}, {"selected", selected}, {"previous", previous},
+            {"commitmentRemaining", CommitmentRemaining()}, {"selected", selected}, {"previous", previous},
             {"reason", reason}, {"status", status}, {"evaluated", evaluated}, {"changed", changed},
             {"cooldowns", cooldowns}};
         if (detailed) result["candidates"] = diagnostics;
@@ -354,6 +358,21 @@ bool UtilityAgent::Due(double dt) const {
     Delta(dt);
     return m->until <= dt;
 }
+
+std::optional<UtilityAgent::OrdinaryTick> UtilityAgent::TryAdvanceOrdinaryTick(double dt) {
+    if (Due(dt)) return std::nullopt;
+    m->AdvanceTime(dt);
+    std::optional<SelectionView> selected;
+    if (!m->selected.is_null()) {
+        selected = SelectionView{m->selected.at("action").get_ref<const std::string&>(),
+                                 m->selected.at("target").get_ref<const std::string&>()};
+    }
+    ++stamp.tick;
+    return OrdinaryTick{m->elapsed, m->until, m->CommitmentRemaining(),
+        m->definition->data.at("name").get_ref<const std::string&>(), m->reason, m->status,
+        selected, m->cooldowns};
+}
+
 std::string UtilityAgent::Tick(double dt, const std::string& candidatesJson) {
     Delta(dt);
     // Parse even a skipped call to reject malformed input, but don't score it.
