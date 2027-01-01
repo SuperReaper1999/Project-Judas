@@ -20,6 +20,37 @@ int main() try {
  std::ofstream(root/"Assets/npc.js")<<R"JS(
 import {AISenses,AITargetReservations,UtilityAgent,entity} from 'judas';
 const definition={interval:.1,actions:[{id:'eat',weight:2},{id:'idle',weight:.1}]};
+function checkRepeatedQuery(origin){
+ const sensor=new AISenses({interval:.2,maxResults:2,maxRaycasts:2});
+ let hooks=0;
+ const point={toJSON(){hooks++;return origin;}};
+ const options={requiredTags:['food'],visibility:true};
+ try {
+  const initial=sensor.sample(point,10,options);
+  sensor.sample(point,10,options);
+  const repeat=sensor.sample(point,10,options);
+  if(initial.cached||!repeat.cached||!repeat.stale||repeat.age!==0||repeat.raycasts!==0||
+     initial.targets.length!==1||repeat.targets.length!==1||initial.targets===repeat.targets||
+     initial.targets[0].position===repeat.targets[0].position||hooks!==3)
+   throw new Error('repeated query changed hooks, freshness or ownership');
+  repeat.targets[0].position.x=900;
+  repeat.targets.length=0;
+  if(sensor.sample(point,10,options).targets[0].position.x!==initial.targets[0].position.x)
+   throw new Error('mutating a repeated query result changed subsequent observations');
+  const changed=sensor.sample(point,0,options);
+  const back=sensor.sample(point,10,options);
+  if(changed.cached||changed.targets.length||back.cached||back.targets.length!==1||hooks!==6)
+   throw new Error('switching request did not force current sensing');
+  let denied=0;
+  try{sensor.sample(point,10,{requiredTags:['retired food']});}catch(e){denied++;}
+  const stringify=JSON.stringify;
+  try {
+   JSON.stringify=()=>'{"origin":{"x":0,"y":0,"z":0},"radius":10,"radius":11}';
+   try{sensor.sample(point,10,options);}catch(e){denied++;}
+  } finally {JSON.stringify=stringify;}
+  return denied===2&&hooks===7&&sensor.sample(point,10,options).cached;
+ } finally {sensor.dispose();}
+}
 export default class {
  constructor({entity}){this.entity=entity;this.state={eaten:0,observed:0,unknown:0,decisions:0};}
  start(){this.senses=new AISenses({interval:.2,maxResults:4,maxRaycasts:2});
@@ -52,6 +83,7 @@ export default class {
   const unknown=this.budget.sample(this.entity.transform.position,10,options);
   this.state.unknown+=unknown.targets.filter(t=>t.visible===null).length;
   if(unknown.targets.length&&!this.state.checkedObservation){
+   this.state.checkedRepeatedQuery=checkRepeatedQuery(this.entity.transform.position);
    const first=unknown.targets[0], id=first.entityId, x=first.position.x;
    if(Object.keys(unknown).join(',')!=='age,cached,candidatesConsidered,queryCandidates,raycasts,sampledAt,stale,targets,truncated'||
       Object.keys(first).join(',')!=='distance,entityId,position,visible'||
@@ -85,7 +117,9 @@ export default class {
  for(int i=0;i<180;++i)StepPlayedWorld(world,window,.05f);
  Check(world.Scripts()&&world.Scripts()->Diagnostics().empty(),"sensing, decisions, leases and physical movement execute in the script runtime without faults");
  unsigned eaten=0,observed=0,unknown=0;for(const auto& r:world.Scripts()->Capture()){
-  const auto s=J::parse(r.json);Check(s.value("checkedObservation",false),"ordered observation data and independent cached target records");std::cout<<"NPC "<<r.entity<<" "<<s.dump()<<'\n';eaten+=s.at("eaten").get<unsigned>();observed+=s.at("observed").get<unsigned>();unknown+=s.at("unknown").get<unsigned>();
+  const auto s=J::parse(r.json);Check(s.value("checkedObservation",false),"ordered observation data and independent cached target records");
+  Check(s.value("checkedRepeatedQuery",false),"repeated and changed queries preserve hooks, current sensing and strict rejection");
+  std::cout<<"NPC "<<r.entity<<" "<<s.dump()<<'\n';eaten+=s.at("eaten").get<unsigned>();observed+=s.at("observed").get<unsigned>();unknown+=s.at("unknown").get<unsigned>();
  }
  Check(observed>0&&unknown>0,"real spatial observations include explicit unknown LOS when the ray budget is zero");
  Check(eaten==1&&!world.RuntimeDefinition(mealId),"two independently owned agents cannot both consume the same actual physical target");

@@ -3,19 +3,24 @@
 #include "RuntimeWorld.h"
 #include "scripting/BindingValues.h"
 #include "AuthoringJSON.h"
+#include <array>
 #include <cmath>
+#include <functional>
 #include <map>
+#include <optional>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
 
 namespace {
 using J=AuthoringJSON::J;
 using ScriptBindingValues::String;
 void Require(bool value,const std::string& message) {if(!value)throw std::invalid_argument(message);}
-J Parse(JSContext* c,JSValueConst value) {
-    Require(JS_IsString(value),"AISenses requires JSON text from its public wrapper");
-    const auto text=String(c,value);
-    Require(text.size()<=32768,"AISenses input exceeds 32 KiB");
-    return AuthoringJSON::parse(text);
+const std::string& InputText(const JSValue& value) {
+    if(!JS_IsString(value))throw std::invalid_argument("AISenses requires JSON text from its public wrapper");
+    const auto& text=value.text();
+    if(text.size()>32768)throw std::invalid_argument("AISenses input exceeds 32 KiB");
+    return text;
 }
 unsigned Count(const J& value,const char* name,unsigned fallback) {
     return value.contains(name)?AuthoringJSON::typed<unsigned>(value.at(name)):fallback;
@@ -75,9 +80,38 @@ glm::vec3 Vector(const J& value) {
     Require(value.contains("x")&&value.contains("y")&&value.contains("z"),"origin requires x/y/z");
     return {AuthoringJSON::typed<float>(value.at("x")),AuthoringJSON::typed<float>(value.at("y")),AuthoringJSON::typed<float>(value.at("z"))};
 }
+AISensingRequest DecodeRequest(const std::string& text,const ProjectClassification& categories) {
+    const auto options=AuthoringJSON::parse(text);
+    AuthoringJSON::keys(options,{"origin","radius","visibility","planar","includeLayers","excludeLayers",
+        "requiredTags","excludedTags","includeSensors","occluderLayers"},"AISenses query");
+    Require(options.contains("origin")&&options.contains("radius"),"AISenses query requires origin and radius");
+    AISensingRequest request;
+    request.origin=Vector(options.at("origin"));
+    request.radius=AuthoringJSON::typed<float>(options.at("radius"));
+    request.visibility=Flag(options,"visibility");
+    request.targets.planar=Flag(options,"planar");
+    request.targets.includeSensors=Flag(options,"includeSensors");
+    request.targets.includeLayers=Categories(options,"includeLayers",categories.collision,kAllCategories);
+    request.targets.excludeLayers=Categories(options,"excludeLayers",categories.collision,0);
+    request.targets.requiredTags=Categories(options,"requiredTags",categories.tags,0);
+    request.targets.excludedTags=Categories(options,"excludedTags",categories.tags,0);
+    request.occluderLayers=Categories(options,"occluderLayers",categories.collision,kAllCategories);
+    return request;
+}
 }
 struct ScriptAISensing::Impl {
     struct Entry {SceneObjectId owner;std::uint64_t slot;std::unique_ptr<AISensing> sensor;};
+    struct DecodedQuery {
+        std::optional<std::size_t> lastMiss;
+        std::string text;
+        AISensingRequest request;
+    };
+    // A world rebuild destroys the binding before replacing the category
+    // registry. Decoded requests contain no entities or observation state.
+    // Only exact byte matches reuse a request. The hash selects a slot and
+    // admits a request after a repeated miss to avoid churn from moving origins.
+    static constexpr std::size_t maxMemoizedBytes=1024;
+    std::array<DecodedQuery,512> decodedQueries;
     JSContext* context;
     std::uint64_t next=1;
     std::map<std::string,Entry> sensors;
@@ -92,7 +126,7 @@ JSValue ScriptAISensing::Dispatch(const std::string& op,int argc,JSValueConst* a
         Require(owner&&slot,"AISenses requires an owning script instance");
         if(op!="senseDispose")Require(world.RuntimeDefinition(owner)!=nullptr,"AISenses requires a live owning script instance");
         if(op=="senseCreate") {
-            const auto options=Parse(c,arg(1));
+            const auto options=AuthoringJSON::parse(InputText(arg(1)));
             AuthoringJSON::keys(options,{"interval","maxResults","maxRaycasts","maxCandidates"},"AISenses settings");
             unsigned owned=0;
             for(const auto& p:m->sensors)owned+=p.second.owner==owner&&p.second.slot==slot;
@@ -112,21 +146,26 @@ JSValue ScriptAISensing::Dispatch(const std::string& op,int argc,JSValueConst* a
         Require(found!=m->sensors.end()&&found->second.owner==owner&&found->second.slot==slot,"stale or foreign AISenses handle");
         if(op=="senseDispose") {m->sensors.erase(found);return JS_UNDEFINED;}
         if(op=="senseSample") {
-            const auto options=Parse(c,arg(2));
-            AuthoringJSON::keys(options,{"origin","radius","visibility","planar","includeLayers","excludeLayers",
-                "requiredTags","excludedTags","includeSensors","occluderLayers"},"AISenses query");
-            Require(options.contains("origin")&&options.contains("radius"),"AISenses query requires origin and radius");
-            AISensingRequest request;request.origin=Vector(options.at("origin"));
-            request.radius=AuthoringJSON::typed<float>(options.at("radius"));
-            request.visibility=Flag(options,"visibility");request.targets.planar=Flag(options,"planar");
-            request.targets.includeSensors=Flag(options,"includeSensors");
-            const auto& categories=world.Categories();
-            request.targets.includeLayers=Categories(options,"includeLayers",categories.collision,kAllCategories);
-            request.targets.excludeLayers=Categories(options,"excludeLayers",categories.collision,0);
-            request.targets.requiredTags=Categories(options,"requiredTags",categories.tags,0);
-            request.targets.excludedTags=Categories(options,"excludedTags",categories.tags,0);
-            request.occluderLayers=Categories(options,"occluderLayers",categories.collision,kAllCategories);
-            return Observation(c,found->second.sensor->Sample(world,owner,request));
+            const auto input=arg(2);
+            const auto& text=InputText(input);
+            auto& sensor=*found->second.sensor;
+            const auto decode=[&] {return DecodeRequest(text,world.Categories());};
+            if(text.empty()||text.size()>Impl::maxMemoizedBytes)
+                return Observation(c,sensor.Sample(world,owner,decode()));
+
+            const auto hash=std::hash<std::string_view>{}(text);
+            auto& saved=m->decodedQueries[hash%m->decodedQueries.size()];
+            if(saved.text==text)
+                return Observation(c,sensor.Sample(world,owner,saved.request));
+
+            auto request=decode();
+            const auto sample=sensor.Sample(world,owner,request);
+            if(saved.lastMiss==hash) {
+                saved.text=text;
+                saved.request=std::move(request);
+            }
+            saved.lastMiss=hash;
+            return Observation(c,sample);
         }
         throw std::invalid_argument("unknown AISenses operation");
     } catch(const std::exception& error) {return JS_ThrowTypeError(c,"AISenses: %s",error.what());}
