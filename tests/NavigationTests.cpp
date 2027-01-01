@@ -17,6 +17,26 @@
 #include <sstream>
 namespace {int failures=0,checks=0;void check(bool b,const char* n){++checks;if(!b){++failures;std::printf("FAIL %s\n",n);}}Scene fixture(){Scene s;s.SetNextId(10);SceneObject floor;floor.id=1;floor.body=SceneBodyComponent{};floor.body->halfExtents={8,.5f,8};floor.transform.position={0,-.5f,0};s.Objects().push_back(floor);SceneObject surface;surface.id=2;surface.navigationSurface=NavigationSurfaceSettings{};surface.navigationSurface->halfExtents={10,4,10};surface.navigationSurface->minRegion=1;s.Objects().push_back(surface);return s;}}
 namespace {
+void navigationSourceOrder() {
+    Scene scene=fixture();
+    auto& extra=scene.CreateObject("offset box");
+    extra.body.emplace();
+    extra.transform.position={2,1,-3};
+    const auto id=extra.id;
+    ProjectNavigation config;
+    NavigationGeometry first,second,edited;
+    std::string error;
+    const bool valid=CollectNavigationGeometry(scene,*scene.Find(2),config,first,error);
+    std::reverse(scene.Objects().begin(),scene.Objects().end());
+    check(valid && CollectNavigationGeometry(scene,*scene.Find(2),config,second,error) &&
+          scene.Objects().front().id==id && first.vertices==second.vertices &&
+          first.triangles==second.triangles && first.fingerprint==second.fingerprint,
+          "source traversal keeps authored order and canonical bake geometry");
+    scene.Find(id)->transform.position.x+=1;
+    check(CollectNavigationGeometry(scene,*scene.Find(2),config,edited,error) &&
+          edited.fingerprint!=second.fingerprint,"in-place edit changes the next source fingerprint");
+}
+
 void compoundSourceCoverage() {
     ProjectNavigation config;
     std::string error;
@@ -78,6 +98,7 @@ void compoundSourceCoverage() {
 }
 }
 int main(){
+ navigationSourceOrder();
  compoundSourceCoverage();
  std::string error;auto scene=fixture();auto* source=scene.Find(2);ProjectNavigation config;NavigationData data;check(BakeNavigation(scene,*source,config,data,error),"bake authoritative box floor");if(failures){std::puts(error.c_str());return 1;}check(data.layers.size()>1,"tiled bake");NavigationSystem system;check(system.LoadSurface(2,source->transform,std::make_shared<NavigationData>(data),error),"load tiled cache");auto loc=system.Sample({0,.2f,0},1);check(loc&&glm::distance(loc->position,glm::vec3(0,.1f,0))<.2f,"nearest nav surface");auto route=system.FindPath({-5,0,0},{5,0,0});check(route.status==NavigationPath::Status::Complete&&route.distance>9.8f,"complete route");check(!system.Sample({30,0,0},1),"sample outside fails");check(system.FindPath({30,0,0},{5,0,0}).status==NavigationPath::Status::Failed,"unreachable start fails");NavigationFilter excluded;excluded.exclude=CategoryBit(0);check(!system.Sample({0,0,0},1,excluded),"navigation area mask");NavigationFilter wrong;wrong.profile=1;check(!system.Sample({0,0,0},1,wrong),"incompatible profile rejected");auto ray=system.Raycast({0,0,0},{20,0,0});check(ray&&ray->position.x<8,"navigation ray stops at boundary");
  auto path=std::filesystem::path("/tmp/judas-m53-tests.judasnav");check(SaveNavigation(path.string(),data,error),"asset write");NavigationData loaded;check(LoadNavigation(path.string(),loaded,error)&&loaded.layers==data.layers&&loaded.fingerprint==data.fingerprint,"asset roundtrip");std::string text;check(SaveSceneToString(scene,text),"serialize navigation component");Scene roundtrip;check(LoadSceneFromString(text,roundtrip,error)&&NavigationProperties(*roundtrip.Find(2))==NavigationProperties(*source),"component roundtrip");auto registry=config.Serialize();ProjectNavigation parsed;check(ProjectNavigation::Parse(registry,parsed,error)&&parsed.Serialize()==registry,"project profile/area roundtrip");unsigned area;config.areas.Add("Costly",area);config.areas.Rename(area,"Slow");auto stable=area;config.areas.Remove(area,true);config.areas.Add("Next",area);check(area!=stable,"area deleted IDs not reused");

@@ -53,8 +53,14 @@ bool CollectNavigationGeometry(const Scene& scene,const SceneObject& surface,con
  JUDAS_PROFILE_SCOPE("Navigation source validation");
  if(!surface.navigationSurface||!ValidateNavigationComponents(surface,error)||!project.Validate(error)){error="invalid navigation surface/configuration: "+error;return false;}auto settings=*surface.navigationSurface;auto found=project.profiles.find(settings.profile);if(found==project.profiles.end()){error="unknown navigation agent profile";return false;}
  NavigationGeometry g;
- auto ordered=scene.Objects();std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b){return a.id<b.id;});
- for(const auto& o:ordered){
+ // Collection only reads the scene. Sort references in the same ID order
+ // without deep-copying scripts, render data and other unrelated components.
+ std::vector<const SceneObject*> ordered;
+ ordered.reserve(scene.Objects().size());
+ for (const auto& object : scene.Objects()) ordered.push_back(&object);
+ std::sort(ordered.begin(),ordered.end(),[](auto a,auto b){return a->id<b->id;});
+ for(const auto* object:ordered){
+  const auto& o=*object;
   // Native source-owned surfaces deliberately include only their own geometry.
   // Other props use normal runtime obstacles; this is not a hidden scene bake.
   if(surface.landscape&&o.id!=surface.id)continue;

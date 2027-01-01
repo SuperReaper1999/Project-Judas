@@ -1576,13 +1576,40 @@ void DrawBasicWater(EditorDocument& doc,SceneObject& o,EditorPanelState&){
 
 void NavProfile(EditorDocument& doc,unsigned& profile,EditorPanelState& state){if(!state.project)return;CategoryRegistry registry;registry.names.clear();for(auto [id,p]:state.project->Settings().navigation.profiles)registry.names[id]=p.name;DrawCategoryLayer(doc,"Agent profile",profile,registry);}
 void DrawNavSurface(EditorDocument& doc,SceneObject& o,EditorPanelState& state){if(o.landscape){DrawTerrainV2Navigation(doc,o,state);return;}auto& n=*o.navigationSurface;Checkbox(doc,"Enabled",n.enabled);NavProfile(doc,n.profile,state);Checkbox(doc,"Include dynamic bake sources",n.includeDynamic);if(state.project)DrawCategoryMask(doc,"Physical source layers",n.sources,state.project->Settings().classification.collision);DragVec3(doc,"Local bounds half extents",n.halfExtents);DragScalar(doc,"Cell size",n.cellSize,.01f,.02f,2);DragScalar(doc,"Cell height",n.cellHeight,.01f,.01f,1);DragInt(doc,"Tile size (cells)",n.tileSize,16,128);DragInt(doc,"Minimum region (cells)",n.minRegion,0,100);DragScalar(doc,"Simplification",n.simplification,.1f,.1f,10);AssetField(doc,"Baked navigation",n.asset,AssetType::Navigation,true,state);ImGui::TextWrapped("Object rotation defines the navigation frame; local +Y is its traversal up. Gravity is independent.");
- if(state.mode==EditorMode::Edit&&state.project&&state.assets){Scene resolved,flat;std::string error;NavigationGeometry geometry;
- // An unbaked surface has no fingerprint or preview to compare. Bake resolves
- // its own current geometry when invoked.
- const bool sources=!n.asset.empty()&&ResolvePrefabs(doc.GetScene(),state.assets,resolved,error)&&FlattenHierarchy(resolved,flat,error);
- const SceneObject* surface=sources?flat.Find(o.id):nullptr;if(surface){auto* record=state.assets->Find(n.asset);NavigationData data;if(record&&LoadNavigation(record->path,data,error)&&CollectNavigationGeometry(flat,*surface,state.project->Settings().navigation,geometry,error,state.assets))ImGui::Text("Bake: %s | %zu tile layers",data.fingerprint==geometry.fingerprint?"current":"STALE",data.layers.size());else ImGui::TextWrapped("Bake error: %s",error.c_str());}
+ if(state.mode==EditorMode::Edit&&state.project&&state.assets){Scene resolved;std::string error;NavigationGeometry geometry;
+ // Borrow only an already flat, uniquely ordered scene. This test and source
+ // collection run on every draw, including live edits without a new revision.
+ // Prefab, socket, parent and ambiguous ID cases keep full resolution.
+ const auto sources = [&]() -> const Scene* {
+     if (n.asset.empty()) return nullptr;
+     const auto& scene = doc.GetScene();
+     SceneObjectId previous = 0;
+     bool flat = true;
+     for (const auto& object : scene.Objects()) {
+         if (object.id <= previous || object.parent || object.socket || object.prefabRoot ||
+             !object.prefabAsset.empty() || !object.prefabIds.empty()) {
+             flat = false;
+             break;
+         }
+         previous = object.id;
+     }
+     if (flat) return &scene;
+     if (!ResolvePrefabs(scene,state.assets,resolved,error) ||
+         !FlattenHierarchy(resolved,resolved,error)) return nullptr;
+     return &resolved;
+ }();
+ const SceneObject* surface = sources ? sources->Find(o.id) : nullptr;
+ const auto previewTransform = surface ? surface->transform : SceneTransform{};
+ if (surface) {
+     auto* record=state.assets->Find(n.asset);
+     NavigationData data;
+     if (record && LoadNavigation(record->path,data,error) &&
+         CollectNavigationGeometry(*sources,*surface,state.project->Settings().navigation,geometry,error,state.assets))
+         ImGui::Text("Bake: %s | %zu tile layers",data.fingerprint==geometry.fingerprint?"current":"STALE",data.layers.size());
+     else ImGui::TextWrapped("Bake error: %s",error.c_str());
+ }
  if(ImGui::Button("Bake selected surface"))BakeEditorNavigation(doc,o.id,state);
- if(ImGui::Button("Preview baked polygons")){auto* record=state.assets->Find(n.asset);NavigationData data;if(record&&surface&&LoadNavigation(record->path,data,error)){NavigationSystem preview(state.project->Settings().navigation);if(preview.LoadSurface(o.id,surface->transform,std::make_shared<NavigationData>(data),error)){state.navigationPreview.Clear();preview.Debug(state.navigationPreview);state.debug.navigation=true;state.status="Baked polygons displayed (preview snapshot).";}}if(!error.empty())state.status=error;}
+ if(ImGui::Button("Preview baked polygons")){auto* record=state.assets->Find(n.asset);NavigationData data;if(record&&surface&&LoadNavigation(record->path,data,error)){NavigationSystem preview(state.project->Settings().navigation);if(preview.LoadSurface(o.id,previewTransform,std::make_shared<NavigationData>(data),error)){state.navigationPreview.Clear();preview.Debug(state.navigationPreview);state.debug.navigation=true;state.status="Baked polygons displayed (preview snapshot).";}}if(!error.empty())state.status=error;}
  if(ImGui::Button("Clear baked reference")){doc.BeginEdit();n.asset.clear();doc.CommitEdit();state.status="Navigation reference cleared; asset retained for other users.";}}
  if(state.runtime){for(auto [id,error]:state.runtime->Navigation().Errors())if(id==o.id)ImGui::TextWrapped("Runtime: %s",error.c_str());}
 }
