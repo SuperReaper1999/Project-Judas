@@ -8,6 +8,9 @@
 #include "Simulation.h"
 #include "Window.h"
 #include "WorldPersistence.h"
+#include "WorldStreaming.h"
+#include "SaveArchive.h"
+#include <thread>
 #include "CharacterMotor.h"
 #include "../third_party/nlohmann/json.hpp"
 #include <filesystem>
@@ -22,6 +25,93 @@ unsigned checks=0;
 void Check(bool condition,const std::string& label){++checks;if(!condition)throw std::runtime_error(label);std::cout<<"PASS "<<label<<'\n';}
 Json State(RuntimeWorld& world,SceneObjectId owner){for(const auto& record:world.Scripts()->Capture())if(record.entity==owner)return Json::parse(record.json);throw std::runtime_error("missing AI actor state");}
 void Tick(RuntimeWorld& world,Window& window,int frames){for(int i=0;i<frames;++i){world.UpdateScripts(&window.Input(),1.f/60);StepPlayedWorld(world,window,1.f/60);}}
+void StreamedDecision(const Project& project, AssetDatabase assets, Scene region, EntityId floor,
+                      EntityId actor, EntityId cover, Window& window) {
+    std::string error;
+    region.Find(floor)->scripts.clear();
+    // The damage sender shares the actor, so normal region relocation supplies
+    // the new owner ID. It fires once, before the suspension boundary.
+    const auto trigger=project.Resolve("Assets/RegionDamage.js");
+    std::ofstream(trigger)<<R"JS(import {signals} from 'judas';
+export default class {
+  constructor({entity}){this.actor=entity;this.state={sent:false};}
+  fixedUpdate(){if(!this.state.sent){signals.send(this.actor,'ai.damage',{amount:.7});this.state.sent=true;}}
+})JS";
+    AssetRecord damage;
+    Check(assets.Track(trigger,damage,error),"track regional signal publisher: "+error);
+    region.Find(actor)->scripts.push_back({2,damage.id,true,"{}"});
+    WorldManifest manifest;
+    WorldRegion area;
+    area.id="yard";area.scene="Scenes/guard-yard.judas";
+    manifest.regions.emplace(area.id,area);
+    Check(SaveSceneToFile(region,project.Resolve(area.scene),error),"save regional guard: "+error);
+    JobSystem jobs(2);
+    ResourceManager resources(nullptr,&assets,&jobs);
+    resources.SetHeadlessResidency(true);
+    Scene boot;
+    boot.CreateObject("Bootstrap");
+    RuntimeWorld warm;
+    warm.ConfigureProject(project.Settings());
+    Check(warm.Build(boot,&resources,error),"regional bootstrap: "+error);
+    WorldStreaming stream(warm,resources,project,manifest);
+    const auto wait=[&](WorldStreaming& current,const char* expected) {
+        for (int i=0;i<3000;++i) {
+            resources.Pump();
+            current.Advance(false);
+            const auto status=current.Regions().front();
+            if(status.state==expected)return;
+            if(status.state=="failed")throw std::runtime_error(status.error);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        throw std::runtime_error(std::string("guard region did not become ")+expected);
+    };
+    const auto lease=stream.Request("yard",false,error);
+    Check(lease!=0,"request regional guard");
+    wait(stream,"active");
+    Tick(warm,window,15);
+    const auto oldCover=stream.Resolve("yard",cover);
+    const auto before=State(warm,stream.Resolve("yard",actor));
+    Check(before.at("brain").at("selected").at("target")==std::to_string(oldCover) &&
+          before.at("brain").at("activeAge").get<double>()>0,
+          "real damage selects cover before regional suspension");
+    Check(stream.Release(lease),"release guard region");
+    wait(stream,"unloaded");
+    SaveArchive output;
+    const auto version=stream.ArchiveVersion();
+    stream.Persist(output,version);
+    std::map<std::string,SaveChunk> chunks;
+    Check(WorldPersistence::Capture(warm,chunks,error),"capture unloaded world: "+error);
+    auto resume=[&](RuntimeWorld& world,WorldStreaming& current) {
+        Check(current.Request("yard",false,error)!=0,"request suspended guard");
+        wait(current,"active");
+        const auto owner=current.Resolve("yard",actor), target=current.Resolve("yard",cover);
+        Tick(world,window,1);
+        const auto state=State(world,owner);
+        const auto& brain=state.at("brain");
+        Check(target && target!=oldCover && brain.at("selected").at("action")=="hide" &&
+              brain.at("selected").at("target")==std::to_string(target) &&
+              brain.at("cooldowns").at("hide")==0 &&
+              std::abs(brain.at("activeAge").get<double>()-before.at("brain").at("activeAge").get<double>()-1./60)<1e-6 &&
+              std::abs(brain.at("elapsed").get<double>()-before.at("brain").at("elapsed").get<double>()-1./60)<1e-6 &&
+              world.RuntimeCharacter(owner)->velocity.x<0 && world.Scripts()->Diagnostics().empty(),
+              "first wake tick follows remapped cover without a new decision, age reset or failure cooldown");
+        return state;
+    };
+    const auto after=resume(warm,stream);
+    RuntimeWorld cold;
+    cold.ConfigureProject(project.Settings());
+    Scene saved;
+    Check(WorldPersistence::SceneFrom(chunks,saved,error) &&
+          cold.Build(saved,&resources,error,nullptr,nullptr,true) &&
+          WorldPersistence::Prepare(cold,error) && WorldPersistence::Restore(cold,chunks,error),
+          "rebuild suspended world with saved ID allocator: "+error);
+    WorldStreaming restored(cold,resources,project,manifest);
+    SaveArchive input(output.bytes);
+    restored.Persist(input,version);
+    input.Finish();
+    WorldPersistence::Published(cold);
+    Check(resume(cold,restored)==after,"cold and warm wake produce the same generated guard state");
+}
 int main(int argc,char** argv)try{
  const bool keep=argc==2;
  const auto root=keep?fs::absolute(argv[1]):fs::temp_directory_path()/("judas-ai-workflow-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -112,6 +202,7 @@ int main(int argc,char** argv)try{
  for(int i=0;i<240;++i){Tick(heights,window,1);const float x=heights.RuntimeCharacter(owner)->position.x;farthest=std::max(farthest,x);if(x>2.7f)reachedFar=true;if(reachedFar)minimumAfterFar=std::min(minimumAfterFar,x);}
  std::cout<<"HEIGHT_TRACE max_x="<<farthest<<" final_x="<<heights.RuntimeCharacter(owner)->position.x<<" min_after_far="<<minimumAfterFar<<'\n';
  Check(heights.Scripts()->Diagnostics().empty()&&farthest>2.7f&&minimumAfterFar<.3f,"height-offset patrol markers still produce outward and return movement");heights.Destroy();
+ StreamedDecision(project,assets,scene,floor,owner,created.coverPoint,window);
  // The same scaffold respects actual native planar collider geometry.
  EditorDocument planarDoc;const auto planarOwner=planarDoc.GetScene().CreateObject("Planar NPC").id;
  auto* planarActor=planarDoc.GetScene().Find(planarOwner);planarActor->body=SceneBodyComponent{};planarActor->body->shape=SceneShape::Planar;planarActor->body->planar=PlanarBox({.3,.3},true);planarActor->body->motion=SceneBodyMotion::Kinematic;

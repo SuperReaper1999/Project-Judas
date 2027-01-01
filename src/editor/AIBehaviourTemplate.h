@@ -24,12 +24,19 @@ const clamp=x=>Math.max(0,Math.min(1,x));
 export default class PatrolAndHide {
   constructor({entity:owner,properties}) {
     this.entity=owner;this.properties=properties;
-    this.state={health:1,brain:null,arrived:false};
+    this.state={health:1,brain:null,arrived:false,marker:null};
     this.intent=zero;
   }
   createBrain() {
     this.leases=new AITargetReservations();
-    const enter=(context,choice)=>{this.resource='target:'+choice.target;};
+    const enter=(context,choice)=>{
+      this.resource='target:'+choice.target;
+      // Store the authored marker binding. A region visit can allocate new
+      // entity IDs, but the engine remaps these typed entity properties.
+      this.state.marker=choice.action==='hide'&&choice.target===this.properties.coverPoint?.id?'coverPoint':
+        choice.target===this.properties.patrolPoint?.id?'patrolPoint':
+        choice.target===this.properties.returnPoint?.id?'returnPoint':null;
+    };
     const stop=()=>{this.intent=zero;if(this.resource)this.leases.release(this.resource);this.resource='';};
     this.brain=new UtilityAgent(definition,{
       patrol:{start:enter,update:(dt,context,choice)=>{this.walk(choice.target,dt);},stop},
@@ -42,8 +49,22 @@ export default class PatrolAndHide {
     },'NPC '+this.entity.id+' - patrol / hide');
     this.damageToken=signals.subscribe('ai.damage');
   }
-  start(){this.createBrain();}
-  restore(){this.createBrain();if(this.state.brain)this.brain.restore(this.state.brain);}
+  // Suspended regions call start on a warm visit and restore after a load.
+  start(){this.restore();}
+  restore(){
+    this.createBrain();
+    const saved=this.state.brain;
+    if(!saved)return;
+    const selected=saved.selected;
+    const marker=this.state.marker;
+    if(selected&&marker) {
+      const target=marker==='coverPoint'?this.properties.coverPoint:
+        marker==='patrolPoint'?this.properties.patrolPoint:
+        marker==='returnPoint'?this.properties.returnPoint:null;
+      if(target?.valid)selected.target=target.id;
+    }
+    this.brain.restore(saved);
+  }
   onSignal(event) {
     // Use signals.send(npc,'ai.damage',{amount:.6}) from your combat script.
     const amount=event.payload?.amount;
