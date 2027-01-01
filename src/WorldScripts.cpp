@@ -283,7 +283,18 @@ void RuntimeWorld::DispatchPhysicsEvents(const InputSystem* input,float dt){
     std::vector<Delivery> deliveries;
     std::map<unsigned,EntityId> next;
     std::map<unsigned,std::pair<EntityId,std::string>> nextArticulation;
-    auto articulation=[&](BodyHandle h,EntityId entity){auto found=m_touchArticulationHistory.find(h.id);return found==m_touchArticulationHistory.end()?ArticulatedIdentity(entity):found->second;};
+    // Many bones can touch the same floor. Remember the last non-bone only
+    // while collecting this immutable batch. Never retain a miss across a
+    // callback, a later tick or a body replacement.
+    EntityId lastNonBone = 0;
+    auto articulation = [&](BodyHandle h, EntityId entity) -> std::pair<EntityId, std::string> {
+        const auto found = m_touchArticulationHistory.find(h.id);
+        if (found != m_touchArticulationHistory.end()) return found->second;
+        if (entity == lastNonBone || m_ragdolls.empty()) return {};
+        auto identity = ArticulatedIdentity(entity);
+        if (!identity.first) lastNonBone = entity;
+        return identity;
+    };
     for(const auto& event:m_physics.LastStepTouchEvents()){
         auto a=resolve(event.a),b=resolve(event.b);
         if(!a||!b)continue;
