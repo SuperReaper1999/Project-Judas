@@ -17,6 +17,7 @@
 #include <sstream>
 using Json=nlohmann::json;
 namespace {
+constexpr double InputTimeoutSeconds = .25;
 std::string Token(){std::random_device r;std::ostringstream s;for(int i=0;i<4;++i){auto n=r();s<<std::hex<<n<<'-';}return s.str();}
 const char* RepresentationIssue(const SceneObject* d, bool spawned=false) {
     if (!d) return "entity is absent or destroyed";
@@ -140,6 +141,30 @@ struct NetworkSession::Impl {
  std::set<uint32_t> rejectedSockets;
  std::map<std::string,Remote> peers;std::map<uint32_t,std::string> sockets;std::map<uint32_t,double> pending;
  std::map<std::string,Entry> entries;std::map<std::string,float> outgoing;
+ double lastControlUpdate=-1;
+ bool controlPending=false;
+ void RefreshControls(){lastControlUpdate=now;controlPending=true;}
+ void PumpControls(){
+  if(mode!="client"||status!="connected"||lastControlUpdate<0)return;
+  // The transport also runs while gameplay is suspended. Never renew held
+  // levels from a pump alone or resurrect them as a new press after timeout.
+  // A sample awaiting the 30 Hz send cadence may be slightly younger
+  // than the host's last level. It cannot extend that level over a gap.
+  if(now-lastControlUpdate>InputTimeoutSeconds ||
+     (lastInputSend>=0 && now-lastInputSend>InputTimeoutSeconds)){
+   outgoing.clear();
+   lastControlUpdate=lastInputSend=-1;
+   controlPending=false;
+   // Supersede any wholly unsent periodic state before Poll can flush it.
+   // Reliable action transitions remain ordered and are never coalesced.
+   if(transport.PendingBytes(1))Send(1,{{"t","input"},{"sequence",++inputSequence},{"values",outgoing}},true);
+   return;
+  }
+  if(controlPending&&now-lastInputSend>=1./30){
+   if(Send(1,{{"t","input"},{"sequence",++inputSequence},{"values",outgoing}},true))controlPending=false;
+   lastInputSend=now;
+  }
+ }
  struct Sample{SceneTransform pose;glm::dvec3 absolute{0};double received=0;};
  struct Replica{EntityPhysicalState original;glm::dvec3 capturedOrigin{0};bool visible=true;std::deque<Sample> samples;bool initialized=false,relevant=false,articulated=false,live=false;};std::map<EntityId,Replica> replicas;
  struct Spawn {EntityId local,remote; AssetId asset; glm::vec3 scale;};
@@ -517,6 +542,7 @@ NetworkSession::~NetworkSession(){Close();}
 bool NetworkSession::Host(const Options& o,std::string& e){if(Active()){e="Close the existing session first";return false;}if(!p->ValidOptions(o,true,e))return false;Close();p->options=o;p->mode="host";p->peerId="host";p->status="starting";p->session=Token();p->BeginIdentity();return true;}
 bool NetworkSession::Join(const Options& o,std::string& e){if(Active()&&p->status!="disconnected"){e="Close the existing session first";return false;}if(!p->ValidOptions(o,false,e))return false;auto token=(p->options.address==o.address&&p->options.port==o.port)?p->reconnect:std::string();Close();p->reconnect=token;p->options=o;p->mode="client";p->status="starting";p->BeginIdentity();return true;}
 void NetworkSession::Close(){
+ p->lastControlUpdate=-1;p->controlPending=false;
  p->ClearSpawned();
  if(p->identityJob.IsValid()){auto* r=p->world.Resources();if(r&&r->Jobs()){r->Jobs()->Cancel(p->identityJob);r->Jobs()->Forget(p->identityJob);}p->identityJob={};}p->identity.reset();
  p->transport.Stop();for(auto& pair:p->peers)p->RemovePlayer(pair.second);p->peers.clear();p->sockets.clear();p->pending.clear();
@@ -537,20 +563,24 @@ void NetworkSession::Pump(double now){
  // other received bytes deliberately do not renew this independent timeout.
  if(p->mode=="client"&&p->status=="connecting"&&p->clientHandshake>=0&&now-p->clientHandshake>=5)
   p->Reject(1,"Session handshake timed out");
+ p->PumpControls();
  p->transport.Poll(now);
  for(auto& ev:p->transport.Events()){
   if(ev.type==NetworkTransport::Event::Connected){if(p->mode=="host")p->pending[ev.peer]=now;else{p->clientHandshake=now;p->Send(1,{{"t","hello"},{"version",2},{"content",p->content},{"name",p->options.name},{"token",p->reconnect}});}}
   else if(ev.type==NetworkTransport::Event::Disconnected||ev.type==NetworkTransport::Event::Error){if(p->mode=="client"){p->status="disconnected";p->error=ev.data;p->outgoing.clear();}else if(auto i=p->sockets.find(ev.peer);i!=p->sockets.end()){auto& r=p->peers.at(i->second);++p->disconnects;r.peer.connected=false;r.absent=now;p->Neutral(r);p->sockets.erase(i);p->lastSnapshot=-1;}p->pending.erase(ev.peer);}
   else if(ev.type==NetworkTransport::Event::Message){if(p->rejectedSockets.count(ev.peer))continue;try{auto j=Json::parse(ev.data,[](int depth,Json::parse_event_t,const Json&){if(depth>16)throw std::runtime_error("message nesting exceeds16");return true;});if(!j.is_object()||!j.contains("t")||!j["t"].is_string())throw std::runtime_error("message object/type required");if(p->mode=="host")p->HostMessage(ev.peer,j);else p->ClientMessage(j);}catch(const std::exception& ex){p->Reject(ev.peer,std::string("Invalid network message: ")+ex.what());}}
  }
- if(p->mode=="host")for(auto& pair:p->peers)if(!pair.second.peer.connected||now-pair.second.lastInput>.25)p->Neutral(pair.second);
+ if(p->mode=="host")for(auto& pair:p->peers)if(!pair.second.peer.connected||now-pair.second.lastInput>InputTimeoutSeconds)p->Neutral(pair.second);
  for(auto it=p->pending.begin();it!=p->pending.end();)if(now-it->second>5){auto id=it->first;it=p->pending.erase(it);p->Reject(id,"Handshake timed out");}else ++it;
  for(auto it=p->peers.begin();it!=p->peers.end();)if(p->mode=="host"&&!it->second.peer.connected&&now-it->second.absent>=15){for(auto& entry:p->entries)if(entry.second.owner==it->first)entry.second.owner.clear();p->RemovePlayer(it->second);it=p->peers.erase(it);}else ++it;
- if(p->mode=="client"&&p->status=="connected"&&now-p->lastInputSend>=1./30){p->Send(1,{{"t","input"},{"sequence",++p->inputSequence},{"values",p->outgoing}},true);p->lastInputSend=now;}
  if(p->mode=="client"&&p->status!="connected")p->ClearSpawned();
  if(now-p->lastHeartbeat>=1){if(p->mode=="host"){for(auto& pair:p->peers)if(pair.second.peer.connected)p->Send(pair.second.socket,{{"t","ping"}});}else if(p->status=="connected")p->Send(1,{{"t","ping"}});p->lastHeartbeat=now;}
 }
-void NetworkSession::BeforeFixed(float){/* Pump publishes levels/edges before the normal fixed-input snapshot. */}
+void NetworkSession::BeforeFixed(float){
+ // A running client can hold its last submitted intent between input changes.
+ // Modal frames and transport-only pumps do not execute this gameplay step.
+ if(p->mode=="client"&&p->status=="connected"&&!p->outgoing.empty())p->RefreshControls();
+}
 void NetworkSession::AfterFixed(float dt){
  if(p->mode!="host"||p->status!="listening")return;
  p->simulation+=dt;
@@ -603,8 +633,9 @@ bool NetworkSession::SetOwner(const std::string& id,const std::string& peer,std:
 bool NetworkSession::SetState(const std::string& id,const std::string& json,std::string& e){auto it=p->entries.find(id);if(p->mode!="host"||it==p->entries.end()||!Data(json)){e="Host, current entry and <=1024-byte JSON state required";return false;}it->second.state=json;return true;}
 bool NetworkSession::SendInput(const std::map<std::string,float>& value,std::string& e){Json j=value;std::map<std::string,float> out;if(p->mode!="client"||p->status!="connected"||!p->InputValue(j,out)){e="Connected client and declared finite [-1,1] scalar controls required";return false;}bool actionChanged=false;for(const auto& name:p->options.controls){const auto* entry=p->world.SceneControl()->ProjectConfig().Settings().input.Find(name);if(entry&&!entry->axis){const float before=p->outgoing.count(name)?p->outgoing.at(name):0,after=out.count(name)?out.at(name):0;actionChanged|=before!=after;}}
  if(actionChanged&&!p->Send(1,{{"t","input"},{"sequence",++p->inputSequence},{"values",out}},false)){e=p->error;return false;}
- p->outgoing=std::move(out);return true;}
-std::map<std::string,float> NetworkSession::Input(const std::string& id)const{auto it=p->peers.find(id);if(p->mode!="host"||it==p->peers.end()||!it->second.peer.connected||p->now-it->second.lastInput>.25)return {};return it->second.input;}
+ if(actionChanged)p->lastInputSend=p->now;
+ p->outgoing=std::move(out);p->RefreshControls();return true;}
+std::map<std::string,float> NetworkSession::Input(const std::string& id)const{auto it=p->peers.find(id);if(p->mode!="host"||it==p->peers.end()||!it->second.peer.connected||p->now-it->second.lastInput>InputTimeoutSeconds)return {};return it->second.input;}
 bool NetworkSession::SetInterest(glm::dvec3 position,double radius,std::string& e){if(p->mode!="client"||p->status!="connected"||!std::isfinite(radius)||radius<1||radius>1e9||!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||glm::length(position)>1e15){e="Connected client and finite absolute position/radius1..1e9 required";return false;}return p->Send(1,{{"t","interest"},{"position",V(position)},{"radius",radius}});}
 bool NetworkSession::Presentation(EntityId id,SceneTransform& pose)const{auto it=p->replicas.find(id);if(p->mode!="client"||it==p->replicas.end()||!it->second.initialized)return false;const auto& samples=it->second.samples;if(samples.empty())return false;double target=p->now-.1;const auto* a=&samples.front();const auto* b=a;for(auto& sample:samples){b=&sample;if(sample.received>=target)break;a=&sample;}float t=b->received>a->received?float(std::clamp((target-a->received)/(b->received-a->received),0.,1.)):1;pose.position=glm::vec3(glm::mix(a->absolute,b->absolute,double(t))-p->world.Settings().worldOrigin);pose.rotation=glm::normalize(glm::slerp(a->pose.rotation,b->pose.rotation,t));return true;}
 NetworkSession::Statistics NetworkSession::Stats()const{return {p->transport.GetStats(),p->snapshots,p->rejected,p->mode=="client"&&p->snapshots?std::max(0.,p->now-p->lastReceive):0,p->entries.size(),p->peers.size()};}

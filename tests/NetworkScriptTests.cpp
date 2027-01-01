@@ -86,7 +86,7 @@ export default class {
   if(this.props.role!=='host')return;
   const peer=network.peers.find(p=>p.id!=='host'&&p.connected);if(!peer)return;
   this.state.peer=peer.id;this.state.raw=network.input(peer.id).thrust||0;
-  if(peer.player){peer.player.entity=world.entity('3');this.state.player=peer.player.valid;this.state.logical=peer.player.input.axis('thrust');if(peer.player.input.pressed('activate'))this.state.pulses=(this.state.pulses||0)+1;}
+  if(peer.player){peer.player.entity=world.entity('3');this.state.player=peer.player.valid;this.state.logical=peer.player.input.axis('thrust');this.state.held=peer.player.input.held('activate');if(peer.player.input.pressed('activate'))this.state.pulses=(this.state.pulses||0)+1;}
   if(!this.state.transferred){this.entry.owner=peer.id;this.entry.state={value:9,slots:[{name:"coat"}]};this.state.transferred=true;}
   if(this.state.raw>0)world.entity('2').applyForce({x:10*this.state.raw,y:0,z:0});
  }
@@ -121,6 +121,43 @@ int Bindings(const fs::path& root){
  auto observed=State(host.world);Check(observed.value("player",false)&&std::abs(observed.value("raw",0.)-.75)<1e-6&&std::abs(observed.value("logical",0.)-.75)<1e-6,"custom project channel reaches raw network intent and existing PlayerInput equally");
  Check(observed.value("pulses",0)==1,"remote custom action is seen once by authoritative fixed input");
  Check(host.world.Physics().GetLinearVelocity(host.world.RuntimeBody(2)).x>1,"host JS applies real force to physical body from remote intent");
+ const auto peer=client.world.Network().PeerId();
+ auto paused=[&](unsigned count,bool clientTransport){
+  for(unsigned i=0;i<count;++i){
+   now+=1./60;
+   content.resources.Pump();
+   if(clientTransport)client.world.PumpNetwork(now);
+   host.Frame(now);
+   std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+ };
+ auto controls=[&](float axis,bool held,int pulses){
+  const auto snapshot=State(host.world);
+  auto raw=host.world.Network().Input(peer);
+  return client.world.Network().Status()=="connected"&&client.world.Network().PeerId()==peer&&
+         raw["thrust"]==axis&&raw["activate"]==(held?1.f:0.f)&&snapshot.at("logical")==axis&&
+         snapshot.at("held")==held&&snapshot.at("pulses")==pulses;
+ };
+ Check(controls(.75f,true,1),"freshly sampled hold survives beyond the input timeout with one press");
+ client.input.SetPhysical("key:D",0);client.input.SetPhysical("key:Space",0);
+ paused(6,true);
+ Check(controls(.75f,true,1),"short sampling gap preserves the current intent");
+ paused(30,true);
+ Check(controls(0,false,1),"transport-only modal frames cannot renew stale intent");
+ paused(24,false);paused(6,true);
+ Check(controls(0,false,1),"transport resume before gameplay cannot manufacture a second press");
+ pump(8);
+ Check(controls(0,false,1),"freshly sampled release stays neutral");
+ client.input.SetPhysical("key:D",.5f);client.input.SetPhysical("key:Space",1);pump(12);
+ Check(controls(.5f,true,2),"fresh post-modal axis and activation reach the same peer");
+ client.input.SetPhysical("key:D",0);client.input.SetPhysical("key:Space",0);
+ paused(24,false);
+ Check(controls(0,false,2),"host alone times out a suspended peer's controls");
+ paused(6,true);
+ Check(controls(0,false,2),"direct suspension does not flush an old periodic hold on resume");
+ pump(8);
+ client.input.SetPhysical("key:D",.25f);client.input.SetPhysical("key:Space",1);pump(24);
+ Check(controls(.25f,true,3),"freshly sampled hold after suspension produces exactly one new edge");
  client.input.SetPhysical("key:D",0);client.input.SetPhysical("key:Space",0);pump(12);Check(State(host.world).value("raw",1.)==0,"neutral logical snapshot stops remote intent");
  client.input.SetPhysical("key:L",1);pump(1);state=State(client.world);Check(state.value("closed",false)&&state.value("stale",false),"actual JS close invalidates previous replica handles");pump(8);
  bool disconnected=false;for(auto peer:host.world.Network().Peers())if(peer.id!="host")disconnected|=!peer.connected;
